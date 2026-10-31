@@ -43,6 +43,14 @@ normal, and Continue Watching resumed as before. A +30-second jump reloaded the
 video and resumed after about five seconds. This confirms the tested HDR file
 and transcode path on this receiver, not all HDR formats or Cast devices.
 
+The early 1080p fallback was then exercised with a different 2160p HEVC HDR
+movie. The TV spent about 15 seconds attempting the 4K stream, showed its
+loading spinner during the retry, and began 1080p playback at about 35 seconds
+from the request. The server log confirms the early-buffering fallback path
+was used; playback confirmation followed the retry launch by about 8.6 seconds.
+This is one test on this TV and media file; a merely slow 4K start still needs
+testing to ensure it is not downgraded unnecessarily.
+
 A separate temporary HLS prototype played on the same TV and sought into a
 previously ungenerated section; it is not integrated into VizGui. Continue the
 remaining checks with the actual application playback paths.

@@ -256,6 +256,36 @@ def test_4k_buffering_retries_once_at_1080p_with_same_request(launch, monkeypatc
     assert pending == []
 
 
+def test_4k_fallback_retries_after_sustained_verified_buffering(launch, monkeypatch):
+    e, path, pending, _, device, clock, request_id = start_4k_request(launch, monkeypatch)
+    buffering(e)
+    for _ in range(4):
+        clock[0] += 3
+        buffering(e)
+        e.tick()
+
+    result = e.web_status()['playback_request']
+    assert result['id'] == request_id
+    assert result['state'] == 'starting'
+    assert result['compatibility_mode'] == '1080p'
+    assert len(device.calls) == 1  # initial request; retry callback is queued
+    fn, done = pending.pop(0)
+    done(fn())
+    assert device.calls[-1] == (path, 120, 1, {'i': 2}, 1080)
+
+
+def test_4k_fallback_waits_for_repeated_buffering_observations(launch, monkeypatch):
+    e, _, pending, _, device, clock, _ = start_4k_request(launch, monkeypatch)
+    buffering(e)
+    clock[0] += e.FALLBACK_BUFFER_WAIT
+    buffering(e)
+    e.tick()
+    assert e.web_status()['playback_request']['state'] == 'starting'
+    assert 'compatibility_mode' not in e.web_status()['playback_request']
+    assert len(device.calls) == 1
+    assert pending == []
+
+
 def test_4k_fallback_can_report_playing_after_confirmation(launch, monkeypatch):
     e, _, pending, _, _, clock, request_id = start_4k_request(launch, monkeypatch)
     e._poll_done({'idle': True, 'busy': True})  # receiver is still starting

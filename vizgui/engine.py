@@ -42,6 +42,8 @@ def run_sync(fn, on_done=None):
 
 class Engine:
     PLAYBACK_CONFIRM_TIMEOUT = 45
+    FALLBACK_BUFFER_WAIT = 12
+    FALLBACK_BUFFER_MIN_POLLS = 3
     NETWORK_RECOVERY_WAIT = 10
     def __init__(self, run_async=run_sync, on_change=None, on_status=None,
                  playback_role="owner"):
@@ -544,7 +546,9 @@ class Engine:
                     and callable(getattr(type(self.active), "owns_buffering_content", None))
                     and self.active.owns_buffering_content(content)):
                 if self._fallback_buffer is None:
-                    self._fallback_buffer = {"content": content, "count": 1, "at": time.monotonic()}
+                    now = time.monotonic()
+                    self._fallback_buffer = {"content": content, "count": 1,
+                                            "since": now, "at": now}
                 elif self._fallback_buffer and self._fallback_buffer["content"] == content:
                     self._fallback_buffer["count"] += 1
                     self._fallback_buffer["at"] = time.monotonic()
@@ -691,8 +695,12 @@ class Engine:
 
     def tick(self):
         """Advance the displayed position one second between polls (smooth clock)."""
+        now = time.monotonic()
         if (self._confirmation_deadline is not None
-                and time.monotonic() >= self._confirmation_deadline):
+                and self._try_early_compatibility_fallback(now)):
+            return
+        if (self._confirmation_deadline is not None
+                and now >= self._confirmation_deadline):
             self._confirmation_deadline = None
             request = self._playback_request or {}
             candidate = self._fallback_buffer
@@ -719,6 +727,24 @@ class Engine:
             else:
                 self._np_pos += 1
             self._changed()
+
+    def _try_early_compatibility_fallback(self, now):
+        """Retry a 4K cast sooner only after sustained, verified sender buffering."""
+        request = self._playback_request or {}
+        candidate = self._fallback_buffer
+        if (request.get("state") != "starting" or request.get("compatibility_mode")
+                or self.target != "cast" or self._cast_observer() or self._casting
+                or self._receiver_unreachable or self._fallback_disallowed or not self._now_path
+                or getattr(self.active, "_can_fallback_1080", False) is not True
+                or self._np_state != "BUFFERING" or not isinstance(candidate, dict)
+                or candidate.get("count", 0) < self.FALLBACK_BUFFER_MIN_POLLS
+                or now - candidate.get("since", now) < self.FALLBACK_BUFFER_WAIT
+                or now - candidate.get("at", 0) > 10):
+            return False
+        self._status("4K stream is still buffering; trying 1080p compatibility")
+        self.cast(self._now_path, self._resume_base, audio=self._audio, sub=self._sub,
+                  _compatibility=True, _request_id=request["id"])
+        return True
 
     def poll_tv(self):
         if not config.HOST:

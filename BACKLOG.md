@@ -20,10 +20,13 @@ deferred if they are not worth pursuing.
 
 ## Friction / UX
 
-- **First 4K compatibility fallback is slow** — Observed. The receiver can wait
-  through the confirmation timeout before retrying at 1080p. Later playback of
-  the same unchanged file on the same target can use the remembered choice.
-  Next: investigate safe capability detection and ways to shorten the first wait.
+- **First 4K compatibility fallback is slow** — In progress. A guarded early
+  retry now starts after 12 seconds of repeated buffering from the verified
+  sender; uncertain cases keep the 45-second confirmation timeout. Automated
+  tests pass. On the Vizio, the new retry triggered about 24 seconds after the
+  initial launch and playback was confirmed about 8.6 seconds later (roughly
+  35 seconds total by stopwatch). Next: investigate time before the first
+  verified buffering poll and the receiver's loading delay after the retry.
 - **Live transcode seeks reload** — Observed. A 30-second jump took about five
   seconds on the latest test and reloaded the video. A temporary HLS prototype
   sought into a previously
@@ -57,6 +60,13 @@ deferred if they are not worth pursuing.
 
 ## Ideas
 
+- **Unified device discovery and virtual compatibility lab** — Idea. Long term,
+  discover supported playback endpoints across protocols and show their known
+  capabilities, while matching multiple endpoints to one physical device only
+  when identity evidence is strong. Next: map the current discovery interfaces
+  and design an isolated simulated receiver for discovery and control regression
+  tests. Simulations cannot verify a TV's real codec support, firmware behavior,
+  or playback performance.
 - **Investigate device capabilities before retrying** — Idea. A TV's screen
   resolution alone does not establish which Cast codecs and profiles it accepts.
   Next: research a safe device-capability check; keep the existing guarded retry
