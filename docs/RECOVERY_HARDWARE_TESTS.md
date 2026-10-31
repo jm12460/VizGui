@@ -37,11 +37,11 @@ cleared the other prompt in a separate check. The 4K-to-1080p choice was tested
 again through Continue Watching and after a server restart. These observations
 do not establish results for different receivers, VAAPI, or every failure mode.
 
-Additional playback observations from November 1, 2026: the HDR tone-mapping
-build was tested on the same Vizio 4K TV. HDR playback worked, startup time was
-normal, and Continue Watching resumed as before. A +30-second jump reloaded the
-video and resumed after about five seconds. This confirms the tested HDR file
-and transcode path on this receiver, not all HDR formats or Cast devices.
+Additional HDR playback observations: the tone-mapping build was tested on the
+same Vizio 4K TV. HDR playback worked, startup time was normal, and Continue
+Watching resumed as before. A +30-second jump reloaded the video and resumed
+after about five seconds. This confirms the tested HDR file and transcode path
+on this receiver, not all HDR formats or Cast devices.
 
 The early 1080p fallback was then exercised with a different 2160p HEVC HDR
 movie. The TV spent about 15 seconds attempting the 4K stream, showed its

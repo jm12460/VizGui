@@ -48,8 +48,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Reject receiver playback confirmation when it can be identified as a
   different Cast sender; require a verified sender for 1080p fallback success.
 - Retry an unconfirmed 4K Cast transcode once at 1080p when the same receiver
-  stream remains buffering; unrelated, paused, and disconnected sessions are
-  not retried automatically.
+  stream remains buffering. A guarded early retry follows 12 seconds of
+  repeated buffering from the verified sender; uncertain starts retain the
+  normal confirmation timeout. Unrelated, paused, and disconnected sessions are
+  not retried automatically, and successful compatibility is remembered per
+  Cast target and file.
 - Live transcodes no longer fail on AMD/Intel machines whose ffmpeg build lists
   NVENC without an NVIDIA GPU. Hardware encoders are now verified with a short
   test encode (NVENC, then VAAPI on each GPU render node) before use, falling

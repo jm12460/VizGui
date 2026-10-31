@@ -6,8 +6,9 @@ functionality out of the box.**
 
 Current release: **v0.4.1** · Linux daily-driven, with an optional headless
 server, connected GUI, and desktop appearance scaling. The development checkout
-had **515 passing tests** (full isolated run: 2026-10-31), with reconnect,
-interrupted-playback recovery, and explicit playback-request feedback.
+has **538 passing tests** (full isolated run: 2026-10-31), covering reconnect,
+interrupted-playback recovery, playback-request feedback, HDR tone mapping, and
+guarded 4K compatibility fallback.
 Windows/macOS backends are still untested on hardware. `install.sh` supports
 pacman/apt/dnf; AUR recipes are ready, but publication remains blocked.
 
@@ -59,6 +60,13 @@ plan reflects reality:
       server-owned playback, and safe standalone observer mode.
 - [x] **Appearance and desktop integration (v0.4.1)** — persistent scaling,
       XWayland compatibility, and a proper application icon.
+
+Unreleased development since v0.4.1 focuses on reliability: server-side source
+management, coordinated recovery across clients, explicit playback request
+states, seekable preparation for compatible media, HDR tone-mapping, and a
+guarded 1080p retry for 4K streams that remain buffering.
+Real-device validation is recorded in the
+[hardware checklist](docs/RECOVERY_HARDWARE_TESTS.md).
 
 ---
 

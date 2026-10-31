@@ -60,9 +60,13 @@ changes take effect when the server is next started; updating never restarts it.
 - **Two playback targets:** cast to a Chromecast / SmartCast TV, or play on this
   PC in VLC (reuses a running VLC; controlled over its HTTP interface, or MPRIS
   for a VLC you opened yourself).
-- **Plays anything on the TV:** H.264 mp4 is served directly; H.264 in mkv/etc. is
-  live-**remuxed** (no re-encode); HEVC/x265 (incl. 10-bit) is **live-transcoded**
-  to H.264 (hardware-accelerated where available, software fallback otherwise).
+- **Cast media compatibility:** H.264 MP4 is served directly; H.264 in MKV and
+  similar containers is live-**remuxed**; HEVC/x265 (including 10-bit) is
+  **live-transcoded** to H.264, using a verified hardware encoder when available
+  and software encoding otherwise. HDR10/PQ and HLG sources are tone-mapped to
+  SDR BT.709 during transcoding when FFmpeg includes `zscale`. If an eligible
+  4K transcode remains buffering, VizGui can retry at 1080p and remember that
+  successful choice for that file and Cast target.
 - **Subtitles, audio tracks & chapters:** choose a subtitle (embedded or sidecar
   `.srt`/`.ass` — burned in on Cast, native in VLC), switch the audio track, or
   jump to a chapter — from the desktop or the phone.
@@ -173,11 +177,11 @@ Settings live in `~/.config/vizgui/config.json` (chmod 600); logs in `~/.cache/v
 ```
 python -m pytest -q   # requires pytest (e.g. `sudo pacman -S python-pytest`)
 ```
-Tests in `tests/` use fake playback devices and temporary state, including
-offscreen Qt checks, isolated loopback HTTP integration tests, service generation,
-direct/remux/transcode restart recovery, receiver ownership, compatibility
-fallbacks, and mocked hardware encoder selection. Some checks use Node.js or
-FFmpeg when available. No real TV or live service is used.
+Automated tests in `tests/` use fake playback devices and temporary state,
+including offscreen Qt checks, isolated loopback HTTP integration tests, service
+generation, direct/remux/transcode restart recovery, receiver ownership,
+compatibility fallbacks, and mocked hardware encoder selection. Some checks use
+Node.js or FFmpeg when available. They do not control a real TV or live service.
 Coverage includes status & cast
 planning, Cast-device discovery, continue-watching + active-cast recovery, the
 media probe (audio/subtitle/chapter parsing), config, the playback targets &

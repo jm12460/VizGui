@@ -29,8 +29,8 @@ deferred if they are not worth pursuing.
   verified buffering poll and the receiver's loading delay after the retry.
 - **Live transcode seeks reload** — Observed. A 30-second jump took about five
   seconds on the latest test and reloaded the video. A temporary HLS prototype
-  sought into a previously
-  ungenerated section and felt faster; it is not a VizGui playback path. Next:
+  sought into a previously ungenerated section and felt faster; it is not a
+  VizGui playback path. Next:
   test backward/repeated seeks, audio sync, subtitles, and interruption handling
   before considering integration.
 - **Prepared-copy startup and storage** — Investigate. Seekable copies improve
