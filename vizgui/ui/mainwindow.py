@@ -967,7 +967,8 @@ class MainWindow(QMainWindow):
         if self.engine._cast_observer():
             self._status("Continue Watching changes are managed by the VizGui server")
             return
-        items = [it for it in history.recent() if it.get("path") != self.engine._now_path]
+        current = self.engine._now_path if self.engine._np_playing else None
+        items = [it for it in history.recent() if it.get("path") != current]
         dlg = QDialog(self); dlg.setWindowTitle("Continue watching"); dlg.resize(460, 420)
         lay = QVBoxLayout(dlg)
         lst = QListWidget()

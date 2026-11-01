@@ -621,8 +621,16 @@ class Engine:
         if self.target == "cast" and not self._now_path:
             self.recover_cast_item(st)
         self.now_live = st.get("live", False)
-        if st.get("path"):               # MPRIS/VLC give the real path -> Next/Prev + title
-            self._now_path = st["path"]
+        reported_path = st.get("path")
+        if reported_path:
+            if self._now_path and reported_path != self._now_path:
+                # Native VLC playlist changes do not pass through cast(). Save
+                # the item we're leaving before adopting the receiver's new
+                # path and position.
+                self.remember()
+                self._resume_base = 0
+                self.now_title = os.path.basename(reported_path.rstrip(os.sep)) or reported_path
+            self._now_path = reported_path
         if self.target == "vlc":
             title = st.get("file") or self.now_title or "VLC"
         else:
@@ -787,8 +795,8 @@ class Engine:
         return {"ok": False, "locked": self._pair_locked}
 
     def web_history(self):
-        """Continue-watching items for the phone, minus whatever's playing now."""
-        cur = self._now_path
+        """Continue-watching items, hiding only the actively playing item."""
+        cur = self._now_path if self._np_playing else None
         return [it for it in history.recent() if it.get("path") != cur]
 
     def web_status(self):

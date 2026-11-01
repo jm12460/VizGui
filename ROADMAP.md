@@ -5,10 +5,10 @@ Where vizgui is headed: from a working single-user Linux app to something
 functionality out of the box.**
 
 Current release: **v0.4.1** · Linux daily-driven, with an optional headless
-server, connected GUI, and desktop appearance scaling. The development checkout
-has **538 passing tests** (full isolated run: 2026-10-31), covering reconnect,
-interrupted-playback recovery, playback-request feedback, HDR tone mapping, and
-guarded 4K compatibility fallback.
+server, connected GUI, and desktop appearance scaling. The main checkout has
+**540 passing tests** (full run: 2026-11-01), covering reconnect,
+interrupted-playback recovery, playback-request feedback, HDR tone mapping,
+guarded 4K compatibility fallback, and Continue Watching regressions.
 Windows/macOS backends are still untested on hardware. `install.sh` supports
 pacman/apt/dnf; AUR recipes are ready, but publication remains blocked.
 

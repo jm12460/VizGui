@@ -88,13 +88,41 @@ def test_pair_success_resets_fails():
     assert r == {"ok": True, "token": "tok"} and e._pair_fails == 0
 
 
-def test_web_history_excludes_current():
+def test_web_history_excludes_only_currently_playing_item():
     e, _, _ = make_engine()
     e._now_path = "/m/a.mkv"
     with mock.patch.object(E.history, "recent",
                            return_value=[{"path": "/m/a.mkv"}, {"path": "/m/b.mkv"}]):
         items = e.web_history()
+    assert [i["path"] for i in items] == ["/m/a.mkv", "/m/b.mkv"]
+
+    e._np_playing = True
+    with mock.patch.object(E.history, "recent",
+                           return_value=[{"path": "/m/a.mkv"}, {"path": "/m/b.mkv"}]):
+        items = e.web_history()
     assert [i["path"] for i in items] == ["/m/b.mkv"]
+
+
+def test_native_playlist_path_change_saves_old_item_and_updates_title():
+    import time
+    e, _, _ = make_engine()
+    e._now_path = "/m/First episode.mkv"
+    e.now_title = "First episode.mkv"
+    e._np_pos = 300
+    e._np_dur = 1800
+    e._np_state = "PLAYING"
+    e._np_playing = True
+    e._last_save = time.time()
+    status = {"idle": False, "state": "PLAYING", "pos": 12, "dur": 1800,
+              "file": "Second episode.mkv", "path": "/m/Second episode.mkv"}
+    with mock.patch.object(E.history, "record") as record:
+        e._poll_done(status)
+
+    record.assert_called_once_with("/m/First episode.mkv", 300, 1800,
+                                   "First episode.mkv")
+    assert e._now_path == "/m/Second episode.mkv"
+    assert e.now_title == "Second episode.mkv"
+    assert e._np_pos == 12
 
 
 def test_cast_unavailable_sets_message_and_status():

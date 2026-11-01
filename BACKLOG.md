@@ -8,10 +8,6 @@ deferred if they are not worth pursuing.
 
 ## Bugs
 
-- **Continue Watching entry appeared late** — Investigate. An episode with a
-  saved resume position was missing from a freshly opened desktop list, then
-  appeared later. Reproduction and cause are not established. Next: capture
-  whether the list changes while open, the current playback state, and timing.
 - **Direct 4K Cast showed a black screen** — Partially mitigated. HDR tone mapping
   now plays successfully on the tested Vizio 4K receiver, and its 1080p fallback
   works. Direct 4K H.264 and HEVC samples previously failed to show picture.
@@ -78,6 +74,10 @@ deferred if they are not worth pursuing.
 
 ## Resolved
 
+- **Continue Watching lost episode titles or hid saved items** — Fixed in main
+  with regression coverage for VLC playlist path changes and stopped/paused
+  entries. During dev playback, two episode entries retained their own titles
+  and saved positions and appeared immediately.
 - **Shared recovery prompts** — Verified on desktop and phone: Resume or Not now
   cleared the other prompt; Not now left the TV idle.
 - **Receiver outage clock** — Verified on the test TV: the desktop indicated an

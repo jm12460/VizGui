@@ -66,6 +66,17 @@ def test_continue_is_nonmodal_reusable_and_resumes(window, connected):
     assert win._continue_dialog is None
 
 
+def test_stopped_current_item_remains_in_continue_list(window):
+    win, app, entries, _ = window
+    win.connected_mode = False
+    win.engine._now_path = entries[0]["path"]
+    win.engine._np_playing = False
+    win.show_continue()
+    app.processEvents()
+    assert win._continue_dialog.findChild(QListWidget).count() == 1
+    win._continue_dialog.reject()
+
+
 @pytest.mark.parametrize("connected", [False, True])
 def test_forget_uses_correct_history_and_close_does_not_stop_playback(window, connected):
     win, app, entries, pending = window
