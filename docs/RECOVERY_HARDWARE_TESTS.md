@@ -55,6 +55,12 @@ A separate temporary HLS prototype played on the same TV and sought into a
 previously ungenerated section; it is not integrated into VizGui. Continue the
 remaining checks with the actual application playback paths.
 
+On November 1, the updated dev build was used to play two episodes in sequence.
+Both retained separate Continue Watching entries with their own titles and
+saved positions, and both appeared immediately. The exact target and media
+formats were not recorded; this confirms that sequence only, not the recovery
+matrix above.
+
 For each playable case:
 
 1. Keep two connected desktops and the phone remote available. Start the media

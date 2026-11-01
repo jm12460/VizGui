@@ -34,10 +34,11 @@ deferred if they are not worth pursuing.
   One roughly 330 MB episode prepared in about 1.25 seconds; larger and slower
   sources have not been measured. Next: measure time to first picture and disk
   use across representative files and decide whether a user choice is needed.
-- **Remembered compatibility has no reset control** — Improvement. A learned
-  choice is per target and file; older targets without UUIDs use address and port.
-  An address change may lose the choice, and a receiver update may make it stale.
-  Next: design a simple way to inspect or clear learned compatibility.
+- **Remembered compatibility has no reset control in main** — Improvement. A
+  learned choice is per target and file; older targets without UUIDs use address
+  and port. An address change may lose the choice, and a receiver update may
+  make it stale. The dev checkout has an experimental reset control. Next:
+  decide whether a polished reset option belongs in a future release.
 
 ## Technical Debt
 

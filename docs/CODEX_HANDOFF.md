@@ -1,8 +1,8 @@
 # VizGui — Development handoff
 
-**Snapshot: 2026-10-31.** Treat the current source, Git history, tests, and
-`AGENTS.md` as authoritative if this handoff becomes stale. This is a concise
-project summary, not a release note.
+**Snapshot: 2026-11-01, main at `6b2d138`.** Treat the current source, Git
+history, tests, and `AGENTS.md` as authoritative if this handoff becomes stale.
+This is a concise project summary, not a release note.
 
 ## Project
 
@@ -34,13 +34,21 @@ are experimental and have not been validated on real hardware.
   early path, with playback starting about 35 seconds after the request. The
   time before the first verified buffering report and the receiver's retry
   loading delay remain optimization work.
+- Continue Watching now saves the previous VLC playlist item on a native path
+  change and uses the new item's title. Paused items remain visible; an actively
+  playing item is omitted from the list. This passed focused regression tests
+  and was confirmed during dev playback with two retained episode entries.
+- The main branch retains the guarded automatic 1080p fallback. The dev checkout
+  has an experimental 8-second threshold and manual compatibility reset/retry
+  controls; those controls are not part of main.
 - Source administration from a connected desktop uses a same-user Linux Unix
   socket; phone tokens cannot administer sources and SMB credentials are not
   returned to clients.
 
 ## Verification and open checks
 
-The latest isolated full test run passed; the dated count is kept in
+The main checkout's full test run passed 540 tests on 2026-11-01; the count is
+also recorded in
 [`ROADMAP.md`](../ROADMAP.md). Automated tests use mocks and temporary state;
 they do not validate TV firmware or codecs. See
 [the hardware checklist](RECOVERY_HARDWARE_TESTS.md) for observed Vizio 4K
