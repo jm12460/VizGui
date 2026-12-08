@@ -1,5 +1,9 @@
-"""Playback: the target contract and the Cast / VLC adapters the controller drives."""
-from .base import PlaybackTarget
+"""Playback target contracts and built-in adapter types."""
+from .base import PlaybackTarget, TargetCapabilities, UnavailableTarget
 from .targets import CastTarget, VlcTarget
+from .airplay_target import AirPlayTarget
 
-__all__ = ["PlaybackTarget", "CastTarget", "VlcTarget"]
+TARGET_FACTORIES = {"cast": CastTarget, "vlc": VlcTarget, "airplay": AirPlayTarget}
+
+__all__ = ["PlaybackTarget", "TargetCapabilities", "UnavailableTarget",
+           "CastTarget", "VlcTarget", "TARGET_FACTORIES"]

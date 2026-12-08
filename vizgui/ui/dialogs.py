@@ -4,7 +4,7 @@ from copy import deepcopy
 
 from PySide6.QtWidgets import (QDialog, QLabel, QPushButton, QVBoxLayout, QHBoxLayout,
                                QLineEdit, QCheckBox, QFormLayout, QListWidget,
-                               QMessageBox, QDialogButtonBox, QTabWidget, QWidget, QComboBox)
+                               QMessageBox, QDialogButtonBox, QTabWidget, QWidget, QComboBox, QInputDialog)
 
 from ..qtpopups import (show_dialog, message, confirm, text_input, item_input,
                         directory_input, dismiss_dialogs)
@@ -13,7 +13,9 @@ from .. import config
 from ..config import save_config
 from ..sources import smb_mount
 from ..chromecast import scan_cast_devices
+from .. import airplay
 from ..helpers import discovery_plan
+from ..playback import TARGET_FACTORIES
 from ..smartcast import sc_pair_start, sc_pair_finish
 from ..net import local_ip, lan_cidr
 from ..qtasync import run_async
@@ -116,15 +118,19 @@ class SetupDialog(QDialog):
         self.tgt_list = QListWidget(); tv.addWidget(self.tgt_list, 1)
         tb = QHBoxLayout()
         self.b_scan = QPushButton("Scan for Cast devices"); self.b_scan.clicked.connect(self._scan)
+        self.b_airplay = QPushButton("Add AirPlay…"); self.b_airplay.clicked.connect(lambda: self._scan_airplay('auto'))
         b_pair = QPushButton("Pair SmartCast…"); b_pair.clicked.connect(self._pair)
         b_vlc = QPushButton("Add local VLC"); b_vlc.clicked.connect(self._add_vlc)
         b_rmt = QPushButton("Remove"); b_rmt.clicked.connect(self._rm_target)
-        for b in (self.b_scan, b_pair, b_vlc, b_rmt):
+        for b in (self.b_scan, self.b_airplay, b_pair, b_vlc, b_rmt):
             tb.addWidget(b)
         tv.addLayout(tb)
+        self.b_airplay_legacy = QPushButton("Add AirPlay 1 (compatibility)…")
+        self.b_airplay_legacy.clicked.connect(lambda: self._scan_airplay('1'))
+        tv.addWidget(self.b_airplay_legacy)
         self.tgt_status = QLabel(); self.tgt_status.setObjectName("status")
         self.tgt_status.setWordWrap(True); tv.addWidget(self.tgt_status)
-        tabs.addTab(tgtw, "Cast && VLC")
+        tabs.addTab(tgtw, "Playback targets")
 
         # ---- Phone Remote tab ----
         webw = QWidget(); wv = QVBoxLayout(webw)
@@ -283,11 +289,20 @@ class SetupDialog(QDialog):
                 self.src_list.addItem(f"{s.get('name','?')}   —   {s.get('path','')}")
         self.tgt_list.clear()
         for t in self.targets:
-            if t.get("type") == "cast":
+            kind = t.get("type", "?")
+            if kind == "cast":
                 extra = "   [paired]" if t.get("auth_token") else ""
                 self.tgt_list.addItem(f"Cast:  {t.get('name','?')}  ({t.get('addr','')}){extra}")
-            else:
+            elif kind == "airplay":
+                version = "AirPlay 1" if t.get('airplay_protocol') == '1' else 'AirPlay'
+                self.tgt_list.addItem(f"{version}:  {t.get('name','?')}  ({t.get('addr','')})")
+            elif kind == "vlc":
                 self.tgt_list.addItem(f"VLC:  {t.get('name','this PC')}")
+            else:
+                label = {"dlna": "DLNA/UPnP"}.get(kind, kind.upper())
+                availability = "" if kind in TARGET_FACTORIES else " (unavailable)"
+                self.tgt_list.addItem(
+                    f"{label}{availability}:  {t.get('name','?')}")
 
     def _add_source(self):
         def folder_selected(folder):
@@ -366,6 +381,118 @@ class SetupDialog(QDialog):
         self.b_scan.setEnabled(False)
         self.tgt_status.setText("🔍 Scanning…")
         run_async(scan_cast_devices, self._scan_done)
+
+    def _set_airplay_enabled(self, enabled):
+        self.b_airplay.setEnabled(enabled)
+        if hasattr(self, 'b_airplay_legacy'):
+            self.b_airplay_legacy.setEnabled(enabled)
+
+    def _scan_airplay(self, mode='auto'):
+        self._set_airplay_enabled(False)
+        self.tgt_status.setText("Looking for AirPlay TVs…")
+        run_async(airplay.discover, lambda result: self._airplay_scan_done(result, mode))
+
+    def _airplay_scan_done(self, result, mode='auto'):
+        if getattr(self, "_popup_closed", False):
+            return
+        self._set_airplay_enabled(True)
+        if not isinstance(result, dict) or result.get("error"):
+            self.tgt_status.setText((result or {}).get("error", "AirPlay scan failed."))
+            return
+        devices = result.get("devices", [])
+        if not devices:
+            self.tgt_status.setText("No AirPlay TVs found. Check the TV and network.")
+            return
+        names = [f"{d['name']}  ({d['address']})" for d in devices]
+        item_input(self, "AirPlay TVs", "Pair with which TV?", names,
+                   lambda choice: self._pair_airplay(devices[names.index(choice)], mode))
+
+    def _pair_airplay(self, device, mode='auto'):
+        if mode == '1' and device.get('video_v1') is False:
+            self.tgt_status.setText("This TV does not advertise AirPlay 1 video. Use Add AirPlay instead.")
+            return
+        self._set_airplay_enabled(False)
+        self.tgt_status.setText("Starting AirPlay pairing…")
+        def begin():
+            runner = airplay.LoopThread()
+            async def setup():
+                found = await airplay.find_device(device["address"], device["identifier"])
+                session = await airplay.PairingSession.create(found, mode)
+                try:
+                    provides_pin = await session.begin()
+                except BaseException:
+                    await session.close()
+                    raise
+                return session, provides_pin
+            try:
+                try:
+                    session, provides_pin = runner.call(setup())
+                except Exception as first:
+                    if not airplay.is_timeout(first) or getattr(self, "_popup_closed", False):
+                        raise
+                    # Some TVs wake during the first pairing request but only
+                    # respond once awake. Retry once with a new pairing session.
+                    session, provides_pin = runner.call(setup())
+                return {"runner": runner, "session": session, "provides_pin": provides_pin}
+            except Exception as exc:
+                runner.close()
+                return {"error": airplay.pairing_error(exc, "starting")}
+        def started(result):
+            if not isinstance(result, dict) or "runner" not in result:
+                if not getattr(self, "_popup_closed", False):
+                    self._set_airplay_enabled(True)
+                    self.tgt_status.setText((result or {}).get("error", "Pairing failed."))
+                return
+            runner, session = result["runner"], result["session"]
+            def cleanup():
+                try:
+                    runner.call(session.close(), timeout=5)
+                finally:
+                    runner.close()
+            if getattr(self, "_popup_closed", False) or not result["provides_pin"]:
+                run_async(cleanup)
+                if not getattr(self, "_popup_closed", False):
+                    self._set_airplay_enabled(True)
+                    self.tgt_status.setText("This TV's pairing method is not supported yet.")
+                return
+            dialog = QInputDialog(self)
+            dialog.setWindowTitle("AirPlay pairing")
+            dialog.setLabelText("Enter the code shown on the TV:")
+            def finished(result_code):
+                if result_code != QDialog.Accepted:
+                    run_async(cleanup)
+                    if not getattr(self, "_popup_closed", False):
+                        self._set_airplay_enabled(True)
+                    return
+                code = dialog.textValue()
+                def finish():
+                    try:
+                        try:
+                            return {"credentials": runner.call(session.finish(code))}
+                        except Exception as exc:
+                            return {"error": airplay.pairing_error(exc, "finishing")}
+                    finally:
+                        cleanup()
+                def completed(reply):
+                    if getattr(self, "_popup_closed", False):
+                        return
+                    self._set_airplay_enabled(True)
+                    if not isinstance(reply, dict) or not reply.get("credentials"):
+                        self.tgt_status.setText((reply or {}).get("error", "AirPlay pairing failed."))
+                        return
+                    self.targets = [t for t in self.targets if not (t.get("type") == "airplay" and t.get("identifier") == device["identifier"])]
+                    target = {"type": "airplay", "name": device["name"],
+                              "addr": device["address"], "identifier": device["identifier"],
+                              "airplay_credentials": reply["credentials"]}
+                    if mode != 'auto':
+                        target["airplay_protocol"] = mode
+                    self.targets.append(target)
+                    self._refresh()
+                    self.tgt_status.setText("Paired. Save Setup to keep this TV.")
+                run_async(finish, completed)
+            dialog.finished.connect(finished)
+            show_dialog(dialog)
+        run_async(begin, started)
 
     def _scan_done(self, devs):
         if getattr(self, "_popup_closed", False):

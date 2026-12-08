@@ -6,6 +6,7 @@ offer chapter jumps and, later, audio/subtitle selection.
 import json
 import os
 import subprocess
+import time
 
 from . import platforms
 from .paths import log
@@ -21,7 +22,7 @@ def _ffprobe_json(path):
     try:
         r = subprocess.run(
             [platforms.find_tool("ffprobe"), "-v", "quiet", "-print_format", "json",
-             "-show_streams", "-show_chapters", path],
+             "-show_format", "-show_streams", "-show_chapters", path],
             capture_output=True, text=True, timeout=20)
         return json.loads(r.stdout) if r.returncode == 0 and r.stdout else {}
     except Exception as e:
@@ -95,3 +96,13 @@ def _external_subs(path, start_i, listdir):
 def probe(path):
     """-> {audio, subs, chapters} for a media file (empty lists on failure)."""
     return parse(_ffprobe_json(path), path)
+
+
+def probe_with_profile(path):
+    """Probe Cast track metadata and source format together with one ffprobe call."""
+    started = time.monotonic()
+    data = _ffprobe_json(path)
+    elapsed = time.monotonic() - started
+    from .playback.media import profile_from_data
+    return {"tracks": parse(data, path), "profile": profile_from_data(data),
+            "elapsed": elapsed}

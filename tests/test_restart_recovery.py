@@ -19,7 +19,9 @@ def playback(tmp_path, monkeypatch, request):
     monkeypatch.setattr(history, "CURRENT_PATH", str(tmp_path / "current.json"))
     monkeypatch.setattr(transcode, "WRAPPER", str(tmp_path / "transcode.sh"))
     monkeypatch.setattr(engine.config, "CFG", {"auto_next": False})
-    monkeypatch.setattr(targets.media, "vcodec", lambda _: "hevc" if plan == "transcode" else "h264")
+    source_profile = media.MediaFormatProfile(
+        video_codec="hevc" if plan == "transcode" else "h264")
+    monkeypatch.setattr(targets.media, "probe_media", lambda _: source_profile)
     monkeypatch.setattr(targets.media, "symlink_serve", lambda p: str(tmp_path / media.safe_name(p)))
     monkeypatch.setattr(targets.platforms, "has_tool", lambda *args: True)
     monkeypatch.setattr(targets.platforms, "hw_encode_args", lambda: None)
@@ -29,6 +31,9 @@ def playback(tmp_path, monkeypatch, request):
                   Mock(poll=lambda: None, pid=1, returncode=0))
     monkeypatch.setattr(targets.platforms, "launch_caster", launch)
     monkeypatch.setattr(engine.probe, "probe", lambda _: {"audio": [], "subs": [], "chapters": []})
+    monkeypatch.setattr(engine.probe, "probe_with_profile", lambda _: {
+        "tracks": {"audio": [], "subs": [], "chapters": []},
+        "profile": source_profile, "elapsed": 0.0})
 
     def make(role="owner"):
         pending, messages = [], []
@@ -85,7 +90,7 @@ def test_restart_recovers_source_and_absolute_position_once(playback):
     # Repeated receiver polls must not enqueue another reattachment.
     fresh.engine._poll_done(state)
     assert playback.launch.call_count == 1
-    assert len(fresh.pending) == 2  # media probe and post-launch status only
+    assert len(fresh.pending) == 1  # post-launch receiver status only; ffprobe was combined
     assert history.current()["resume_base"] == 720
 
 
@@ -108,9 +113,9 @@ def test_network_recovery_reopens_only_stalled_same_stream_at_receiver_position(
     e._poll_done(buffering)
     assert e._resume_base == 750
     assert e._casting
-    assert len(rig.pending) == 2
+    assert len(rig.pending) == 1
     e._poll_done(buffering)
-    assert len(rig.pending) == 2
+    assert len(rig.pending) == 1
 
 
 @pytest.mark.parametrize("change", ["paused_before", "paused_after", "other_content", "missing_position", "playing_again", "user_action"])

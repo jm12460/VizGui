@@ -15,18 +15,54 @@ deferred if they are not worth pursuing.
 - **Direct 4K Cast showed a black screen** — Partially mitigated. HDR tone mapping
   now plays successfully on the tested Vizio 4K receiver, and its 1080p fallback
   works. Direct 4K H.264 and HEVC samples previously failed to show picture.
-  Next: investigate receiver codec/profile limits for direct playback; do not
-  assume every 4K TV accepts the same formats.
+  A 4K HEVC Main 10 HDR10 sample (3840x2076, EAC3 5.1) also produced audio with
+  black video during an HDR to SDR NVENC transcode. The receiver reported
+  `PLAYING` after 12.6 seconds, so the buffering-only automatic fallback did not
+  run. A request-guarded 1080p retry action is now available in the desktop and
+  phone interfaces. On the Vizio, the retry worked and restarted from where the
+  cast request began, replaying time elapsed during the black screen. Automated
+  coverage passes, and a later cast of the sample reused the remembered 1080p
+  choice. Next: investigate whether a reliable signal can detect black video
+  when the receiver reports `PLAYING`; keep the retry control as the recovery.
 
 ## Friction / UX
 
 - **First 4K compatibility fallback is slow** — In progress. A guarded early
-  retry now starts after 12 seconds of repeated buffering from the verified
+  retry now starts after 8 seconds of repeated buffering from the verified
   sender; uncertain cases keep the 45-second confirmation timeout. Automated
   tests pass. On the Vizio, the new retry triggered about 24 seconds after the
   initial launch and playback was confirmed about 8.6 seconds later (roughly
-  35 seconds total by stopwatch). Next: investigate time before the first
-  verified buffering poll and the receiver's loading delay after the retry.
+  35 seconds total by stopwatch). The instrumented Vizio trace found the first
+  verified buffering report at 10.66s, followed by 12.78s of buffering across
+  six polls; confirmation took 7.85s after the retry and 31.3s total. The
+  repeated-buffer window is now 8s. On a 2160p HDR HEVC transcode over the
+  usual Wi-Fi, verified buffering first appeared at 11.71s; retry followed
+  after 8.42s across five polls, and playback was confirmed 8.92s later (29.05s
+  total). The user confirmed normal picture and playback. This does not show
+  whether 4K would eventually have succeeded or how a weaker link behaves. A
+  regression test now models 18 seconds of receiver setup followed by confirmed
+  4K playback just before the sustained-buffer threshold; the focused playback
+  request suite passes (35 tests). Because confirmed 1080p fallback is remembered
+  per target and file, temporary network congestion may make later casts skip
+  4K. Cast logs now separate the combined media probe, media preparation,
+  receiver stop/idle handoff, caster launch, first owned BUFFERING, compatibility
+  retry, and engine-confirmed PLAYING. Cast status cannot measure the first
+  visible TV frame, so hardware timing still needs a stopwatch or recording.
+  A bounded, private endpoint/output-signature observation store distinguishes
+  confirmed playback from ambiguous network/launch/timeout outcomes and a
+  confirmed lower-resolution retry. Cross-file application is off by default;
+  `VIZGUI_DEV_CROSS_FILE_COMPAT=1` enables the development experiment only.
+  The development-only matcher now groups aspect-ratio variants into the same
+  resolution class while preserving receiver output traits and coarse sender
+  video workload. Offline profiles show Fellowship (3840x2160) and V for
+  Vendetta (3840x1608) share the planned 4K H.264/SDR/AAC-stereo NVENC class.
+  The Vizio showed a black picture at source resolution for both; manual 1080p
+  retry restored picture for V for Vendetta. Existing hashed observations use
+  the earlier exact key and are not migrated, so new-key learning needs fresh
+  evidence. Next: restart the dev server deliberately, verify this pair shares
+  the new key, then compare startup on a distinct matching file. Keep default
+  behavior unchanged until that hardware result and sender-speed attribution
+  are convincing.
 - **Live transcode seeks reload** — Observed. A 30-second jump took about five
   seconds on the latest test and reloaded the video. A temporary HLS prototype
   sought into a previously ungenerated section and felt faster; it is not a
@@ -38,10 +74,6 @@ deferred if they are not worth pursuing.
   One roughly 330 MB episode prepared in about 1.25 seconds; larger and slower
   sources have not been measured. Next: measure time to first picture and disk
   use across representative files and decide whether a user choice is needed.
-- **Remembered compatibility has no reset control** — Improvement. A learned
-  choice is per target and file; older targets without UUIDs use address and port.
-  An address change may lose the choice, and a receiver update may make it stale.
-  Next: design a simple way to inspect or clear learned compatibility.
 
 ## Technical Debt
 
@@ -60,17 +92,27 @@ deferred if they are not worth pursuing.
 
 ## Ideas
 
-- **Unified device discovery and virtual compatibility lab** — Idea. Long term,
-  discover supported playback endpoints across protocols and show their known
-  capabilities, while matching multiple endpoints to one physical device only
-  when identity evidence is strong. Next: map the current discovery interfaces
-  and design an isolated simulated receiver for discovery and control regression
-  tests. Simulations cannot verify a TV's real codec support, firmware behavior,
-  or playback performance.
-- **Investigate device capabilities before retrying** — Idea. A TV's screen
-  resolution alone does not establish which Cast codecs and profiles it accepts.
-  Next: research a safe device-capability check; keep the existing guarded retry
-  when capabilities are uncertain.
+- **Unified device discovery and virtual compatibility lab** — In progress.
+  The first in-process receiver simulator now drives the real playback engine
+  through delayed starts, buffering, 1080p retry, outages, pause, and seek. It
+  does not speak Cast V2, advertise on the LAN, or model a TV decoder. Next:
+  evaluate a protocol-level virtual endpoint when VizGui has a non-Cast adapter
+  or discovery path to exercise. Simulations cannot verify real codec support,
+  firmware behavior, Wi-Fi throughput, or playback performance.
+- **Learn receiver compatibility by output format** — In progress. The Cast
+  path now builds an in-memory source profile (codec/profile/level, dimensions,
+  frame rate, pixel format/bit depth, HDR, container, and audio) separately from
+  the planned receiver-facing output (for example, 4K HEVC HDR to H.264 SDR, or
+  H.264 remux plus AAC audio). A privacy-safe, bounded observation store now
+  records confirmed playback, ambiguous outcomes, and confirmed lower-resolution
+  retries by endpoint/output/pipeline signature. Unknown remains distinct from
+  ambiguous; buffering alone never records incompatibility. Cross-file use is
+  development-only and requires an exact matching alternate output signature;
+  learned playback has an explicit “retry original resolution now” control.
+  Discovery exposes a Cast UUID but no codec matrix, and receiver-side Web
+  Receiver capability APIs are not available to this controller. Next: compare
+  same-file startup before/after learning on the Vizio; keep default behavior
+  unchanged until measured gains and failure attribution justify enabling it.
 - **Separate playback state from command failures** — Investigate. A failed
   request may compete with the now-playing display even if another item remains
   active. Next: reproduce with a fake receiver, then consider a separate result
@@ -78,6 +120,11 @@ deferred if they are not worth pursuing.
 
 ## Resolved
 
+- **Remembered compatibility reset and manual retry** — Verified on the Vizio
+  using the dev server from both desktop and phone: clearing Napoleon Dynamite's
+  choice left playback alone; the sample tried original resolution, then the
+  1080p retry replayed from the cast start and its successful choice was
+  remembered for the next cast.
 - **Shared recovery prompts** — Verified on desktop and phone: Resume or Not now
   cleared the other prompt; Not now left the TV idle.
 - **Receiver outage clock** — Verified on the test TV: the desktop indicated an

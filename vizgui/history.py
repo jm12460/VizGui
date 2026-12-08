@@ -14,7 +14,7 @@ from .paths import CONFIG_DIR
 HISTORY_PATH = os.path.join(CONFIG_DIR, "history.json")
 CURRENT_PATH = os.path.join(CONFIG_DIR, "current_playback.json")
 
-_FINISHED = 0.92   # watched >= 92% -> treat as finished (drop from the list)
+_FINISHED = 0.92   # watched >= 92% -> treat as finished
 _MIN_POS = 20      # ignore the first few seconds (not worth resuming)
 
 
@@ -43,35 +43,51 @@ def _save(d):
 
 
 def record(path, pos, dur, title="", now=None):
-    """Remember `path` at `pos`/`dur` seconds. Drops the entry when finished
-    (>= 92%) or barely started (< 20s), so the continue list stays meaningful."""
+    """Remember progress, including finished files, after 20 seconds of playback."""
     if not path:
         return
     key = os.path.abspath(path)
     pos, dur = int(pos or 0), int(dur or 0)
     d = load()
     finished = dur > 0 and pos >= dur * _FINISHED
-    if pos < _MIN_POS or finished:
+    if pos < _MIN_POS:
         d.pop(key, None)
     else:
         d[key] = {"pos": pos, "dur": dur,
                   "title": title or os.path.basename(key),
-                  "ts": time.time() if now is None else now}
+                  "ts": time.time() if now is None else now,
+                  "finished": finished}
     _save(d)
 
 
 def resume_pos(path):
     """Seconds to resume `path` from, or 0 if nothing worth resuming."""
     e = load().get(os.path.abspath(path or ""))
-    return int(e.get("pos", 0)) if e else 0
+    return int(e.get("pos", 0)) if e and not e.get("finished") else 0
 
 
 def recent(limit=24, exists=os.path.isfile):
     """Most-recent-first list of {path,pos,dur,title,ts} for files that still
     exist. `exists` is injectable for testing."""
+    items = [dict(path=k, **v) for k, v in load().items() if not v.get("finished")]
+    items.sort(key=lambda x: x.get("ts", 0), reverse=True)
+    return [x for x in items if exists(x["path"])][:limit]
+
+
+def watch_recent(limit=24, exists=os.path.isfile):
+    """Recent unfinished and finished files, newest first."""
     items = [dict(path=k, **v) for k, v in load().items()]
     items.sort(key=lambda x: x.get("ts", 0), reverse=True)
     return [x for x in items if exists(x["path"])][:limit]
+
+
+def mark_finished(path):
+    """Keep a recorded item after a confirmed end with unknown duration."""
+    d = load()
+    entry = d.get(os.path.abspath(path or ""))
+    if entry:
+        entry["finished"] = True
+        _save(d)
 
 
 def forget(path):

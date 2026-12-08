@@ -51,9 +51,32 @@ was used; playback confirmation followed the retry launch by about 8.6 seconds.
 This is one test on this TV and media file; a merely slow 4K start still needs
 testing to ensure it is not downgraded unnecessarily.
 
+A separate dev-build run used a 2160p HDR HEVC source on the usual Wi-Fi. The
+server first observed verified buffering 11.71 seconds after the request, then
+retried at 1080p after 8.42 seconds across five polls. Playback confirmation
+followed 8.92 seconds after the retry (29.05 seconds total), and the user
+confirmed normal picture and playback. Network conditions were not varied, and
+this does not establish that the original 4K stream would eventually have
+started.
+
 A separate temporary HLS prototype played on the same TV and sought into a
 previously ungenerated section; it is not integrated into VizGui. Continue the
 remaining checks with the actual application playback paths.
+
+On 2026-11-02, V for Vendetta (2160p label, 3840x1608 HEVC Main 10 HDR10,
+AAC 7.1) was tested on the same Vizio. The original-resolution path was a live
+NVENC H.264 SDR transcode; the receiver reported PLAYING while the TV showed a
+black screen. The user-requested 1080p retry restored the picture shortly
+afterward. A later source-resolution retry entered verified buffering and
+automatically fell back to 1080p; the receiver confirmed PLAYING 26.5 seconds
+after that request. Fellowship's source is 3840x2160 with the same video codec,
+profile, frame rate, bit depth, and HDR transfer, but TrueHD audio instead of
+AAC. Its output profile is H.264 SDR AAC stereo at 3840x2160. V for Vendetta's
+output is also H.264 SDR AAC stereo, at 3840x1608. These tests support keeping
+receiver-facing format separate from source details. The development-only
+aspect-ratio-insensitive matching change was made after these trials and still
+needs a real-Vizio comparison; older hashed observations are not migrated to
+the new key.
 
 For each playable case:
 

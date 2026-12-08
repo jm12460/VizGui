@@ -112,7 +112,7 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
  <div id="recovery-error" class="msg" role="status"></div>
  <header><div class="t">viz remote</div>
   <select id="target" onchange="setTarget(this.value)"></select>
-  <button id="cont" onclick="openContinue()" title="Continue watching">Continue</button>
+  <button id="cont" onclick="openContinue()" title="Recent watching">Recent</button>
   <button id="gear" onclick="openSettings()" title="Settings"><svg class="ti" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>
  </header>
  <div id="npbar">
@@ -121,17 +121,20 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
   <div id="time" class="time"></div>
   <div class="trow">
    <button onclick="tr('prev')" title="Previous"><svg class="ti" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
-   <button class="ac" onclick="tr('playpause')" title="Play / Pause"><svg class="ti" viewBox="0 0 24 24"><path id="ppath" d="M8 5v14l11-7z"/></svg></button>
+   <button id="rplaypause" class="ac" onclick="tr('playpause')" title="Play / Pause"><svg class="ti" viewBox="0 0 24 24"><path id="ppath" d="M8 5v14l11-7z"/></svg></button>
    <button onclick="tr('next')" title="Next"><svg class="ti" viewBox="0 0 24 24"><path d="M6 6l8.5 6L6 18V6zm10 0h2v12h-2z"/></svg></button>
-   <button onclick="tr('rewind')" title="Back 30s"><svg class="ti" viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/><text x="12" y="15.3" text-anchor="middle" style="font-size:7px;font-weight:800;font-family:-apple-system,sans-serif">30</text></svg></button>
-   <button onclick="tr('stop')" title="Stop"><svg class="ti" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
-   <button onclick="tr('forward')" title="Forward 30s"><svg class="ti" viewBox="0 0 24 24"><g transform="translate(24,0) scale(-1,1)"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></g><text x="12" y="15.3" text-anchor="middle" style="font-size:7px;font-weight:800;font-family:-apple-system,sans-serif">30</text></svg></button>
+   <button id="rrewind" onclick="tr('rewind')" title="Back 30s"><svg class="ti" viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/><text x="12" y="15.3" text-anchor="middle" style="font-size:7px;font-weight:800;font-family:-apple-system,sans-serif">30</text></svg></button>
+   <button id="rstop" onclick="tr('stop')" title="Stop"><svg class="ti" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
+   <button id="rforward" onclick="tr('forward')" title="Forward 30s"><svg class="ti" viewBox="0 0 24 24"><g transform="translate(24,0) scale(-1,1)"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></g><text x="12" y="15.3" text-anchor="middle" style="font-size:7px;font-weight:800;font-family:-apple-system,sans-serif">30</text></svg></button>
   </div>
   <div class="trow" style="margin-top:8px">
    <button id="subbtn" onclick="openSubs()" style="display:none;font-size:13px;padding:8px">Subs</button>
    <button id="audbtn" onclick="openAudio()" style="display:none;font-size:13px;padding:8px">Audio</button>
    <button id="chbtn" onclick="openChapters()" style="display:none;font-size:13px;padding:8px">Chapters</button>
+   <button id="compatbtn" onclick="resetCompatibility()" style="display:none;font-size:13px;padding:8px">Try original next time</button>
   </div>
+  <div class="trow"><button id="retry1080btn" onclick="retryAt1080p()" style="display:none">Retry at 1080p from earlier</button></div>
+  <div id="compatmsg" class="time" role="status"></div>
  </div>
 </div>
 
@@ -160,6 +163,12 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
 
 <div id="v-browse" class="view">
  <div class="card">
+  <label for="playmode">Play videos using</label>
+  <select id="playmode" style="width:100%"><option value="cast">Current VizGui target</option><option value="phone">Phone / AirPlay</option></select>
+  <div id="phoneplayer" hidden>
+   <video id="phonevideo" controls playsinline webkit-playsinline x-webkit-airplay="allow" style="width:100%;margin-top:10px"></video>
+   <div class="msg">Press play, then choose AirPlay in the video controls. MP4, M4V and MOV only; the TV must support the video's codecs.</div>
+  </div>
   <select id="source" onchange="browse(this.value,'')" style="width:100%"></select>
   <input id="bsearch" class="srch" type="search" placeholder="Search videos in this source…" oninput="onSearch()" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
   <div id="crumb" class="crumb"></div>
@@ -169,7 +178,7 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
 </div>
 
 <div id="continue" class="overlay">
- <h2>Continue watching</h2>
+ <h2>Recent watching</h2>
  <div id="clist"></div>
  <div id="cmsg" class="msg"></div>
  <button id="cclear" onclick="clearContinue()" style="width:100%;margin-top:14px">Clear all</button>
@@ -212,7 +221,7 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
 </nav>
 
 <script>
-let curSrc=0, curSub="", anState=true, lastTargets=null, lastSources=null, CHAPTERS=[], AUDIO={tracks:[],current:null}, SUBS={tracks:[],current:null};
+let curSrc=0, curSub="", anState=true, lastTargets=null, lastSources=null, CHAPTERS=[], AUDIO={tracks:[],current:null}, SUBS={tracks:[],current:null}, compatRequest=null, CAPS={};
 let searchT=null, searchSeq=0;
 let recoveryContext=null, recoverySeen=new Set(), pollSeq=0;
 const I_PLAY='M8 5v14l11-7z', I_PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
@@ -226,7 +235,7 @@ async function api(p,o){o=o||{};o.headers=Object.assign({'X-Viz-Token':TOKEN},o.
 function cmd(b){return api('/api/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});}
 /* DOM builders — untrusted names/paths go through textContent + click closures,
    never innerHTML or onclick strings, so a crafted filename can't inject script. */
-function opt(v,t){const o=document.createElement('option');o.value=v;o.textContent=t;return o;}
+function opt(v,t,disabled=false){const o=document.createElement('option');o.value=v;o.textContent=t;o.disabled=disabled;return o;}
 function msgDiv(t){const d=document.createElement('div');d.className='msg';d.textContent=t;return d;}
 function listRow(icon,label,onClick){const b=document.createElement('button');
  const s=document.createElement('span');s.className='ic';s.textContent=icon;
@@ -267,8 +276,11 @@ function resumeRecovery(){return chooseRecovery('resume_interrupted');}
 async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==pollSeq)return;
  syncRecovery(d);if(!d.ok)return;
  const tsel=$('target'),ts=JSON.stringify(d.targets);
- if(ts!==lastTargets){lastTargets=ts;tsel.replaceChildren(...d.targets.map(t=>opt(t.i,t.name)));}
+ if(ts!==lastTargets){lastTargets=ts;tsel.replaceChildren(...d.targets.map(t=>opt(t.i,t.name,t.selectable===false)));}
  tsel.value=d.target_index;
+ CAPS=d.capabilities||{};
+ $('rplaypause').disabled=CAPS.pause===false;$('rstop').disabled=CAPS.stop===false;
+ $('rrewind').disabled=CAPS.seek===false;$('rforward').disabled=CAPS.seek===false;
  const n=d.now||{};
  $('np').textContent=n.title||'Nothing playing.';
  $('badge').style.display=n.live?'inline-block':'none';
@@ -278,6 +290,13 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  else if(n.dur>0){prog.style.width=(100*Math.min(n.pos,n.dur)/n.dur)+'%';tm.textContent=fmt(n.pos)+' / '+fmt(n.dur)+(n.state&&n.state!=='PLAYING'?'  ·  '+n.state.toLowerCase():'');}
  else{prog.style.width='0';tm.textContent=n.state?n.state.toLowerCase():'';}
  const request=d.playback_request||{};
+ compatRequest=request;
+ const canReset=request.state==='playing'&&request.compatibility_mode==='1080p'&&(request.compatibility_saved===true||request.compatibility_learned===true)&&!request.compatibility_reset;
+ $('compatbtn').style.display=canReset?'':'none';
+ $('compatbtn').textContent=request.compatibility_learned?'Retry original resolution now':'Try original next time';
+ const canRetry=request.state==='playing'&&request.compatibility_available===true&&!request.compatibility_mode;
+ $('retry1080btn').style.display=canRetry?'':'none';
+ $('compatmsg').textContent=request.compatibility_reset?'Saved 1080p choice cleared; next playback of this file will try source resolution':'';
  if(request.state==='accepted'||request.state==='starting'){
   $('np').textContent='Starting: '+(request.title||'playback')+'…';
   $('badge').style.display='none';prog.style.width='0';tm.textContent=request.compatibility_mode?'Trying 1080p compatibility…':'Waiting for playback confirmation';
@@ -290,9 +309,9 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  $('tv').textContent=d.tv||'';
  anState=!!d.auto_next;const an=$('anbtn');an.textContent='Auto-next: '+(anState?'on':'off');an.classList.toggle('ac',anState);
  lastSources=JSON.stringify(d.sources||[]);
- CHAPTERS=d.chapters||[];$('chbtn').style.display=CHAPTERS.length?'':'none';
- AUDIO=d.audio||{tracks:[],current:null};$('audbtn').style.display=(AUDIO.tracks.length>1)?'':'none';
- SUBS=d.subs||{tracks:[],current:null};$('subbtn').style.display=(SUBS.tracks.length)?'':'none';
+ CHAPTERS=d.chapters||[];$('chbtn').style.display=(CAPS.chapters!==false&&CHAPTERS.length)?'':'none';
+ AUDIO=d.audio||{tracks:[],current:null};$('audbtn').style.display=(CAPS.audio_selection!==false&&AUDIO.tracks.length>1)?'':'none';
+ SUBS=d.subs||{tracks:[],current:null};$('subbtn').style.display=(CAPS.subtitle_selection!==false&&SUBS.tracks.length)?'':'none';
 }
 function toggleAN(){anState=!anState;cmd({kind:'autonext',on:anState});const an=$('anbtn');an.textContent='Auto-next: '+(anState?'on':'off');an.classList.toggle('ac',anState);}
 /* ---- settings ---- */
@@ -350,8 +369,26 @@ function resultRow(e){const b=document.createElement('button');
  // a folder match opens that folder (browse() clears the search); a file casts
  b.addEventListener('click',e.dir?(()=>browse(curSrc,e.rel)):(()=>castFile(e.path,e.name)));
  return b;}
-async function castFile(path,name){const b=$('bmsg');b.textContent='Casting '+name+'…';
+async function castFile(path,name){const b=$('bmsg');
+ if($('playmode').value==='phone'){
+  b.textContent='Opening '+name+'…';
+  const d=await api('/api/media',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path})});
+  if(!d.ok){b.textContent=d.error||'Could not open video.';return;}
+  const player=$('phonevideo');player.src=d.url;player.load();$('phoneplayer').hidden=false;
+  b.textContent='Press play above, then choose AirPlay.';return;
+ }
+ b.textContent='Casting '+name+'…';
  await cmd({kind:'cast',path:path});setTimeout(poll,400);}
+async function resetCompatibility(){const request=compatRequest;if(!request||!request.id)return;
+ const b=$('compatbtn');b.disabled=true;
+ const result=await cmd({kind:'compatibility_reset',request_id:request.id});
+ if(!result||!result.ok)$('compatmsg').textContent=(result&&result.error)||'Could not clear the saved choice.';
+ setTimeout(poll,250);setTimeout(()=>{b.disabled=false;},1000);}
+async function retryAt1080p(){const request=compatRequest;if(!request||!request.id)return;
+ const b=$('retry1080btn');b.disabled=true;
+ const result=await cmd({kind:'compatibility_retry',request_id:request.id});
+ if(!result||!result.ok)$('compatmsg').textContent=(result&&result.error)||'Could not retry at 1080p.';
+ setTimeout(poll,250);setTimeout(()=>{b.disabled=false;},1000);}
 /* ---- chapters (overlay) ---- */
 function openChapters(){const list=$('chlist');list.replaceChildren();
  for(const c of CHAPTERS){const b=document.createElement('button');b.style.cssText='display:block;width:100%;text-align:left;padding:13px;margin-bottom:8px';
@@ -392,7 +429,9 @@ function contRow(it){
  if(dur){
   const bar=document.createElement('div');bar.className='cbar';
   const fill=document.createElement('i');fill.style.width=(100*Math.min(it.pos||0,dur)/dur)+'%';bar.appendChild(fill);main.appendChild(bar);
-  const tm=document.createElement('div');tm.className='ctime';tm.textContent=fmt(it.pos||0)+' / '+fmt(dur);main.appendChild(tm);
+  const tm=document.createElement('div');tm.className='ctime';tm.textContent=fmt(it.pos||0)+' / '+fmt(dur)+(it.finished?' · Watched':'');main.appendChild(tm);
+ }else if(it.finished){
+  const tm=document.createElement('div');tm.className='ctime';tm.textContent='Watched';main.appendChild(tm);
  }
  main.addEventListener('click',()=>resumeItem(it));
  const x=document.createElement('button');x.className='cx';x.textContent='✕';x.title='Forget';
@@ -405,7 +444,7 @@ async function loadContinue(){const d=await api('/api/history');const items=(d&&
  if(!items.length){msg.textContent='Nothing to continue yet — play something and it\'ll show up here.';return;}
  for(const it of items)list.appendChild(contRow(it));
 }
-function resumeItem(it){cmd({kind:'cast',path:it.path,resume:it.pos||0});setTimeout(poll,400);closeContinue();}
+function resumeItem(it){cmd({kind:'cast',path:it.path,resume:it.finished?0:(it.pos||0)});setTimeout(poll,400);closeContinue();}
 async function forgetItem(path){await cmd({kind:'forget',path:path});loadContinue();}
 async function clearContinue(){await cmd({kind:'clear'});loadContinue();}
 poll();setInterval(poll,1500);

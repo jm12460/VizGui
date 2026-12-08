@@ -6,7 +6,9 @@ completion back to the owner thread. No Qt event loop or QApplication required.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 import logging
+import os
 import queue
 import signal
 import sys
@@ -18,25 +20,69 @@ try:
 except RuntimeError as exc:
     raise SystemExit(f"VizGui server cannot start: {exc}") from None
 from .engine import Engine
+from .playback import TARGET_FACTORIES, TargetCapabilities, VlcTarget
 from .net import local_ip
 from .paths import log
 from .webremote import start_web_server
-from . import source_admin
+from . import source_admin, platforms
+
+
+DEV_SERVER_VLC_ENV = "VIZGUI_DEV_SERVER_VLC"
+
+
+def _dev_server_vlc_enabled():
+    return os.environ.get(DEV_SERVER_VLC_ENV) == "1"
+
+
+def _configure_dev_server_targets():
+    """Expose VLC to this server only when the development opt-in is explicit."""
+    if not _dev_server_vlc_enabled():
+        return
+    if not platforms.has_vlc():
+        log.warning("Dev VLC target requested, but VLC is not installed")
+        return
+    targets = config.CFG.setdefault("targets", [])
+    if not any(target.get("type") == "vlc" for target in targets):
+        targets.append({"type": "vlc", "name": "VLC (dev server)"})
+        log.info("Development VLC playback target enabled")
+
+
+def _server_managed_target(target, adapter):
+    """Honor declared capabilities; keep legacy Cast adapters server-manageable."""
+    is_vlc_adapter = adapter is VlcTarget or isinstance(adapter, VlcTarget)
+    if target.get("type") == "vlc":
+        return _dev_server_vlc_enabled() and is_vlc_adapter
+    caps = getattr(adapter, "capabilities", None)
+    if not isinstance(caps, TargetCapabilities):
+        return target.get("type") == "cast"
+    return bool(getattr(caps, "server_owned_session", False))
 
 
 class HeadlessController:
+
     """Single-owner engine driver; call serve() on the main thread."""
 
     def __init__(self):
+        _configure_dev_server_targets()
         self.events = queue.Queue()
         self.stop_event = threading.Event()
         self.workers = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vizgui-io")
         self.engine = Engine(run_async=self.run_async, on_status=self.on_status)
-        cast_targets = [t for t in config.CFG.get("targets", []) if t.get("type") == "cast"]
-        if not cast_targets:
-            raise RuntimeError("No Cast target configured. Configure a TV in the desktop app first.")
-        # Preserve the original config indexes used by the phone UI.
-        self.engine.set_target_index(config.CFG["targets"].index(cast_targets[0]))
+        vlc_target = self.engine.targets.get("vlc")
+        if _dev_server_vlc_enabled() and isinstance(vlc_target, VlcTarget):
+            vlc_target.capabilities = replace(vlc_target.capabilities,
+                                              server_owned_session=True)
+        remote_targets = []
+        for i, target in enumerate(config.CFG.get("targets", [])):
+            adapter = self.engine.targets.get(target.get("type"))
+            if _server_managed_target(target, adapter):
+                remote_targets.append(i)
+        if not remote_targets:
+            raise RuntimeError(
+                "No server-manageable playback target configured. Add a supported "
+                "network receiver in the desktop app first.")
+        # Preserve original config indexes used by phone and connected desktop clients.
+        self.engine.set_target_index(remote_targets[0])
         self.httpd = None
         self.source_admin = None
 
@@ -85,7 +131,8 @@ class HeadlessController:
             try:
                 idx = int(payload.get("index", -1))
                 target = config.CFG.get("targets", [])[idx]
-                if idx < 0 or target.get("type") != "cast":
+                adapter = self.engine.targets.get(target.get("type"))
+                if idx < 0 or not _server_managed_target(target, adapter):
                     return
             except (ValueError, TypeError, IndexError):
                 return
@@ -165,9 +212,12 @@ def main(argv=None):
         return
     if not config.CFG.get("web", {}).get("enabled", True):
         parser.error("Phone remote disabled in config.json; enable it first")
+    _configure_dev_server_targets()
     targets = config.CFG.get("targets", [])
-    if not any(t.get("type") == "cast" for t in targets):
-        parser.error("No Cast target configured; add one using the desktop app first")
+    if not any(_server_managed_target(t, TARGET_FACTORIES.get(t.get("type")))
+               for t in targets):
+        parser.error("No server-manageable playback target configured; add a supported "
+                     "network receiver using the desktop app first")
     # Preserve the full configuration: filtering it in memory could cause a later
     # save (e.g. auto-next or add-cast) to delete the user's VLC targets.
     port = args.port if args.port is not None else int(config.CFG["web"].get("port", 8950))

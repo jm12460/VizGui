@@ -6,7 +6,7 @@ functionality out of the box.**
 
 Current release: **v0.4.1** · Linux daily-driven, with an optional headless
 server, connected GUI, and desktop appearance scaling. The development checkout
-has **538 passing tests** (full isolated run: 2026-10-31), covering reconnect,
+has **585 passing tests** (full isolated run: 2026-11-02), covering reconnect,
 interrupted-playback recovery, playback-request feedback, HDR tone mapping, and
 guarded 4K compatibility fallback.
 Windows/macOS backends are still untested on hardware. `install.sh` supports
@@ -64,7 +64,10 @@ plan reflects reality:
 Unreleased development since v0.4.1 focuses on reliability: server-side source
 management, coordinated recovery across clients, explicit playback request
 states, seekable preparation for compatible media, HDR tone-mapping, and a
-guarded 1080p retry for 4K streams that remain buffering.
+guarded 1080p retry for 4K streams that remain buffering. Cast startup now logs
+monotonic stage timings and keeps bounded output-format observations; cross-file
+preference application remains an explicit development-only opt-in pending real
+receiver comparison.
 Real-device validation is recorded in the
 [hardware checklist](docs/RECOVERY_HARDWARE_TESTS.md).
 

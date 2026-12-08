@@ -3,12 +3,13 @@ import json
 import os
 import shutil
 import subprocess
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from vizgui import history
-from vizgui.playback import prepared, targets
+from vizgui.playback import media, prepared, targets
 
 
 def make_media(path):
@@ -55,6 +56,33 @@ def test_oversized_or_failed_preparation_preserves_source_and_leaves_no_files(tm
     assert not cache.exists()
 
 
+def test_preparation_reuses_cast_profile_instead_of_running_another_ffprobe(tmp_path, monkeypatch):
+    source = tmp_path / 'episode.mkv'
+    source.write_bytes(b'episode')
+    cache = tmp_path / 'cache'
+    cache.mkdir()
+    monkeypatch.setattr(prepared, '_cache_used', lambda _: 0)
+    monkeypatch.setattr(prepared, 'MIN_FREE_BYTES', 0)
+    monkeypatch.setattr(prepared.shutil, 'disk_usage', lambda _: SimpleNamespace(free=10**9))
+    commands = []
+
+    def fake_run(args, **kwargs):
+        commands.append(args)
+        assert args[0] != 'ffprobe'
+        open(args[-1], 'wb').write(b'prepared')
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(prepared.subprocess, 'run', fake_run)
+    profile = media.MediaFormatProfile(
+        video_codec='h264', video_stream_count=1,
+        audio_codec='aac', audio_profile='LC', audio_channels=2,
+        audio_stream_count=1)
+    result = prepared.prepare(str(source), str(cache), profile)
+    assert result is not None
+    assert len(commands) == 1 and 'ffmpeg' in commands[0][0]
+    result[0].cleanup()
+
+
 def test_cast_uses_prepared_file_and_cleans_it_on_shutdown(tmp_path, monkeypatch):
     source = tmp_path / 'episode.mkv'
     source.write_bytes(b'episode')
@@ -62,7 +90,8 @@ def test_cast_uses_prepared_file_and_cleans_it_on_shutdown(tmp_path, monkeypatch
     output.write_bytes(b'prepared')
     owner = Mock()
     target = targets.CastTarget()
-    monkeypatch.setattr(targets.media, 'vcodec', lambda _: 'h264')
+    monkeypatch.setattr(targets.media, 'probe_media',
+                        lambda _: media.MediaFormatProfile(video_codec='h264'))
     monkeypatch.setattr(targets.prepared, 'prepare', lambda *_: (owner, str(output)))
     monkeypatch.setattr(targets, 'gc', lambda *args, **kw: (True, ''))
     monkeypatch.setattr(targets.time, 'sleep', lambda _: None)
@@ -83,7 +112,8 @@ def test_superseded_preparation_does_not_stop_or_replace_cast(tmp_path, monkeypa
     owner = Mock()
     target = targets.CastTarget()
     target.handle = Mock()
-    monkeypatch.setattr(targets.media, 'vcodec', lambda _: 'h264')
+    monkeypatch.setattr(targets.media, 'probe_media',
+                        lambda _: media.MediaFormatProfile(video_codec='h264'))
     monkeypatch.setattr(targets.prepared, 'prepare', lambda *_: (owner, '/tmp/prepared.mp4'))
     cast_command = Mock()
     monkeypatch.setattr(targets, 'gc', cast_command)
@@ -99,7 +129,8 @@ def test_cancel_during_handoff_does_not_launch_new_caster(tmp_path, monkeypatch)
     source.write_bytes(b'episode')
     owner = Mock()
     target = targets.CastTarget()
-    monkeypatch.setattr(targets.media, 'vcodec', lambda _: 'h264')
+    monkeypatch.setattr(targets.media, 'probe_media',
+                        lambda _: media.MediaFormatProfile(video_codec='h264'))
     monkeypatch.setattr(targets.prepared, 'prepare', lambda *_: (owner, '/tmp/prepared.mp4'))
     monkeypatch.setattr(targets, 'gc', lambda *args, **kwargs: (True, ''))
     monkeypatch.setattr(target, '_wait_idle', lambda: None)

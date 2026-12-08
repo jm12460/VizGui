@@ -152,6 +152,35 @@ def test_invalid_runtime_directory_and_socket_are_not_replaced(admin, monkeypatc
     assert path.read_text() == "leave this alone"
 
 
+def test_opt_in_socket_suffix_is_separate_and_production_default_is_unchanged(admin, monkeypatch):
+    _, _, runtime, _ = admin
+    production_path = source_admin.socket_path()
+    assert production_path == str(runtime / source_admin.SOCKET_NAME)
+    assert os.path.exists(production_path)
+
+    monkeypatch.setenv(source_admin.SOCKET_SUFFIX_ENV, "lab")
+    dev_path = source_admin.socket_path()
+    assert dev_path == str(runtime / "vizgui-source-admin-lab.sock")
+    controller = SimpleNamespace(engine=SimpleNamespace(_sources_revision=0),
+                                 call=lambda fn, *args, **kwargs: fn(*args))
+    handle = source_admin.start(controller)
+    try:
+        assert os.path.exists(production_path)
+        assert os.path.exists(dev_path)
+        assert os.path.exists(dev_path + ".lock")
+    finally:
+        source_admin.close(handle)
+    assert os.path.exists(production_path)
+
+
+def test_invalid_socket_suffix_is_rejected(admin, monkeypatch):
+    runtime = source_admin.socket_path()
+    monkeypatch.setenv(source_admin.SOCKET_SUFFIX_ENV, "../production")
+    with pytest.raises(RuntimeError, match="Invalid source administration"):
+        source_admin.socket_path()
+    assert os.path.exists(runtime)
+
+
 def test_stale_socket_is_recovered_without_touching_other_files(tmp_path, monkeypatch):
     if not hasattr(socket, "SO_PEERCRED"):
         pytest.skip("Linux peer credentials unavailable")

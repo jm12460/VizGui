@@ -36,7 +36,8 @@ def window(monkeypatch):
     win.browse_stack.addWidget(win.results)
     win.browse_stack.addWidget(win.remote_tree)
     for name in ("np_title", "np_badge", "np_bar", "np_time", "remote", "tv_status",
-                 "b_audio", "b_subs", "b_chapters"):
+                 "b_audio", "b_subs", "b_chapters", "b_compatibility_reset",
+                 "b_compatibility_retry"):
         setattr(win, name, Mock())
     win.source_box.currentIndexChanged.connect(win._source_changed)
     win.target_box.currentIndexChanged.connect(win._target_changed)
@@ -228,3 +229,39 @@ def test_remote_window_renders_playback_request_result(window, state):
         win.np_time.setText.assert_called_with("Waiting for playback confirmation")
     else:
         win.np_title.setText.assert_called_with("Movie")
+
+
+def test_quality_reset_control_tracks_saved_choice_and_uses_request_guard(window):
+    win, _ = window
+    request = {"id": "request-a", "state": "playing", "title": "Episode",
+               "compatibility_mode": "1080p", "compatibility_saved": True}
+    win._render_remote({**status([]), "playback_request": request})
+    win.b_compatibility_reset.setVisible.assert_called_with(True)
+    assert win._compatibility_reset_request_id == "request-a"
+
+    win._reset_compatibility()
+    win.remote_controller.command.assert_called_with(
+        "compatibility_reset", request_id="request-a")
+
+    request["compatibility_reset"] = True
+    win._render_remote({**status([]), "playback_request": request})
+    win.b_compatibility_reset.setVisible.assert_called_with(False)
+    assert win._compatibility_reset_request_id is None
+
+
+def test_manual_1080p_retry_control_tracks_eligible_request(window):
+    win, _ = window
+    request = {"id": "request-b", "state": "playing", "title": "Episode",
+               "compatibility_available": True}
+    win._render_remote({**status([]), "playback_request": request})
+    win.b_compatibility_retry.setVisible.assert_called_with(True)
+    assert win._compatibility_retry_request_id == "request-b"
+
+    win._retry_compatibility()
+    win.remote_controller.command.assert_called_with(
+        "compatibility_retry", request_id="request-b")
+
+    request["compatibility_mode"] = "1080p"
+    win._render_remote({**status([]), "playback_request": request})
+    win.b_compatibility_retry.setVisible.assert_called_with(False)
+    assert win._compatibility_retry_request_id is None

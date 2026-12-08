@@ -3,6 +3,7 @@ import copy
 import errno
 import json
 import os
+import re
 import socket
 import socketserver
 import stat
@@ -20,6 +21,17 @@ from .source_management import public_sources, validate_new_source
 
 MAX_REQUEST = 65536
 SOCKET_NAME = "vizgui-source-admin.sock"
+SOCKET_SUFFIX_ENV = "VIZGUI_SOURCE_ADMIN_SUFFIX"
+
+
+def _socket_name():
+    """Keep production's fixed name unless an instance explicitly opts in."""
+    suffix = os.environ.get(SOCKET_SUFFIX_ENV, "")
+    if not suffix:
+        return SOCKET_NAME
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", suffix):
+        raise RuntimeError("Invalid source administration socket suffix")
+    return f"vizgui-source-admin-{suffix}.sock"
 
 
 def socket_path():
@@ -30,7 +42,7 @@ def socket_path():
     if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
             or info.st_mode & 0o077):
         raise RuntimeError("User runtime directory is not private")
-    return os.path.join(runtime, SOCKET_NAME)
+    return os.path.join(runtime, _socket_name())
 
 
 class SourceManager:

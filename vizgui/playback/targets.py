@@ -20,16 +20,28 @@ from ..helpers import cast_plan, parse_status
 from ..vlc import (vlc_cmd, vlc_status, vlc_any_status, vlc_playlist_path,
                    mpris_cmd, mpris_running, path_to_uri, VLC_PORT, VLC_PW)
 from . import media, prepared
-from .base import PlaybackTarget
+from .base import PlaybackTarget, TargetCapabilities
 
 
 class CastTarget(PlaybackTarget):
     name = "Cast"
+    supports_compatibility_learning = True
+    capabilities = TargetCapabilities(
+        audio_selection=True, subtitle_selection=True, chapters=True,
+        server_owned_session=True, reconnect_recovery=True,
+        compatibility_retry=True)
 
     def __init__(self):
         self.handle = None
         self.live = False
         self._prepared = None
+        self._format_profile = None
+        self._source_profile = None
+        self._format_pipeline = None
+        self._format_request_id = None
+        self._format_generation = None
+        self._learned_compatibility = None
+        self._caster_launched_at = None
         self._can_fallback_1080 = False
         self._fallback_host = None
 
@@ -59,30 +71,66 @@ class CastTarget(PlaybackTarget):
                 return
 
     def start_guarded(self, path, items, auto_next, resume=0, audio=None, sub=None, *, current,
-                      max_height=None):
+                      max_height=None, request_id=None, generation=None,
+                      compatibility_lookup=None, source_profile=None,
+                      probe_elapsed=None, profile_probe_completed=False):
         return self.start(path, items, auto_next, resume, audio, sub, current=current,
-                          max_height=max_height)
+                          max_height=max_height, request_id=request_id,
+                          generation=generation, compatibility_lookup=compatibility_lookup,
+                          source_profile=source_profile, probe_elapsed=probe_elapsed,
+                          profile_probe_completed=profile_probe_completed)
 
     def start(self, path, items, auto_next, resume=0, audio=None, sub=None, *, current=None,
-              max_height=None):
+              max_height=None, request_id=None, generation=None,
+              compatibility_lookup=None, source_profile=None, probe_elapsed=None,
+              profile_probe_completed=False):
         started = time.monotonic()
-        plan = cast_plan(media.vcodec(path), os.path.splitext(path)[1])
+        self._learned_compatibility = None
+        self._caster_launched_at = None
+        probe_started = started
+        if not profile_probe_completed:
+            source_profile = media.probe_media(path)
+        probed = time.monotonic()
+        probe_duration = (probe_elapsed if probe_elapsed is not None else probed - probe_started)
+        plan = cast_plan(source_profile.video_codec if source_profile else "",
+                         os.path.splitext(path)[1])
         if sub is not None:
             plan = "transcode"     # burning a subtitle requires re-encoding the video
         elif plan == "direct" and audio is not None:
             plan = "remux"         # selecting a non-default audio needs a re-map
         if max_height == 1080:
             plan = "transcode"     # a remembered compatibility choice must actually scale
-        info = media.video_info(path) if plan == "transcode" else None
-        dimensions = info["size"] if info and max_height is None else None
-        hdr = info["hdr"] if info else None
+        dimensions = (source_profile.size if source_profile and plan == "transcode" else None)
+        hdr = source_profile.hdr if source_profile and plan == "transcode" else None
         can_fallback = bool(dimensions and (dimensions[0] > 1920 or dimensions[1] > 1080))
         host = self._fallback_sender_host()
+        tone_mapped = bool(hdr and can_tonemap())
+        encoder_started = time.monotonic()
+        encoder = (encoder_name() if plan == "transcode" else
+                   "remux-aac" if plan == "remux" else "direct")
+        encoder_selected = time.monotonic()
+        candidate_profile = media.cast_format_profile(
+            source_profile, plan, tone_mapped=tone_mapped)
+        candidate_pipeline = media.cast_pipeline_context(
+            source_profile, plan, encoder, tone_mapped=tone_mapped,
+            audio_selected=audio is not None, subtitle_burned=sub is not None)
+        preference_started = time.monotonic()
+        preference = None
+        if (max_height is None and can_fallback and callable(compatibility_lookup)):
+            preference = compatibility_lookup(candidate_profile, candidate_pipeline)
+        if isinstance(preference, dict) and preference.get("key"):
+            max_height = 1080
+            self._learned_compatibility = preference
+            log.info("Cast dev compatibility preference applied request=%s output=%s",
+                     request_id or "unknown", preference["key"][:12])
+        preference_checked = time.monotonic()
         ready = None
-        if plan == "remux" and audio is None and sub is None:
-            ready = prepared.prepare(path, CACHE)
+        preparation_started = time.monotonic()
+        if plan == "remux" and audio is None and sub is None and source_profile is not None:
+            ready = prepared.prepare(path, CACHE, source_profile)
             if ready is not None:
                 plan = "direct"
+        preparation_done = time.monotonic()
         if current is not None and not current():
             if ready is not None:
                 ready[0].cleanup()
@@ -90,12 +138,25 @@ class CastTarget(PlaybackTarget):
         self.live = plan != "direct"
         self._can_fallback_1080 = bool(host and can_fallback)
         self._fallback_host = host
+        self._source_profile = source_profile
+        self._format_request_id = request_id
+        self._format_generation = generation
+        self._format_pipeline = media.cast_pipeline_context(
+            source_profile, "prepared" if ready is not None else plan, encoder,
+            tone_mapped=tone_mapped, audio_selected=audio is not None,
+            subtitle_burned=sub is not None)
+        self._format_profile = media.cast_format_profile(
+            source_profile, plan, max_height=max_height,
+            tone_mapped=tone_mapped,
+            prepared=ready is not None)
         if self.live and not platforms.has_tool("ffmpeg"):
             return "ffmpeg isn't installed — can't transcode/remux this file."
         self._kill()
         self._prepared = ready[0] if ready is not None else None
+        stop_started = time.monotonic()
         gc("stop")                 # end the receiver session cleanly
         stopped = time.monotonic()
+        idle_started = time.monotonic()
         self._wait_idle()          # let the receiver fully reset before a new
                                    # session, or go-chromecast's app-switch handshake
                                    # times out ("context deadline exceeded") on re-cast
@@ -107,12 +168,15 @@ class CastTarget(PlaybackTarget):
                 ready[0].cleanup()
             return {"error": "Playback request superseded"}
         base = [GC, "--addr", config.TV_IP, "--port", config.CAST_PORT]
+        wrapper_started = time.monotonic()
         if plan == "direct":
             # Include the resume offset in LOAD. A separate seek after a fixed
             # delay can race receiver initialization and silently start at zero.
+            served_path = ready[1] if ready is not None else media.symlink_serve(path)
+            launch_at = time.monotonic()
             self.handle = platforms.launch_caster(
                 base + ["load", "--start-time", str(int(resume)),
-                        ready[1] if ready is not None else media.symlink_serve(path)],
+                        served_path],
                 log_path=CASTER_LOG)
             what = "direct"
         else:
@@ -125,15 +189,29 @@ class CastTarget(PlaybackTarget):
             if hdr:
                 wrapper_args["hdr"] = hdr
             wrapper = write_wrapper(path, **wrapper_args)
+            launch_at = time.monotonic()
             self.handle = platforms.launch_caster(
                 base + ["transcode", "--content-type", "video/mp4", "--command", wrapper],
                 log_path=CASTER_LOG)
-            tone = ", HDR to SDR" if hdr and can_tonemap() else ""
-            what = "live remux" if plan == "remux" else f"live transcode ({encoder_name()}{tone})"
+            tone = ", HDR to SDR" if hdr and tone_mapped else ""
+            what = "live remux" if plan == "remux" else f"live transcode ({encoder}{tone})"
         launched = time.monotonic()
-        log.info("Cast launch timing: prepare_stop=%.2fs wait_idle=%.2fs launch=%.2fs",
-                 stopped - started, idle - stopped, launched - idle)
+        self._caster_launched_at = launched
+        wrapper_done = launch_at
+        log.info("Cast startup timing request=%s probe=%.2fs encoder_select=%.2fs "
+                 "preference_lookup=%.3fs media_prepare=%.2fs receiver_stop=%.2fs "
+                 "receiver_idle_wait=%.2fs stream_setup=%.2fs caster_launch=%.3fs",
+                 request_id or "unknown", probe_duration,
+                 encoder_selected - encoder_started, preference_checked - preference_started,
+                 preparation_done - preparation_started, stopped - stop_started,
+                 idle - idle_started, wrapper_done - wrapper_started,
+                 launched - launch_at)
+        settle_started = time.monotonic()
         time.sleep(5)              # let it establish + the TV start
+        settle_done = time.monotonic()
+        log.info("Cast receiver startup settle request=%s elapsed=%.2fs (engine wait; "
+                 "not a measurement of first visible frame)",
+                 request_id or "unknown", settle_done - settle_started)
         alive = self.handle.poll() is None
         log.info("caster pid=%s alive=%s (%s) resume=%s", self.handle.pid, alive, what, resume)
         return "playing" if alive else f"go-chromecast exited (rc={self.handle.returncode})"
@@ -210,6 +288,9 @@ class CastTarget(PlaybackTarget):
 
 class VlcTarget(PlaybackTarget):
     name = "VLC"
+    capabilities = TargetCapabilities(
+        audio_selection=True, subtitle_selection=True, chapters=True,
+        native_playlist=True)
 
     def __init__(self):
         self.proc = None

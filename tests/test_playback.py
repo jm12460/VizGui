@@ -137,7 +137,7 @@ def test_cast_audio_forces_remux_on_direct():
         return "/tmp/w.sh"
 
     with mock.patch.object(targets, "gc", return_value=(True, "")), \
-         mock.patch.object(targets.media, "vcodec", return_value="h264"), \
+         mock.patch.object(targets.media, "probe_media", return_value=media.MediaFormatProfile(video_codec="h264")), \
          mock.patch.object(targets, "write_wrapper", fake_ww), \
          mock.patch.object(targets.platforms, "has_tool", return_value=True), \
          mock.patch.object(targets.platforms, "launch_caster",
@@ -157,7 +157,7 @@ def test_cast_sub_forces_transcode():
         return "/tmp/w.sh"
 
     with mock.patch.object(targets, "gc", return_value=(True, "")), \
-         mock.patch.object(targets.media, "vcodec", return_value="h264"), \
+         mock.patch.object(targets.media, "probe_media", return_value=media.MediaFormatProfile(video_codec="h264")), \
          mock.patch.object(targets, "write_wrapper", fake_ww), \
          mock.patch.object(targets, "prepare_subtitle", return_value={"kind": "text", "file": "/c/s.ass"}), \
          mock.patch.object(targets.platforms, "has_tool", return_value=True), \
@@ -206,7 +206,7 @@ def test_direct_cast_resume_is_part_of_load_not_a_racy_followup_seek(resume):
         return mock.Mock(poll=lambda: None, pid=5, returncode=0)
 
     with mock.patch.object(targets, "gc", side_effect=fake_gc), \
-         mock.patch.object(targets.media, "vcodec", return_value="h264"), \
+         mock.patch.object(targets.media, "probe_media", return_value=media.MediaFormatProfile(video_codec="h264")), \
          mock.patch.object(targets.media, "symlink_serve", return_value="/cache/episode.mp4"), \
          mock.patch.object(targets.platforms, "launch_caster", side_effect=launch), \
          mock.patch.object(targets.time, "sleep", lambda _: None):

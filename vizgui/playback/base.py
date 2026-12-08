@@ -14,8 +14,31 @@ TV control is intentionally NOT a playback target; it's a separate remote channe
 """
 
 
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class TargetCapabilities:
+    """Features a target adapter can reliably provide to VizGui.
+
+    These describe the adapter contract; they do not claim that every receiver
+    model implements the feature consistently.
+    """
+    pause: bool = True
+    stop: bool = True
+    seek: bool = True
+    audio_selection: bool = False
+    subtitle_selection: bool = False
+    chapters: bool = False
+    native_playlist: bool = False
+    server_owned_session: bool = False
+    reconnect_recovery: bool = False
+    compatibility_retry: bool = False
+
+
 class PlaybackTarget:
     name = "target"
+    capabilities = TargetCapabilities()
 
     def available(self):
         """-> (ok, message). ok False means a required tool is missing."""
@@ -58,6 +81,24 @@ class PlaybackTarget:
         """True if, when playback ends, the controller must load the next file
         (no native playlist). False if the target advances itself."""
         return False
+
+    def status(self):
+        return {"idle": True, "busy": False}
+
+
+class UnavailableTarget(PlaybackTarget):
+    """Safe placeholder for an unregistered configured target type."""
+    capabilities = TargetCapabilities(
+        pause=False, stop=False, seek=False, audio_selection=False,
+        subtitle_selection=False, chapters=False, native_playlist=False,
+        server_owned_session=False, reconnect_recovery=False,
+        compatibility_retry=False)
+
+    def __init__(self, target_type):
+        self.target_type = target_type
+
+    def available(self):
+        return False, f"Playback target type {self.target_type!r} is not available in this build."
 
     def status(self):
         return {"idle": True, "busy": False}

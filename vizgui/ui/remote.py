@@ -78,13 +78,17 @@ class RemotePanel(QFrame):
 
         skip = QHBoxLayout(); skip.setSpacing(10)
         skip.addWidget(mbtn("⏮", win.go_prev, "Previous"))
-        skip.addWidget(mbtn("⏯", lambda: win._transport(win._t_playpause), "Play / Pause", "accent"))
+        self.b_playpause = mbtn("⏯", lambda: win._transport(win._t_playpause), "Play / Pause", "accent")
+        skip.addWidget(self.b_playpause)
         skip.addWidget(mbtn("⏭", win.go_next, "Next"))
         v.addLayout(skip)
         tr = QHBoxLayout(); tr.setSpacing(10)
-        tr.addWidget(mbtn("⏪", lambda: win._transport(win._t_rewind), "Back 30s"))
-        tr.addWidget(mbtn("⏹", lambda: win._transport(win._t_stop), "Stop"))
-        tr.addWidget(mbtn("⏩", lambda: win._transport(win._t_forward), "Forward 30s"))
+        self.b_rewind = mbtn("⏪", lambda: win._transport(win._t_rewind), "Back 30s")
+        tr.addWidget(self.b_rewind)
+        self.b_stop = mbtn("⏹", lambda: win._transport(win._t_stop), "Stop")
+        tr.addWidget(self.b_stop)
+        self.b_forward = mbtn("⏩", lambda: win._transport(win._t_forward), "Forward 30s")
+        tr.addWidget(self.b_forward)
         v.addLayout(tr)
 
     def set_tv_enabled(self, on):
@@ -93,6 +97,13 @@ class RemotePanel(QFrame):
 
     def set_target_label(self, name):
         self.tgt_lbl.setText(f"▶ playback → {name}")
+
+    def set_playback_capabilities(self, capabilities):
+        capabilities = capabilities or {}
+        self.b_playpause.setEnabled(capabilities.get("pause", True))
+        self.b_stop.setEnabled(capabilities.get("stop", True))
+        self.b_rewind.setEnabled(capabilities.get("seek", True))
+        self.b_forward.setEnabled(capabilities.get("seek", True))
 
     def send(self, cmd):
         """Delegate TV commands to the owning window/controller."""

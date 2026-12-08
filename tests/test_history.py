@@ -23,6 +23,17 @@ def test_finished_is_dropped():
         history.record("/m/a.mkv", 3500, 3600, "A")      # >92% -> finished, drop
         assert history.resume_pos("/m/a.mkv") == 0
         assert history.recent(exists=lambda p: True) == []
+        watched = history.watch_recent(exists=lambda p: True)
+        assert len(watched) == 1 and watched[0]["finished"]
+        assert watched[0]["pos"] == 3500
+
+
+def test_rewatch_updates_finished_progress():
+    with mock.patch.object(history, "HISTORY_PATH", _tmp()):
+        history.record("/m/a.mkv", 3500, 3600, "A", now=1)
+        history.record("/m/a.mkv", 120, 3600, "A", now=2)
+        assert history.resume_pos("/m/a.mkv") == 120
+        assert not history.watch_recent(exists=lambda p: True)[0]["finished"]
 
 
 def test_barely_started_is_ignored():

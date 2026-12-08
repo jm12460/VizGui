@@ -7,8 +7,40 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Recent watching retains finished episodes alongside unfinished progress on the
+  desktop and phone; selecting a finished item starts it again from the beginning.
+- Experimental AirPlay playback prepares bounded H.264 MKV files as temporary
+  MP4s and converts the first audio track to stereo AAC when necessary.
+- Experimental AirPlay TV discovery, PIN pairing and direct video playback in
+  desktop setup and the playback target picker. Receiver confirmation and
+  transport capabilities vary; hardware validation remains outstanding.
+- Experimental phone video playback for MP4, M4V and MOV files, with an
+  AirPlay-capable player and temporary, file-specific media links. Requires
+  compatible codecs and a receiver that can reach the VizGui computer.
+- Monotonic Cast startup timings for the combined media probe, preparation,
+  receiver handoff, caster launch, first owned buffering, compatibility retry,
+  and engine-confirmed PLAYING. Logs state that physical first-frame time is
+  not observable through Cast status.
+- Bounded, private Cast observations scoped to endpoint, actual planned output
+  format, delivery route, and sender pipeline. Only a confirmed 1080p retry can
+  produce a reversible cross-file preference, and application is opt-in with
+  `VIZGUI_DEV_CROSS_FILE_COMPAT=1`; defaults remain unchanged.
+- Development-only cross-file matching groups aspect-ratio variants within the
+  same output-resolution tier while retaining receiver format, frame-rate,
+  delivery, encoder, HDR, and coarse source-video workload distinctions.
+- A one-time “try original resolution next time” choice now bypasses a learned
+  cross-file preference for that media item on its next available Cast request.
+- Cast startup now captures audio/subtitle metadata and one compact
+  source-format profile in a single ffprobe call, then builds a separate
+  receiver-output profile (for example, HEVC/HDR to H.264/SDR). Preparation
+  reuses the probe; incomplete format fields remain unknown.
 - Remember a confirmed 1080p compatibility choice per Cast target and media
   file, so later resumes and stream restarts skip the failed 4K attempt.
+- Desktop and phone controls can clear the saved 1080p choice for the currently
+  playing Cast target and file; active playback continues uninterrupted.
+- Desktop and phone can retry eligible, confirmed high-resolution Cast playback
+  at 1080p from the start position of the current cast request when the receiver
+  reports playing but the picture is unusable, replaying any missed video.
 - Compatible, bounded H.264/AAC-LC mono or stereo files are prepared as temporary seekable MP4s
   for direct Cast seeking; other media keeps the existing streaming path.
 - The phone remote offers explicit interrupted Cast playback recovery, with
@@ -48,7 +80,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Reject receiver playback confirmation when it can be identified as a
   different Cast sender; require a verified sender for 1080p fallback success.
 - Retry an unconfirmed 4K Cast transcode once at 1080p when the same receiver
-  stream remains buffering. A guarded early retry follows 12 seconds of
+  stream remains buffering. A guarded early retry follows 8 seconds of
   repeated buffering from the verified sender; uncertain starts retain the
   normal confirmation timeout. Unrelated, paused, and disconnected sessions are
   not retried automatically, and successful compatibility is remembered per

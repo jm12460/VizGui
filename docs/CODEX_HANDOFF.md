@@ -1,6 +1,6 @@
 # VizGui — Development handoff
 
-**Snapshot: 2026-10-31.** Treat the current source, Git history, tests, and
+**Snapshot: 2026-11-01.** Treat the current source, Git history, tests, and
 `AGENTS.md` as authoritative if this handoff becomes stale. This is a concise
 project summary, not a release note.
 
@@ -32,8 +32,12 @@ are experimental and have not been validated on real hardware.
   sustained, repeated buffering from the verified VizGui sender. A confirmed
   choice is remembered per target and file. The recent Vizio test used this
   early path, with playback starting about 35 seconds after the request. The
-  time before the first verified buffering report and the receiver's retry
-  loading delay remain optimization work.
+  engine logs monotonic timing for the combined probe, preparation, receiver
+  handoff, caster launch, first owned buffering, retry, and confirmed PLAYING.
+  Cast status cannot reveal the physical first visible frame. Cross-file
+  output-format observations are bounded and private, but their application is
+  disabled unless `VIZGUI_DEV_CROSS_FILE_COMPAT=1` is set for the development
+  server.
 - Source administration from a connected desktop uses a same-user Linux Unix
   socket; phone tokens cannot administer sources and SMB credentials are not
   returned to clients.
@@ -54,14 +58,18 @@ Still open:
 - Test AMD/Intel VAAPI encoding and real subtitle-burn casting on the AMD
   machine; prior use there was VLC-only.
 - Investigate receiver codec/profile limits behind direct 4K black screens.
+- Compare same-profile second-file startup before and after a learned preference
+  on the Vizio; the dev-only preference must not become default until its
+  startup benefit and failure attribution are measured.
 - Reduce the observed 4K retry and live-transcode seek delays without weakening
   receiver-ownership safeguards.
 - Complete KDE/Hyprland validation and the remaining direct/remux outage matrix.
 
-Near-term product ideas are tracked in [BACKLOG.md](../BACKLOG.md), including a
-per-file compatibility reset control and an isolated virtual-device lab for
-discovery/control regression tests. A simulator cannot prove real decoder,
-firmware, or network behavior.
+Near-term product ideas are tracked in [BACKLOG.md](../BACKLOG.md), including
+output-format compatibility learning and an isolated virtual receiver lab for
+cross-file policy regression tests. The learned preference can be reset by
+retrying original resolution. A simulator cannot prove real decoder, firmware,
+first-visible-frame timing, or network behavior.
 
 ## Architecture
 

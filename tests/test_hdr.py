@@ -30,7 +30,7 @@ def _wrapper(tmp_path, hw=None, tonemap_ok=True, **kw):
 # ---- detection ----
 
 def _ffprobe(stream):
-    out = json.dumps({"streams": [stream]})
+    out = json.dumps({"streams": [{"codec_type": "video", "codec_name": "h264", **stream}]})
     return mock.patch.object(media.subprocess, "run",
                              return_value=types.SimpleNamespace(stdout=out, returncode=0))
 
@@ -56,6 +56,86 @@ def test_video_info_none_when_ffprobe_fails():
                            side_effect=subprocess.CalledProcessError(1, "ffprobe")):
         assert media.video_info("/m/x.mkv") is None
         assert media.video_size("/m/x.mkv") is None
+
+
+def test_media_profile_captures_format_fields_from_one_ffprobe_call():
+    data = {"format": {"format_name": "matroska,webm"}, "streams": [
+        {"codec_type": "video", "codec_name": "hevc", "profile": "Main 10",
+         "level": 153, "width": 3840, "height": 2160, "avg_frame_rate": "24000/1001",
+         "pix_fmt": "yuv420p10le", "color_transfer": "smpte2084",
+         "color_primaries": "bt2020", "color_space": "bt2020nc"},
+        {"codec_type": "audio", "codec_name": "eac3", "profile": "E-AC-3",
+         "channels": 6, "channel_layout": "5.1"},
+    ]}
+    runner = mock.Mock(return_value=types.SimpleNamespace(stdout=json.dumps(data), returncode=0))
+    with mock.patch.object(media.subprocess, "run", runner):
+        profile = media.probe_media("/m/x.mkv")
+    assert runner.call_count == 1
+    assert profile.video_codec == "hevc" and profile.video_profile == "Main 10"
+    assert profile.video_level == 153 and profile.size == (3840, 2160)
+    assert profile.frame_rate == "24000/1001" and profile.bit_depth == 10
+    assert profile.hdr == "smpte2084" and profile.container == "matroska"
+    assert profile.audio_codec == "eac3" and profile.audio_channels == 6
+    assert profile.audio_layout == "5.1" and profile.audio_stream_count == 1
+    assert profile.video_stream_count == 1
+
+
+def test_planned_cast_output_is_separate_from_source_profile():
+    source = media.MediaFormatProfile(
+        video_codec="hevc", video_profile="Main 10", width=3840, height=2160,
+        pixel_format="yuv420p10le", bit_depth=10, color_transfer="smpte2084",
+        audio_codec="eac3", audio_channels=6, audio_stream_count=1,
+        container="matroska")
+    planned = media.cast_format_profile(source, "transcode", max_height=1080,
+                                        tone_mapped=True)
+    assert planned.source.video_codec == "hevc"
+    assert planned.source.bit_depth == 10 and planned.source.hdr == "smpte2084"
+    assert planned.output.video_codec == "h264"
+    assert planned.output.size == (1920, 1080)
+    assert planned.output.hdr is None and planned.output.color_transfer == "bt709"
+    assert planned.output.audio_codec == "aac" and planned.output.audio_channels == 2
+    assert planned.output.container == "mp4"
+
+
+def test_pipeline_context_matches_equivalent_media_but_tracks_encoder_and_source_load():
+    from dataclasses import replace
+
+    first = media.MediaFormatProfile(video_codec="hevc", video_profile="Main 10",
+                                    width=3840, height=2160, frame_rate="24000/1001",
+                                    bit_depth=10, bit_rate=18_000_000,
+                                    container="matroska", audio_codec="eac3",
+                                    audio_channels=6)
+    second = replace(first, bit_rate=24_000_000, container="mov")
+    one = media.cast_pipeline_context(first, "transcode", "nvenc")
+    two = media.cast_pipeline_context(second, "transcode", "nvenc")
+    assert one == two
+    assert one != media.cast_pipeline_context(second, "transcode", "libx264")
+    assert one != media.cast_pipeline_context(
+        replace(second, bit_depth=8), "transcode", "nvenc")
+
+
+def test_remux_profile_preserves_video_but_describes_audio_conversion():
+    source = media.MediaFormatProfile(video_codec="h264", video_profile="High",
+                                      width=3840, height=2160,
+                                      audio_codec="eac3", audio_channels=6,
+                                      audio_stream_count=1, video_stream_count=1,
+                                      container="matroska")
+    planned = media.cast_format_profile(source, "remux")
+    assert planned.source.video_codec == "h264"
+    assert planned.output.video_codec == "h264"
+    assert planned.output.size == (3840, 2160)
+    assert planned.output.audio_codec == "aac"
+    assert planned.output.audio_channels == 2
+    assert planned.output.container == "mp4"
+
+
+def test_unknown_media_fields_remain_unknown_in_profile():
+    with _ffprobe({"codec_type": "video", "codec_name": "h264"}):
+        profile = media.probe_media("/m/x.mp4")
+    assert profile is not None
+    assert profile.video_codec == "h264"
+    assert profile.width is None and profile.bit_depth is None
+    assert profile.color_transfer is None
 
 
 def test_ffmpeg_filter_list_is_parsed_and_failures_are_not_cached(monkeypatch):
@@ -149,10 +229,15 @@ def _start(path, vcodec, info, **kw):
         seen.update(copy_video=copy_video, hdr=hdr)
         return "/tmp/w.sh"
 
-    probe = mock.Mock(return_value=info)
+    source = media.MediaFormatProfile(
+        video_codec=vcodec,
+        width=(info or {}).get("size", (None, None))[0],
+        height=(info or {}).get("size", (None, None))[1],
+        color_transfer=(info or {}).get("hdr"),
+    )
+    probe = mock.Mock(return_value=source)
     with mock.patch.object(targets, "gc", return_value=(True, "")), \
-         mock.patch.object(targets.media, "vcodec", return_value=vcodec), \
-         mock.patch.object(targets.media, "video_info", probe), \
+         mock.patch.object(targets.media, "probe_media", probe), \
          mock.patch.object(targets.prepared, "prepare", return_value=None), \
          mock.patch.object(targets, "write_wrapper", fake_ww), \
          mock.patch.object(targets, "can_tonemap", return_value=True), \
@@ -178,10 +263,10 @@ def test_cast_sdr_transcode_passes_no_hdr():
     assert seen["hdr"] is None
 
 
-def test_cast_remux_does_not_probe_color():
+def test_cast_remux_uses_one_source_probe_without_hdr_conversion():
     seen, probe, _ = _start("/m/x.mkv", "h264", {"size": (3840, 2160), "hdr": "smpte2084"},
                             audio=1)
-    probe.assert_not_called()
+    probe.assert_called_once_with("/m/x.mkv")
     assert seen == {"copy_video": True, "hdr": None}
 
 

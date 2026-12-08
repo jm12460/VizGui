@@ -20,7 +20,7 @@ def window(monkeypatch):
     win.remote_controller = Mock()
     win._status = Mock()
     entries = [{"path": "/media/movie.mp4", "title": "Movie", "pos": 42, "dur": 100}]
-    monkeypatch.setattr(module.history, "recent", lambda: entries)
+    monkeypatch.setattr(module.history, "watch_recent", lambda: entries)
     monkeypatch.setattr(module.history, "forget", Mock())
     monkeypatch.setattr(QDialog, "exec", lambda self: pytest.fail("modal dialog opened"))
     pending = []
@@ -52,7 +52,7 @@ def test_continue_is_nonmodal_reusable_and_resumes(window, connected):
     assert win._continue_dialog is dialog
     assert pending == []
     dialog.findChild(QListWidget).setCurrentRow(0)
-    button(dialog, "Resume").click()
+    button(dialog, "Play / Resume").click()
     assert win._continue_dialog is None
     owner = win.remote_controller if connected else win.engine
     owner.cast.assert_called_once_with("/media/movie.mp4", 42)
@@ -64,6 +64,35 @@ def test_continue_is_nonmodal_reusable_and_resumes(window, connected):
     assert win._continue_dialog is not dialog
     win._continue_dialog.reject()
     assert win._continue_dialog is None
+
+
+def test_stopped_current_item_remains_in_continue_list(window):
+    win, app, entries, _ = window
+    win.connected_mode = False
+    win.engine._now_path = entries[0]["path"]
+    win.engine._np_playing = False
+    win.show_continue()
+    app.processEvents()
+    assert win._continue_dialog.findChild(QListWidget).count() == 1
+    win._continue_dialog.reject()
+
+
+@pytest.mark.parametrize("connected", [False, True])
+def test_finished_item_replays_from_start(window, connected):
+    win, app, entries, pending = window
+    entries[0].update(pos=95, finished=True)
+    win.connected_mode = connected
+    win.show_continue()
+    if connected:
+        pending.pop()({"ok": True, "items": entries})
+    app.processEvents()
+    dialog = win._continue_dialog
+    listing = dialog.findChild(QListWidget)
+    assert "Watched" in listing.item(0).text()
+    listing.setCurrentRow(0)
+    button(dialog, "Play / Resume").click()
+    owner = win.remote_controller if connected else win.engine
+    owner.cast.assert_called_once_with("/media/movie.mp4", 0)
 
 
 @pytest.mark.parametrize("connected", [False, True])

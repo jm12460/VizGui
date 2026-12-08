@@ -3,9 +3,11 @@ JSON API. Reads (status/browse) run on HTTP threads; writes go through
 the injected controller dispatch (Qt bridge in GUI, command queue headless).
 """
 import json
+import mimetypes
 import os
 import secrets
 import threading
+import time
 import urllib.parse
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
@@ -57,6 +59,8 @@ class _WebHandler(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         if u.path in ("/", "/index.html"):
             return self._send(200, MOBILE_HTML, "text/html; charset=utf-8")
+        if u.path.startswith("/media/"):
+            return self._media(u.path[7:])
         if not self._authed():
             return self._json({"ok": False, "error": "unauthorized"}, 401)
         if u.path == "/api/server":
@@ -85,6 +89,26 @@ class _WebHandler(BaseHTTPRequestHandler):
             except Exception:
                 return self._json({"ok": False}, 400)
             return self._json(self.win.web_pair(pin))
+        if u.path == "/api/media":
+            if not self._authed():
+                return self._json({"ok": False, "error": "unauthorized"}, 401)
+            try:
+                body = self._body()
+                path = body.get("path") if isinstance(body, dict) else None
+                if not isinstance(path, str) or not web_path_ok(path):
+                    return self._json({"ok": False, "error": "File is not available"}, 400)
+                if os.path.splitext(path)[1].lower() not in (".mp4", ".m4v", ".mov"):
+                    return self._json({"ok": False, "error": "Phone playback currently supports MP4, M4V and MOV files only."}, 400)
+                ticket = secrets.token_urlsafe(32)
+                with self.server.media_lock:
+                    now = time.monotonic()
+                    self.server.media_tickets = {k: v for k, v in self.server.media_tickets.items() if v[1] > now}
+                    if len(self.server.media_tickets) >= 128:
+                        return self._json({"ok": False, "error": "Too many active media links"}, 429)
+                    self.server.media_tickets[ticket] = (os.path.realpath(path), now + 6 * 3600)
+                return self._json({"ok": True, "url": "/media/" + ticket})
+            except (ValueError, OSError, TypeError):
+                return self._json({"ok": False, "error": "Could not open file"}, 400)
         if u.path not in ("/api/cmd", "/api/sessions/default/cmd"):
             return self._send(404, "not found", "text/plain")
         if not self._authed():
@@ -114,6 +138,67 @@ class _WebHandler(BaseHTTPRequestHandler):
         else:
             self.win.web_bridge.do.emit(body.get("kind", ""), body)
         return self._json({"ok": True})
+
+    def do_HEAD(self):
+        u = urllib.parse.urlparse(self.path)
+        if u.path.startswith("/media/"):
+            return self._media(u.path[7:], head=True)
+        self._send(404, b"", "text/plain")
+
+    def _media(self, ticket, head=False):
+        with self.server.media_lock:
+            entry = self.server.media_tickets.get(ticket)
+            if entry and entry[1] <= time.monotonic():
+                del self.server.media_tickets[ticket]
+                entry = None
+        if not entry or not web_path_ok(entry[0]):
+            return self._send(404, b"", "text/plain")
+        try:
+            with open(entry[0], "rb") as f:
+                size = os.fstat(f.fileno()).st_size
+                start, end = 0, size - 1
+                requested = self.headers.get("Range")
+                if requested:
+                    try:
+                        unit, value = requested.split("=", 1)
+                        first, last = value.split("-", 1)
+                        if unit != "bytes" or "," in value or size == 0:
+                            raise ValueError()
+                        if first:
+                            start = int(first)
+                            end = min(int(last), end) if last else end
+                        else:
+                            suffix = int(last)
+                            if suffix <= 0:
+                                raise ValueError()
+                            start = max(0, size - suffix)
+                        if start < 0 or start >= size or end < start:
+                            raise ValueError()
+                    except ValueError:
+                        self.send_response(416)
+                        self.send_header("Content-Range", f"bytes */{size}")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                length = end - start + 1
+                self.send_response(206 if requested else 200)
+                self.send_header("Content-Type", mimetypes.guess_type(entry[0])[0] or "video/mp4")
+                self.send_header("Content-Length", str(length))
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Cache-Control", "no-store")
+                if requested:
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                self.end_headers()
+                if not head:
+                    f.seek(start)
+                    while length:
+                        data = f.read(min(length, 256 * 1024))
+                        if not data:
+                            break
+                        self.wfile.write(data)
+                        length -= len(data)
+        except (OSError, BrokenPipeError, ConnectionResetError):
+            return
 
 
 def web_browse(src_idx, sub):
@@ -235,6 +320,8 @@ def web_path_ok(path):
 def start_web_server(win, port):
     httpd = ThreadingHTTPServer(("0.0.0.0", port), _WebHandler)
     httpd.win = win
+    httpd.media_lock = threading.Lock()
+    httpd.media_tickets = {}
     httpd.daemon_threads = True
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd

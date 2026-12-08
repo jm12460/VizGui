@@ -95,6 +95,18 @@ def test_superseded_queued_launch_and_callbacks_cannot_overwrite_new_request(lau
     assert e.web_status()["playback_request"]["id"] == second_id
 
 
+def test_attempt_number_restarts_for_each_request_and_increments_for_retry(launch):
+    e, path, pending, _ = launch
+    e.cast(path)
+    assert e._attempt_number == 1
+    first_id = e.web_status()["playback_request"]["id"]
+    e.cast(path, _compatibility=True, _request_id=first_id)
+    assert e._attempt_number == 2
+    e.cast(path)
+    assert e._attempt_number == 1
+    assert e.web_status()["playback_request"]["id"] != first_id
+
+
 def test_poll_scheduled_during_launch_cannot_falsely_confirm_new_playback(launch):
     e, path, pending, _ = launch
     e.cast(path)
@@ -286,6 +298,34 @@ def test_4k_fallback_waits_for_repeated_buffering_observations(launch, monkeypat
     assert pending == []
 
 
+def test_slow_4k_start_confirms_before_sustained_buffer_threshold(launch, monkeypatch):
+    e, _, pending, _, device, clock, request_id = start_4k_request(launch, monkeypatch)
+
+    # Long receiver/network setup time is not counted as verified stream buffering.
+    clock[0] += 18
+    e._poll_done({'idle': True, 'busy': True})
+    buffering(e)
+    for _ in range(3):
+        clock[0] += 2
+        buffering(e)
+        e.tick()
+    assert len(device.calls) == 1
+    assert 'compatibility_mode' not in e.web_status()['playback_request']
+
+    # A genuine 4K playback confirmation just before the 8s sustained-buffer
+    # threshold wins over the compatibility retry.
+    clock[0] += 1.9
+    e._poll_done({'idle': False, 'state': 'PLAYING', 'file': 'pipe_output',
+                  'content_id': 'http://sender/stream', 'pos': 0, 'dur': 0,
+                  'live': True})
+    request = e.web_status()['playback_request']
+    assert request['id'] == request_id
+    assert request['state'] == 'playing'
+    assert 'compatibility_mode' not in request
+    assert len(device.calls) == 1
+    assert pending == []
+
+
 def test_4k_fallback_can_report_playing_after_confirmation(launch, monkeypatch):
     e, _, pending, _, _, clock, request_id = start_4k_request(launch, monkeypatch)
     e._poll_done({'idle': True, 'busy': True})  # receiver is still starting
@@ -299,6 +339,68 @@ def test_4k_fallback_can_report_playing_after_confirmation(launch, monkeypatch):
                   'content_id': 'http://sender/stream', 'pos': 0, 'dur': 0, 'live': True})
     assert e.web_status()['playback_request']['id'] == request_id
     assert e.web_status()['playback_request']['state'] == 'playing'
+
+
+def test_user_can_retry_confirmed_high_resolution_playback_at_1080p(launch, monkeypatch):
+    e, path, pending, _, device, _, request_id = start_4k_request(launch, monkeypatch)
+    e._poll_done({'idle': False, 'state': 'PLAYING', 'pos': 175, 'dur': 600})
+    request = e.web_status()['playback_request']
+    assert request['state'] == 'playing'
+    assert request['compatibility_available'] is True
+
+    result = e.web_do('compatibility_retry', {'request_id': request_id})
+
+    assert result['ok'] is True, result
+    request = e.web_status()['playback_request']
+    assert request['id'] == request_id
+    assert request['state'] == 'starting'
+    assert request['compatibility_mode'] == '1080p'
+    fn, done = pending.pop(0)
+    done(fn())
+    assert device.calls[-1] == (path, 120, 1, {'i': 2}, 1080)
+
+
+def test_user_can_retry_owned_buffering_stream_at_1080p(launch, monkeypatch):
+    e, path, pending, _, device, _, request_id = start_4k_request(launch, monkeypatch)
+    e._poll_done({'idle': False, 'state': 'PLAYING', 'file': 'pipe_output',
+                  'content_id': 'http://sender/stream', 'pos': 175, 'dur': 0, 'live': True})
+    buffering(e, content='http://sender/stream')
+    assert e._np_state == 'BUFFERING'
+    assert e._playback_request['state'] == 'playing'
+    assert e._playback_request['compatibility_available'] is True
+    assert e._receiver_content_id == 'http://sender/stream'
+    assert e.active.owns_buffering_content(e._receiver_content_id)
+
+    result = e.web_do('compatibility_retry', {'request_id': request_id})
+
+    assert result['ok'] is True, result
+    fn, done = pending.pop(0)
+    done(fn())
+    assert device.calls[-1] == (path, 120, 1, {'i': 2}, 1080)
+
+
+def test_user_retry_rejects_buffering_from_unrelated_sender(launch, monkeypatch):
+    e, _, pending, _, _, _, request_id = start_4k_request(launch, monkeypatch)
+    e._poll_done({'idle': False, 'state': 'PLAYING', 'file': 'pipe_output',
+                  'content_id': 'http://sender/stream', 'pos': 175, 'dur': 0, 'live': True})
+    buffering(e, content='http://other/stream')
+
+    result = e.web_do('compatibility_retry', {'request_id': request_id})
+
+    assert result['ok'] is False
+    assert 'cannot be retried' in result['error']
+    assert pending == []
+
+
+def test_user_1080p_retry_rejects_stale_or_nonplaying_request(launch, monkeypatch):
+    e, _, pending, _, device, _, request_id = start_4k_request(launch, monkeypatch)
+    assert e.web_do('compatibility_retry', {'request_id': request_id})['ok'] is False
+    e._poll_done({'idle': False, 'state': 'PLAYING', 'pos': 75, 'dur': 600})
+    assert e.web_do('compatibility_retry', {'request_id': 'stale'})['ok'] is False
+    assert e.web_do('compatibility_retry', {'request_id': request_id})['ok'] is True
+    assert e.web_do('compatibility_retry', {'request_id': request_id})['ok'] is False
+    assert len(pending) == 2  # one launch and its probe; the duplicate retry was rejected
+    assert len(device.calls) == 1
 
 
 def test_confirmed_fallback_is_remembered_for_resume_and_live_seek(launch, monkeypatch):
@@ -338,6 +440,92 @@ def test_fallback_is_not_remembered_from_unrelated_playback(launch, monkeypatch)
                   'content_id': 'http://other/stream', 'pos': 0, 'dur': 0, 'live': True})
     assert not engine.cast_compatibility.remembered(e._compatibility_key)
     assert e.web_status()['playback_request']['state'] == 'starting'
+
+
+def _remembered_request(launch, monkeypatch):
+    e, path, pending, messages = launch
+    device = FallbackCast()
+    e.active = device
+    e.targets['cast'] = device
+    e.cast(path, 120)
+    request = e._playback_request
+    request.update(state='playing', compatibility_mode='1080p', compatibility_saved=True)
+    key = e._compatibility_key
+    assert engine.cast_compatibility.remember(key)
+    return e, path, pending, messages, device, request, key
+
+
+def test_compatibility_reset_removes_only_current_choice_and_keeps_playback(launch, monkeypatch):
+    e, path, _, messages, device, request, key = _remembered_request(launch, monkeypatch)
+    other_path = path + '.other'
+    with open(other_path, 'wb') as f:
+        f.write(b'other media')
+    other_key = engine.cast_compatibility.media_key(
+        engine.config.CFG['targets'][0], other_path)
+    assert engine.cast_compatibility.remember(other_key)
+    device.calls.append(('currently playing', 120, None, None, 1080))
+    e._np_state = 'PLAYING'
+
+    result = e.web_do('compatibility_reset', {'request_id': request['id']})
+
+    assert result['ok'] is True
+    assert not engine.cast_compatibility.remembered(key)
+    assert engine.cast_compatibility.remembered(other_key)
+    assert request['compatibility_saved'] is False
+    assert request['compatibility_reset'] is True
+    assert engine.cast_compatibility.consume_original_retry(key)
+    assert not engine.cast_compatibility.consume_original_retry(key)
+    assert e._np_state == 'PLAYING'
+    assert device.calls == [('currently playing', 120, None, None, 1080)]
+    assert messages[-1] == result['message']
+    assert e.web_do('compatibility_reset', {'request_id': request['id']})['ok'] is False
+
+    e.cast(path)
+    assert 'compatibility_mode' not in e.web_status()['playback_request']
+
+
+def test_compatibility_reset_rejects_stale_request_without_clearing_choice(launch, monkeypatch):
+    e, _, _, _, _, request, key = _remembered_request(launch, monkeypatch)
+    result = e.web_do('compatibility_reset', {'request_id': 'stale-request'})
+    assert result['ok'] is False
+    assert engine.cast_compatibility.remembered(key)
+    assert not request.get('compatibility_reset')
+
+
+def test_one_time_original_override_bypasses_cross_file_learning(launch, monkeypatch):
+    e, path, pending, _ = launch
+    target = engine.config.CFG['targets'][0]
+    key = engine.cast_compatibility.media_key(target, path)
+    assert engine.cast_compatibility.remember(key)
+    assert engine.cast_compatibility.prepare_original_retry(key)
+    monkeypatch.setattr(engine.cast_compatibility, 'cross_file_learning_enabled', lambda: True)
+    monkeypatch.setattr(engine.probe, 'probe_with_profile',
+                        lambda _: {'profile': None, 'elapsed': 0, 'tracks': {}})
+
+    class LearningTarget:
+        supports_compatibility_learning = True
+        name = 'Fake Cast'
+
+        def available(self):
+            return True, ''
+
+        def start_guarded(self, *args, **options):
+            self.compatibility_lookup = options.get('compatibility_lookup')
+            return 'playing'
+
+        def status(self):
+            return {'idle': True, 'busy': True}
+
+    device = LearningTarget()
+    e.active = device
+    e.targets = {'cast': device}
+    e.cast(path)
+    fn, done = pending.pop(0)
+    done(fn())
+
+    assert device.compatibility_lookup is None
+    assert 'compatibility_mode' not in e.web_status()['playback_request']
+    assert not engine.cast_compatibility.consume_original_retry(key)
 
 
 @pytest.mark.parametrize('bad_status', [

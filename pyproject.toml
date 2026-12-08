@@ -26,6 +26,7 @@ dependencies = ["PySide6>=6.5", "qrcode>=7"]
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
+airplay = ["pyatv>=0.18,<0.19", "srptools>=1.0.1,<2"]
 
 [project.urls]
 Homepage = "https://github.com/jm12460/VizGui"

@@ -57,6 +57,32 @@ changes take effect when the server is next started; updating never restarts it.
 
 
 ## Features
+- **Experimental desktop AirPlay:** install the optional dependencies in the
+  Python environment used to launch VizGui with `python -m pip install '.[airplay]'`,
+  then use Setup → Playback targets → Add AirPlay to
+  discover and pair a TV. Select the TV in the target picker. Currently only
+  MP4, M4V and MOV are accepted when their codecs are supported by the receiver.
+  H.264 MKVs up to 1 GiB are prepared as temporary MP4s, using the first audio
+  track and converting it to stereo AAC when needed. Preparation may take time
+  and requires FFmpeg and sufficient cache space. Other MKV video codecs aren't
+  supported yet.
+  Pause, seeking, resume, subtitles and audio-track selection are unavailable.
+  Some TVs do not report enough information to confirm that playback started;
+  in that case VizGui reports an unconfirmed start even if the TV plays video.
+  This path still needs real-device testing.
+  TVs that require the AirPlay 2 video queue cannot yet play video through the
+  desktop target; the separate queue diagnostic is still experimental.
+  If automatic AirPlay negotiation fails, Setup also offers an experimental
+  **Add AirPlay 1 (compatibility)** option. This pairs again using the older
+  protocol; receiver support is not guaranteed.
+- **Phone / AirPlay playback (experimental):** in the phone remote's Browse tab,
+  choose **Phone / AirPlay**, select an MP4, M4V or MOV, press play and choose
+  AirPlay in the iPhone video controls. The computer running VizGui, phone and
+  TV need network access to one another. Playback requires codecs supported by
+  the phone and TV; this path does not transcode, save progress, select tracks,
+  or use the shared Cast transport. Test with a compatible H.264/AAC MP4 first.
+  A temporary link grants access to the selected file for six hours or until
+  VizGui closes; anyone with that link can retrieve that file while it is valid.
 - **Two playback targets:** cast to a Chromecast / SmartCast TV, or play on this
   PC in VLC (reuses a running VLC; controlled over its HTTP interface, or MPRIS
   for a VLC you opened yourself).
@@ -70,6 +96,10 @@ changes take effect when the server is next started; updating never restarts it.
 - **Subtitles, audio tracks & chapters:** choose a subtitle (embedded or sidecar
   `.srt`/`.ass` — burned in on Cast, native in VLC), switch the audio track, or
   jump to a chapter — from the desktop or the phone.
+- **Recent watching:** shows recent files and their progress, including items
+  watched to completion; select one to resume or replay. History starts with
+  playback recorded after this update; previously discarded completed items
+  cannot be recovered. The list is stored on the playback-owning machine.
 - **Continue watching:** remembers where you stopped, per file; resume from the
   desktop or phone. Works across direct cast, remux, live transcode, and VLC, and
   reconnects to an active cast if the app restarts. All local.

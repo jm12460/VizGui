@@ -106,7 +106,7 @@ class MainWindow(QMainWindow):
             tag = "  (SMB)" if s.get("kind") == "smb" else ""
             self.source_box.addItem((s.get("name") or s.get("path", "?")) + tag, s)
         self.source_box.currentIndexChanged.connect(self._source_changed)
-        self.b_continue = QPushButton("▶ Continue watching")
+        self.b_continue = QPushButton("▶ Recent watching")
         self.b_continue.setToolTip("Resume something you were watching")
         self.b_continue.clicked.connect(self.show_continue)
         self.b_setup = QPushButton("⚙ Setup"); self.b_setup.clicked.connect(self.open_setup)
@@ -216,8 +216,23 @@ class MainWindow(QMainWindow):
         self.np_bar = QProgressBar(); self.np_bar.setTextVisible(False)
         self.np_bar.setFixedHeight(8); self.np_bar.setRange(0, 1000); self.np_bar.setValue(0)
         self.np_time = QLabel(""); self.np_time.setObjectName("dim")
+        self.np_time.setWordWrap(True)
         prow.addWidget(self.np_bar, 1); prow.addWidget(self.np_time)
         nl.addLayout(prow)
+        self.b_compatibility_reset = QPushButton("Try original resolution next time")
+        self.b_compatibility_reset.setToolTip(
+            "Clear this TV's saved 1080p choice for this file. Current playback continues.")
+        self.b_compatibility_reset.hide()
+        self._compatibility_reset_request_id = None
+        self.b_compatibility_reset.clicked.connect(self._reset_compatibility)
+        nl.addWidget(self.b_compatibility_reset, 0, Qt.AlignLeft)
+        self.b_compatibility_retry = QPushButton("Retry at 1080p from earlier")
+        self.b_compatibility_retry.setToolTip(
+            "Restart at 1080p from where this cast request began, replaying any video missed on a black screen.")
+        self.b_compatibility_retry.hide()
+        self._compatibility_retry_request_id = None
+        self.b_compatibility_retry.clicked.connect(self._retry_compatibility)
+        nl.addWidget(self.b_compatibility_retry, 0, Qt.AlignLeft)
         hint = QLabel("Playback controls are on the remote ◀")
         hint.setObjectName("dim")
         nl.addWidget(hint)
@@ -397,6 +412,9 @@ class MainWindow(QMainWindow):
             self.target_box.clear()
             for t in targets:
                 self.target_box.addItem(t.get("name", "?"), t)
+                item = self.target_box.model().item(self.target_box.count() - 1)
+                if item is not None:
+                    item.setEnabled(t.get("selectable", True))
             self.target_box.blockSignals(False)
 
         index = int(status.get("target_index", -1))
@@ -417,13 +435,17 @@ class MainWindow(QMainWindow):
         self.tv_status.setText(status.get("tv") or "TV status unavailable")
         self.remote.set_tv_enabled(bool(status.get("tv")))
 
+        capabilities = status.get("capabilities") or {}
+        self.remote.set_playback_capabilities(capabilities)
         audio = (status.get("audio") or {}).get("tracks") or []
         subs = (status.get("subs") or {}).get("tracks") or []
         chapters = status.get("chapters") or []
-        self.b_audio.setVisible(len(audio) > 1)
-        self.b_subs.setVisible(bool(subs))
-        self.b_chapters.setVisible(bool(chapters))
+        self.b_audio.setVisible(capabilities.get("audio_selection", True) and len(audio) > 1)
+        self.b_subs.setVisible(capabilities.get("subtitle_selection", True) and bool(subs))
+        self.b_chapters.setVisible(capabilities.get("chapters", True) and bool(chapters))
         request = status.get("playback_request") or {}
+        self._sync_compatibility_reset(request)
+        self._sync_compatibility_retry(request)
         if request.get("state") in ("accepted", "starting"):
             self.np_title.setText(f"Starting: {request.get('title') or 'playback'}…")
             self.np_badge.hide()
@@ -479,7 +501,7 @@ class MainWindow(QMainWindow):
 
             items = result.get("items", [])
             dlg = QDialog(self)
-            dlg.setWindowTitle("Continue watching — Server")
+            dlg.setWindowTitle("Recent watching — Server")
             dlg.resize(480, 420)
             layout = QVBoxLayout(dlg)
             lst = QListWidget()
@@ -491,6 +513,8 @@ class MainWindow(QMainWindow):
                     entry.get("path", ""))
                 if dur:
                     label += f"     {fmt_time(pos)} / {fmt_time(dur)}"
+                if entry.get("finished"):
+                    label += "  ·  Watched"
                 item = QListWidgetItem(label)
                 item.setData(Qt.UserRole, entry)
                 lst.addItem(item)
@@ -510,7 +534,7 @@ class MainWindow(QMainWindow):
                 if entry:
                     dlg.accept()
                     self.remote_controller.cast(
-                        entry["path"], int(entry.get("pos", 0)))
+                        entry["path"], 0 if entry.get("finished") else int(entry.get("pos", 0)))
 
             def forget():
                 entry = selected()
@@ -524,13 +548,13 @@ class MainWindow(QMainWindow):
                     dlg.accept()
 
                 confirm(dlg, "Clear server history",
-                        "Forget all Continue Watching entries on the server?", confirmed)
+                        "Forget all recent watching entries on the server?", confirmed)
 
             lst.itemDoubleClicked.connect(lambda _: resume())
             buttons = QHBoxLayout()
 
             if items:
-                play_button = QPushButton("Resume")
+                play_button = QPushButton("Play / Resume")
                 play_button.setProperty("class", "accent")
                 play_button.clicked.connect(resume)
                 forget_button = QPushButton("Forget")
@@ -768,9 +792,17 @@ class MainWindow(QMainWindow):
         self.target_box.clear()
         for t in config.CFG.get("targets", []):
             label = t.get("name") or t.get("type", "?")
-            if t.get("type") == "cast":
-                label += " (Cast)"
+            kind = t.get("type", "?")
+            type_label = {"cast": "Cast", "vlc": "VLC", "dlna": "DLNA/UPnP"}.get(
+                kind, kind.upper() if kind != "?" else "Unknown")
+            if type_label.lower() not in label.lower():
+                label += f" ({type_label})"
+            if kind not in self.engine.targets:
+                label += " (unavailable)"
             self.target_box.addItem(label, t)
+            item = self.target_box.model().item(self.target_box.count() - 1)
+            if item is not None and kind not in self.engine.targets:
+                item.setEnabled(False)
         self.target_box.blockSignals(False)
 
     def _target_changed(self, idx):
@@ -967,13 +999,16 @@ class MainWindow(QMainWindow):
         if self.engine._cast_observer():
             self._status("Continue Watching changes are managed by the VizGui server")
             return
-        items = [it for it in history.recent() if it.get("path") != self.engine._now_path]
-        dlg = QDialog(self); dlg.setWindowTitle("Continue watching"); dlg.resize(460, 420)
+        current = self.engine._now_path if self.engine._np_playing else None
+        items = [it for it in history.watch_recent() if it.get("path") != current]
+        dlg = QDialog(self); dlg.setWindowTitle("Recent watching"); dlg.resize(460, 420)
         lay = QVBoxLayout(dlg)
         lst = QListWidget()
         for it in items:
             dur = it.get("dur", 0)
             when = f"     {fmt_time(it.get('pos', 0))} / {fmt_time(dur)}" if dur else ""
+            if it.get("finished"):
+                when += "  ·  Watched"
             w = QListWidgetItem(f"{it.get('title', '?')}{when}")
             w.setData(Qt.UserRole, it)
             lst.addItem(w)
@@ -987,7 +1022,7 @@ class MainWindow(QMainWindow):
             if w:
                 d = w.data(Qt.UserRole)
                 dlg.accept()
-                self.engine.cast(d["path"], int(d.get("pos", 0)))
+                self.engine.cast(d["path"], 0 if d.get("finished") else int(d.get("pos", 0)))
 
         def forget():
             w = lst.currentItem()
@@ -1000,12 +1035,12 @@ class MainWindow(QMainWindow):
                 history.clear()
                 dlg.accept()
 
-            confirm(dlg, "Clear history", "Forget everything in Continue watching?", confirmed)
+            confirm(dlg, "Clear history", "Forget all recent watching entries?", confirmed)
 
         lst.itemDoubleClicked.connect(lambda _w: resume())
         row = QHBoxLayout()
         if items:
-            b_resume = QPushButton("Resume"); b_resume.setProperty("class", "accent")
+            b_resume = QPushButton("Play / Resume"); b_resume.setProperty("class", "accent")
             b_resume.clicked.connect(resume)
             b_forget = QPushButton("Forget"); b_forget.clicked.connect(forget)
             row.addWidget(b_resume); row.addWidget(b_forget)
@@ -1248,6 +1283,10 @@ class MainWindow(QMainWindow):
             self.b_chapters.hide()
             self.b_audio.hide()
             self.b_subs.hide()
+            self.b_compatibility_reset.hide()
+            self._compatibility_reset_request_id = None
+            self.b_compatibility_retry.hide()
+            self._compatibility_retry_request_id = None
             self.b_cast.setEnabled(False)
             self._sync_target_box()
             self.remote.set_target_label(
@@ -1258,6 +1297,8 @@ class MainWindow(QMainWindow):
                 else "No SmartCast TV configured")
             return
         request = e._playback_request or {}
+        self._sync_compatibility_reset(request)
+        self._sync_compatibility_retry(request)
         if request.get("state") == "failed":
             self.np_title.setText(f"Playback failed: {request.get('title') or 'media'}")
             self.np_badge.hide()
@@ -1287,9 +1328,13 @@ class MainWindow(QMainWindow):
         if e._receiver_unreachable and request.get("state") not in ("accepted", "starting", "failed"):
             self.np_time.setText("Cast receiver unreachable · last known position " + fmt_time(e.playback_position()))
         # track-selection buttons + cast button + auto-next mirror engine state
-        self.b_chapters.setVisible(bool(e._media.get("chapters")))
-        self.b_audio.setVisible(len(e._media.get("audio", [])) > 1)
-        self.b_subs.setVisible(bool(e._media.get("subs")))
+        target_caps = getattr(e.active, "capabilities", None)
+        caps = {key: getattr(target_caps, key, True) for key in
+                ("pause", "seek", "audio_selection", "subtitle_selection", "chapters")}
+        self.remote.set_playback_capabilities(caps)
+        self.b_chapters.setVisible(caps["chapters"] and bool(e._media.get("chapters")))
+        self.b_audio.setVisible(caps["audio_selection"] and len(e._media.get("audio", [])) > 1)
+        self.b_subs.setVisible(caps["subtitle_selection"] and bool(e._media.get("subs")))
         self.b_cast.setEnabled(not e._casting)
         if self.autonext_cb.isChecked() != e.auto_next:
             self.autonext_cb.blockSignals(True)
@@ -1300,6 +1345,64 @@ class MainWindow(QMainWindow):
         on = bool(config.HOST)
         self.remote.set_tv_enabled(on)          # transport stays enabled; TV keys gated
         self.tv_status.setText((e._tv_text or "TV: …") if on else "No SmartCast TV configured")
+
+    def _sync_compatibility_reset(self, request):
+        show = bool(request.get("state") == "playing"
+                    and request.get("compatibility_mode") == "1080p"
+                    and (request.get("compatibility_saved") is True
+                         or request.get("compatibility_learned") is True)
+                    and not request.get("compatibility_reset")
+                    and isinstance(request.get("id"), str))
+        self._compatibility_reset_request_id = request.get("id") if show else None
+        learned = request.get("compatibility_learned") is True
+        self.b_compatibility_reset.setText(
+            "Retry original resolution now" if learned else "Try original resolution next time")
+        self.b_compatibility_reset.setToolTip(
+            "Clear this learned preference and retry the current media at source resolution."
+            if learned else
+            "Try this file at source resolution on its next playback, bypassing learned 1080p preferences. Current playback continues.")
+        self.b_compatibility_reset.setVisible(show)
+
+    def _reset_compatibility(self):
+        request_id = self._compatibility_reset_request_id
+        if not request_id:
+            return
+        if self.connected_mode:
+            self.remote_controller.command("compatibility_reset", request_id=request_id)
+            self.statusBar().showMessage(
+                "Clearing the saved choice for the next playback…", 4000)
+            return
+        result = self.engine.web_do("compatibility_reset", {"request_id": request_id})
+        if isinstance(result, dict) and result.get("ok"):
+            self.statusBar().showMessage(result.get("message", "Saved choice cleared"), 6000)
+        else:
+            self.statusBar().showMessage(
+                result.get("error", "Could not clear the saved choice")
+                if isinstance(result, dict) else "Could not clear the saved choice", 6000)
+
+    def _sync_compatibility_retry(self, request):
+        show = bool(request.get("state") == "playing"
+                    and request.get("compatibility_available") is True
+                    and not request.get("compatibility_mode")
+                    and isinstance(request.get("id"), str))
+        self._compatibility_retry_request_id = request.get("id") if show else None
+        self.b_compatibility_retry.setVisible(show)
+
+    def _retry_compatibility(self):
+        request_id = self._compatibility_retry_request_id
+        if not request_id:
+            return
+        if self.connected_mode:
+            self.remote_controller.command("compatibility_retry", request_id=request_id)
+            self.statusBar().showMessage("Retrying playback at 1080p…", 4000)
+            return
+        result = self.engine.web_do("compatibility_retry", {"request_id": request_id})
+        if isinstance(result, dict) and result.get("ok"):
+            self.statusBar().showMessage(result.get("message", "Retrying at 1080p…"), 5000)
+        else:
+            self.statusBar().showMessage(
+                result.get("error", "Could not retry playback at 1080p")
+                if isinstance(result, dict) else "Could not retry playback at 1080p", 6000)
 
     def _render_np(self):
         e = self.engine
