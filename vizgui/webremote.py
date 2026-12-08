@@ -16,6 +16,8 @@ from .server_identity import server_info, sessions_info
 from .paths import VIDEO_GLOBS
 from .sources import source_path
 from .chromecast import scan_cast_devices
+from . import artwork
+from .library import LIBRARY
 
 with open(os.path.join(os.path.dirname(__file__), "remote.html"), encoding="utf-8") as _f:
     MOBILE_HTML = _f.read()
@@ -77,6 +79,15 @@ class _WebHandler(BaseHTTPRequestHandler):
             return self._json(web_search(int(q.get("src", ["0"])[0]), q.get("q", [""])[0]))
         if u.path == "/api/scan":
             return self._json({"ok": True, "devices": scan_cast_devices()})
+        if u.path == "/api/library":
+            q = urllib.parse.parse_qs(u.query)
+            return self._json(web_library(q.get("refresh", ["0"])[0] == "1"))
+        if u.path == "/api/library/show":
+            q = urllib.parse.parse_qs(u.query)
+            return self._json(web_library_show(q.get("key", [""])[0]))
+        if u.path == "/api/art":
+            q = urllib.parse.parse_qs(u.query)
+            return self._art(q.get("key", [""])[0])
         if u.path in ("/api/history", "/api/sessions/default/history"):
             return self._json({"ok": True, "items": self.win.web_history()})
         return self._send(404, "not found", "text/plain")
@@ -138,6 +149,30 @@ class _WebHandler(BaseHTTPRequestHandler):
         else:
             self.win.web_bridge.do.emit(body.get("kind", ""), body)
         return self._json({"ok": True})
+
+    def _art(self, key):
+        """Poster image for a library item (fetched by the page with its token
+        header, so <img> tags use blob URLs). Created lazily and cached."""
+        if not artwork.valid_key(key):
+            return self._send(404, b"", "text/plain")
+        item = LIBRARY.item(key)
+        path = artwork.poster_path(item) if item else None
+        if not path:
+            return self._send(404, b"", "text/plain")
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError:
+            return self._send(404, b"", "text/plain")
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "private, max-age=86400")
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except Exception:
+            pass
 
     def do_HEAD(self):
         u = urllib.parse.urlparse(self.path)
@@ -295,6 +330,35 @@ def web_search(src_idx, query, limit=300):
     truncated = len(entries) > limit
     return {"ok": True, "src": src_idx, "query": query,
             "entries": entries[:limit], "truncated": truncated}
+
+
+def _titled(entry):
+    out = dict(entry)
+    out["title"] = artwork.display_title(entry)
+    return out
+
+
+def web_library(refresh=False):
+    """Library home: continue-watching row, shows and movies, with TMDB names
+    where known. Filesystem + local history only; artwork is fetched separately."""
+    if refresh:
+        artwork.forget_misses()
+    data = LIBRARY.overview(refresh=refresh)
+    for k in ("continue", "shows", "movies"):
+        data[k] = [_titled(e) for e in data[k]]
+    data["shows"].sort(key=lambda e: e["title"].lower())
+    data["movies"].sort(key=lambda e: e["title"].lower())
+    return data
+
+
+def web_library_show(key):
+    if not artwork.valid_key(key):
+        return {"ok": False, "error": "Show not found"}
+    data = LIBRARY.show(key)
+    if data.get("ok"):
+        data["title"] = artwork.display_title(data)
+        data["overview"] = artwork.meta(key).get("overview", "")
+    return data
 
 
 def web_path_ok(path):

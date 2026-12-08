@@ -7,6 +7,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Streaming-style Library on the desktop and phone: a Continue watching row,
+  show and movie poster grids, and show pages with seasons, per-episode
+  progress and a next-up episode that skips specials and moves across seasons.
+  Shows and episodes are grouped from folder and file names (S01E02, 1x02,
+  EP12, Season folders); progress comes from the existing local watch history.
+  Posters come from TMDB when a key is entered in Setup → Library (only titles
+  are sent), otherwise from folder images or a frame of the video, cached in
+  the VizGui cache directory.
 - Recent watching retains finished episodes alongside unfinished progress on the
   desktop and phone; selecting a finished item starts it again from the beginning.
 - Experimental AirPlay playback prepares bounded H.264 MKV files as temporary

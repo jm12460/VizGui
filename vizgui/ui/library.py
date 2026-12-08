@@ -1,0 +1,522 @@
+"""Streaming-style library view: Continue watching row, show/movie poster
+grids, and a show page with seasons, episodes and next-up.
+
+Data comes from a small provider so the same widget works standalone (local
+library + artwork modules) and connected (the server's /api/library)."""
+import math
+
+from PySide6.QtCore import Qt, QSize, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
+from PySide6.QtWidgets import (
+    QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget,
+    QListWidgetItem, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout,
+    QWidget,
+)
+
+from ..helpers import fmt_time
+from ..qtasync import run_async
+
+POSTER = QSize(132, 198)
+KEY_ROLE = Qt.UserRole
+DATA_ROLE = Qt.UserRole + 1
+
+
+class LocalProvider:
+    """Standalone mode: read the library in this process."""
+
+    def overview(self, refresh=False):
+        from ..webremote import web_library
+        return web_library(refresh)
+
+    def show(self, key):
+        from ..webremote import web_library_show
+        return web_library_show(key)
+
+    def art(self, key):
+        from .. import artwork
+        from ..library import LIBRARY
+        item = LIBRARY.item(key)
+        path = artwork.poster_path(item) if item else None
+        if not path:
+            return None
+        with open(path, "rb") as f:
+            return f.read()
+
+
+class ServerProvider:
+    """Connected mode: ask the VizGui server."""
+
+    def __init__(self, client):
+        self.client = client
+
+    def overview(self, refresh=False):
+        return self.client.library(refresh)
+
+    def show(self, key):
+        return self.client.library_show(key)
+
+    def art(self, key):
+        return self.client.art(key)
+
+
+def _placeholder(title):
+    pm = QPixmap(POSTER)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    g = QLinearGradient(0, 0, POSTER.width(), POSTER.height())
+    g.setColorAt(0, QColor("#26304a")); g.setColorAt(1, QColor("#151922"))
+    p.setBrush(g); p.setPen(Qt.NoPen)
+    p.drawRoundedRect(pm.rect(), 10, 10)
+    f = QFont(); f.setBold(True); f.setPointSize(11)
+    p.setFont(f); p.setPen(QColor("#aab3c2"))
+    p.drawText(pm.rect().adjusted(10, 10, -10, -10),
+               Qt.AlignCenter | Qt.TextWordWrap, title)
+    p.end()
+    return pm
+
+
+def _decorate(base, pct=0.0, check=False):
+    """Poster with a progress bar and/or watched badge painted on."""
+    pm = QPixmap(POSTER)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    scaled = base.scaled(POSTER, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+    x = (scaled.width() - POSTER.width()) // 2
+    y = (scaled.height() - POSTER.height()) // 2
+    p.drawPixmap(0, 0, scaled, x, y, POSTER.width(), POSTER.height())
+    if pct > 0:
+        h = 5
+        p.fillRect(0, POSTER.height() - h, POSTER.width(), h, QColor(0, 0, 0, 160))
+        p.fillRect(0, POSTER.height() - h, int(POSTER.width() * min(pct, 1.0)), h,
+                   QColor("#e5484d"))
+    if check:
+        p.setBrush(QColor(0, 0, 0, 190)); p.setPen(Qt.NoPen)
+        p.drawRoundedRect(POSTER.width() - 30, 6, 24, 20, 8, 8)
+        f = QFont(); f.setBold(True); p.setFont(f)
+        p.setPen(QColor("#7ee08a"))
+        p.drawText(POSTER.width() - 30, 6, 24, 20, Qt.AlignCenter, "✓")
+    p.end()
+    return pm
+
+
+def episode_label(ep):
+    if not ep:
+        return ""
+    title = ep.get("title") or ""
+    return ep["label"] + (f" · {title}" if title and title != ep["label"] else "")
+
+
+class PosterGrid(QListWidget):
+    """Icon-mode list that grows to fit its rows (grid) or scrolls sideways
+    (row), so several can stack inside one scroll area."""
+
+    def __init__(self, row=False, parent=None):
+        super().__init__(parent)
+        self.row = row
+        self.setViewMode(QListView.IconMode)
+        self.setIconSize(POSTER)
+        lines = self.fontMetrics().lineSpacing() * 2
+        self.setGridSize(QSize(POSTER.width() + 18, POSTER.height() + lines + 30))
+        self.setMovement(QListView.Static)
+        self.setResizeMode(QListView.Adjust)
+        self.setUniformItemSizes(True)
+        self.setWordWrap(False)              # two fixed lines: title + subtitle
+        self.setTextElideMode(Qt.ElideRight)
+        self.setSelectionMode(QListWidget.SingleSelection)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        if row:
+            self.setFlow(QListView.LeftToRight)
+            self.setWrapping(False)
+            self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+            self.setFixedHeight(self.gridSize().height() + 22)
+        else:
+            self.setWrapping(True)
+            self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
+    def fit(self):
+        if self.row:
+            return
+        per_row = max(1, self.viewport().width() // self.gridSize().width())
+        rows = math.ceil(self.count() / per_row) if self.count() else 0
+        self.setFixedHeight(rows * self.gridSize().height() + 8)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit()
+
+
+class LibraryView(QWidget):
+    """Home (rows + grids) and show page in a stack."""
+    play_requested = Signal(str, int)      # path, resume seconds
+    status = Signal(str)
+
+    def __init__(self, provider, parent=None):
+        super().__init__(parent)
+        self.provider = provider
+        self.data = None
+        self.show_data = None
+        self._seq = 0
+        self._show_seq = 0
+        self._art = {}            # key -> QPixmap (or None when missing)
+        self._art_waiting = {}    # key -> [(item, pct, check)]
+        self._art_queue = []
+        self._art_busy = 0
+
+        root = QVBoxLayout(self); root.setContentsMargins(0, 0, 0, 0)
+        self.stack = QStackedWidget(); root.addWidget(self.stack)
+
+        # ---- home ----
+        home = QWidget(); hv = QVBoxLayout(home); hv.setContentsMargins(0, 0, 0, 0)
+        top = QHBoxLayout()
+        self.search = QLineEdit(); self.search.setClearButtonEnabled(True)
+        self.search.setPlaceholderText("Search shows and movies…")
+        self.search.textChanged.connect(lambda _: self._filter_timer.start())
+        self.b_rescan = QPushButton("⟳ Rescan")
+        self.b_rescan.setToolTip("Look for new files and retry missing artwork")
+        self.b_rescan.clicked.connect(lambda: self.load(refresh=True))
+        top.addWidget(self.search, 1); top.addWidget(self.b_rescan)
+        hv.addLayout(top)
+        self._filter_timer = QTimer(self); self._filter_timer.setSingleShot(True)
+        self._filter_timer.setInterval(150); self._filter_timer.timeout.connect(self._render)
+
+        self.msg = QLabel(); self.msg.setObjectName("status"); self.msg.setWordWrap(True)
+        hv.addWidget(self.msg)
+        scroll = QScrollArea(); scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        body = QWidget(); self.body = QVBoxLayout(body)
+        self.body.setContentsMargins(0, 0, 6, 0)
+        self.sections = {}
+        for name, title, row in (("continue", "Continue watching", True),
+                                 ("shows", "Shows", False),
+                                 ("movies", "Movies", False)):
+            lbl = QLabel(title); lbl.setObjectName("title")
+            grid = PosterGrid(row=row)
+            grid.itemActivated.connect(self._activated)
+            grid.itemClicked.connect(self._activated)
+            self.body.addWidget(lbl); self.body.addWidget(grid)
+            self.sections[name] = (lbl, grid)
+        self.body.addStretch(1)
+        scroll.setWidget(body)
+        hv.addWidget(scroll, 1)
+        self.stack.addWidget(home)
+
+        # ---- show page ----
+        page = QWidget(); pv = QVBoxLayout(page); pv.setContentsMargins(0, 0, 0, 0)
+        back = QPushButton("← Library"); back.clicked.connect(self.go_home)
+        brow = QHBoxLayout(); brow.addWidget(back); brow.addStretch(1); pv.addLayout(brow)
+        head = QHBoxLayout()
+        self.d_poster = QLabel(); self.d_poster.setFixedSize(POSTER)
+        head.addWidget(self.d_poster, 0, Qt.AlignTop)
+        info = QVBoxLayout()
+        self.d_title = QLabel(); self.d_title.setWordWrap(True)
+        self.d_title.setStyleSheet("font-size: 20px; font-weight: 700; color: #eef1f5;")
+        self.d_meta = QLabel(); self.d_meta.setObjectName("dim")
+        self.d_over = QLabel(); self.d_over.setWordWrap(True)
+        self.d_over.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        self.d_play = QPushButton(); self.d_play.setProperty("class", "accent")
+        self.d_play.clicked.connect(self._play_next)
+        self.d_restart = QPushButton("Start over")
+        self.d_restart.clicked.connect(self._play_from_start)
+        arow = QHBoxLayout(); arow.addWidget(self.d_play); arow.addWidget(self.d_restart)
+        arow.addStretch(1)
+        for w in (self.d_title, self.d_meta, self.d_over):
+            info.addWidget(w)
+        info.addLayout(arow); info.addStretch(1)
+        head.addLayout(info, 1)
+        pv.addLayout(head)
+        srow = QHBoxLayout()
+        self.season_box = QComboBox(); self.season_box.currentIndexChanged.connect(self._show_season)
+        self.season_box.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.season_box.setMinimumWidth(200)
+        srow.addWidget(self.season_box); srow.addStretch(1)
+        self.b_play_ep = QPushButton("Play episode"); self.b_play_ep.clicked.connect(self._play_selected)
+        srow.addWidget(self.b_play_ep)
+        pv.addLayout(srow)
+        self.episodes = QListWidget()
+        self.episodes.itemActivated.connect(lambda it: self._play_episode(it.data(DATA_ROLE)))
+        self.episodes.itemDoubleClicked.connect(lambda it: self._play_episode(it.data(DATA_ROLE)))
+        pv.addWidget(self.episodes, 1)
+        self.stack.addWidget(page)
+        self._movie = None
+
+    # ── loading ──
+    def load(self, refresh=False):
+        self._seq += 1
+        seq = self._seq
+        if refresh:
+            self._art.clear()
+        if self.data is None or refresh:
+            self.msg.setText("Rescanning…" if refresh else "Loading library…")
+        self.b_rescan.setEnabled(False)
+
+        def done(result):
+            if seq != self._seq:
+                return
+            self.b_rescan.setEnabled(True)
+            if isinstance(result, Exception) or not isinstance(result, dict) or not result.get("ok"):
+                err = result.get("error") if isinstance(result, dict) else None
+                self.msg.setText(err or "Could not load the library.")
+                return
+            self.data = result
+            errs = [f"{e.get('name') or 'Source %d' % (e.get('src', 0) + 1)}: {e.get('error')}"
+                    for e in result.get("errors", [])]
+            self.msg.setText(" · ".join(errs))
+            self.msg.setVisible(bool(errs))
+            self._render()
+
+        run_async(lambda: self._safe(self.provider.overview, refresh), done)
+
+    @staticmethod
+    def _safe(fn, *a):
+        try:
+            return fn(*a)
+        except Exception as e:     # surfaced as a message, never a crash
+            return {"ok": False, "error": str(e)}
+
+    def refresh_progress(self):
+        """Re-read progress (cheap) after playback changes, keeping scroll."""
+        if self.data is not None:
+            self.load()
+        if self.stack.currentIndex() == 1 and self.show_data:
+            self.open_show(self.show_data["key"], keep_season=True)
+
+    # ── home rendering ──
+    def _render(self):
+        if not self.data:
+            return
+        words = self.search.text().lower().split()
+
+        def ok(it):
+            hay = f"{it['title']} {it.get('year') or ''}".lower()
+            return all(w in hay for w in words)
+
+        cont = [] if words else self.data.get("continue", [])
+        shows = [s for s in self.data.get("shows", []) if ok(s)]
+        movies = [m for m in self.data.get("movies", []) if ok(m)]
+        self._fill("continue", cont)
+        self._fill("shows", shows)
+        self._fill("movies", movies)
+        if not (cont or shows or movies):
+            self.msg.setText("No matches." if words else "No videos found in your sources.")
+            self.msg.setVisible(True)
+
+    def _tile_text(self, it, section):
+        if it["kind"] == "show":
+            if section == "continue" or it["state"] == "watching":
+                return f"{it['title']}\n{(it.get('next') or {}).get('label', '')}"
+            if it["state"] == "done":
+                return f"{it['title']}\nAll watched"
+            n = it["total"]
+            return f"{it['title']}\n{n} episode{'s' if n != 1 else ''}"
+        sub = f"Resume {fmt_time(it['pos'])}" if (section == "continue" and it.get("pos")) \
+            else (str(it["year"]) if it.get("year") else "")
+        return f"{it['title']}\n{sub}"
+
+    @staticmethod
+    def _progress(it):
+        n = it.get("next") if it["kind"] == "show" else it
+        if not n or not n.get("dur") or not n.get("pos") or n.get("finished"):
+            return 0.0
+        return n["pos"] / n["dur"]
+
+    def _fill(self, section, items):
+        lbl, grid = self.sections[section]
+        grid.clear()
+        for it in items:
+            pct = self._progress(it) if section == "continue" or it["kind"] == "movie" else 0.0
+            check = (it.get("state") == "done") if it["kind"] == "show" else bool(it.get("finished"))
+            w = QListWidgetItem(self._tile_text(it, section))
+            w.setData(KEY_ROLE, it["key"]); w.setData(DATA_ROLE, it)
+            w.setToolTip(it["title"] + (f" ({it['year']})" if it.get("year") else ""))
+            w.setTextAlignment(Qt.AlignHCenter | Qt.AlignTop)
+            self._set_icon(w, it, pct, check)
+            grid.addItem(w)
+        lbl.setVisible(bool(items)); grid.setVisible(bool(items))
+        grid.fit()
+
+    # ── artwork ──
+    def _set_icon(self, w, it, pct, check):
+        key = it["key"]
+        base = self._art.get(key)
+        w.setIcon(_decorate(base or _placeholder(it["title"]), pct, check))
+        if key not in self._art:
+            self._art_waiting.setdefault(key, []).append((w, it, pct, check))
+            if key not in self._art_queue:
+                self._art_queue.append(key)
+            self._pump_art()
+
+    def _pump_art(self):
+        while self._art_busy < 3 and self._art_queue:
+            key = self._art_queue.pop(0)
+            self._art_busy += 1
+
+            def done(data, key=key):
+                self._art_busy -= 1
+                pm = None
+                if isinstance(data, (bytes, bytearray)) and data:
+                    pm = QPixmap(); pm.loadFromData(bytes(data))
+                    if pm.isNull():
+                        pm = None
+                self._art[key] = pm
+                for w, it, pct, check in self._art_waiting.pop(key, []):
+                    try:
+                        if pm is not None:
+                            w.setIcon(_decorate(pm, pct, check))
+                    except RuntimeError:          # item was cleared meanwhile
+                        pass
+                if self.show_data and self.show_data.get("key") == key and pm is not None:
+                    self.d_poster.setPixmap(_decorate(pm))
+                self._pump_art()
+
+            run_async(lambda key=key: self._safe_art(key), done)
+
+    def _safe_art(self, key):
+        try:
+            return self.provider.art(key)
+        except Exception:
+            return None
+
+    def _poster_for(self, key, title):
+        pm = self._art.get(key)
+        if key not in self._art and key not in self._art_queue:
+            self._art_waiting.setdefault(key, [])
+            self._art_queue.append(key); self._pump_art()
+        return _decorate(pm or _placeholder(title))
+
+    # ── navigation ──
+    def _activated(self, w):
+        it = w.data(DATA_ROLE)
+        if not it:
+            return
+        if it["kind"] == "show":
+            self.open_show(it["key"])
+        else:
+            self.open_movie(it)
+
+    def go_home(self):
+        self.show_data = None
+        self._movie = None
+        self.stack.setCurrentIndex(0)
+
+    def open_movie(self, m):
+        self.show_data = None
+        self._movie = m
+        self.d_poster.setPixmap(self._poster_for(m["key"], m["title"]))
+        self.d_title.setText(m["title"])
+        self.d_meta.setText(" · ".join(x for x in (
+            str(m["year"]) if m.get("year") else "",
+            "Watched" if m.get("finished") else (f"Stopped at {fmt_time(m['pos'])}" if m.get("pos") else ""),
+        ) if x))
+        self.d_over.setText("")
+        resumable = bool(m.get("pos")) and not m.get("finished")
+        self.d_play.setText(f"▶ Resume {fmt_time(m['pos'])}" if resumable else "▶ Play")
+        self.d_play.setEnabled(True)
+        self.d_restart.setVisible(resumable)
+        self.season_box.setVisible(False); self.b_play_ep.setVisible(False)
+        self.episodes.clear(); self.episodes.setVisible(False)
+        self.stack.setCurrentIndex(1)
+
+    def open_show(self, key, keep_season=False):
+        self._show_seq += 1
+        seq = self._show_seq
+        prev_season = self.season_box.currentIndex() if keep_season else None
+        self._movie = None
+        if not keep_season:
+            self.d_title.setText("Loading…"); self.d_meta.setText(""); self.d_over.setText("")
+            self.episodes.clear()
+            self.stack.setCurrentIndex(1)
+
+        def done(s):
+            if seq != self._show_seq:
+                return
+            if not isinstance(s, dict) or not s.get("ok"):
+                self.d_title.setText((s or {}).get("error") or "Could not load show.")
+                return
+            self.show_data = s
+            self.d_poster.setPixmap(self._poster_for(s["key"], s["title"]))
+            self.d_title.setText(s["title"])
+            n_seasons = len(s["seasons"])
+            self.d_meta.setText(" · ".join(x for x in (
+                str(s["year"]) if s.get("year") else "",
+                f"{n_seasons} season{'s' if n_seasons != 1 else ''}",
+                f"{s['watched']}/{s['total']} watched") if x))
+            self.d_over.setText(s.get("overview") or "")
+            n = s.get("next")
+            if n:
+                if n.get("pos") and not n.get("finished"):
+                    label = f"▶ Resume {n['label']} · {fmt_time(n['pos'])}"
+                else:
+                    label = f"▶ {'Start' if s['state'] == 'new' else 'Play'} {n['label']}"
+                self.d_play.setText(label); self.d_play.setEnabled(True)
+            else:
+                self.d_play.setText("All watched"); self.d_play.setEnabled(False)
+            self.d_restart.setVisible(bool(n and n.get("pos") and not n.get("finished")))
+            self.season_box.setVisible(True); self.b_play_ep.setVisible(True)
+            self.episodes.setVisible(True)
+            self.season_box.blockSignals(True)
+            self.season_box.clear()
+            for se in s["seasons"]:
+                done_mark = " ✓" if se["watched"] == se["total"] else ""
+                self.season_box.addItem(f"{se['label']}  ({se['watched']}/{se['total']}){done_mark}")
+            idx = prev_season if prev_season is not None and 0 <= prev_season < n_seasons else next(
+                (i for i, se in enumerate(s["seasons"]) if n and se["season"] == n.get("season")), 0)
+            self.season_box.setCurrentIndex(idx)
+            self.season_box.blockSignals(False)
+            self._show_season(idx)
+
+        run_async(lambda: self._safe(self.provider.show, key), done)
+
+    def _show_season(self, idx):
+        self.episodes.clear()
+        s = self.show_data
+        if not s or not (0 <= idx < len(s["seasons"])):
+            return
+        nxt = (s.get("next") or {}).get("path")
+        target = None
+        for ep in s["seasons"][idx]["episodes"]:
+            num = f"E{ep['episode']:02d}" if ep.get("episode") is not None else "   "
+            title = ep.get("title") or (
+                f"Episode {ep['episode']}" if ep.get("episode") is not None else ep["label"])
+            if ep.get("finished"):
+                tail = "  ✓"
+            elif ep.get("pos") and ep.get("dur"):
+                tail = f"  ·  {fmt_time(ep['pos'])} / {fmt_time(ep['dur'])}"
+            else:
+                tail = ""
+            w = QListWidgetItem(f"{num}   {title}{tail}")
+            w.setData(DATA_ROLE, ep)
+            if ep["path"] == nxt:
+                f = w.font(); f.setBold(True); w.setFont(f)
+                w.setText("▶ " + w.text())
+                target = w
+            self.episodes.addItem(w)
+        if target is not None:
+            self.episodes.setCurrentItem(target)
+            self.episodes.scrollToItem(target, QListWidget.PositionAtCenter)
+
+    # ── playback ──
+    def _play_episode(self, ep):
+        if ep:
+            self.play_requested.emit(ep["path"], 0 if ep.get("finished") else int(ep.get("pos") or 0))
+
+    def _play_next(self):
+        if self._movie:
+            m = self._movie
+            self.play_requested.emit(m["path"], 0 if m.get("finished") else int(m.get("pos") or 0))
+        elif self.show_data and self.show_data.get("next"):
+            self._play_episode(self.show_data["next"])
+
+    def _play_from_start(self):
+        if self._movie:
+            self.play_requested.emit(self._movie["path"], 0)
+        elif self.show_data and self.show_data.get("next"):
+            self.play_requested.emit(self.show_data["next"]["path"], 0)
+
+    def _play_selected(self):
+        w = self.episodes.currentItem()
+        if w is not None:
+            self._play_episode(w.data(DATA_ROLE))

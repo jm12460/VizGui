@@ -25,6 +25,7 @@ from .webbridge import WebBridge
 from ..engine import Engine
 from .remote import RemotePanel
 from .remote_tree import RemoteMediaTree
+from .library import LibraryView, LocalProvider, ServerProvider
 from .icons import ThemedIconProvider
 from .dialogs import SetupDialog, SmbDialog
 
@@ -113,19 +114,26 @@ class MainWindow(QMainWindow):
         self.b_sources = QPushButton("Sources", browser)
         self.b_sources.setVisible(self.connected_mode)
         self.b_sources.clicked.connect(self.open_server_sources)
-        hdr.addWidget(t); hdr.addStretch(1)
-        hdr.addWidget(QLabel("Source:")); hdr.addWidget(self.source_box)
+        self.b_view_library = QPushButton("▦ Library"); self.b_view_library.setCheckable(True)
+        self.b_view_files = QPushButton("≣ Files"); self.b_view_files.setCheckable(True)
+        self.b_view_library.clicked.connect(lambda: self._set_media_view("library"))
+        self.b_view_files.clicked.connect(lambda: self._set_media_view("files"))
+        self.source_label = QLabel("Source:")
+        hdr.addWidget(t); hdr.addWidget(self.b_view_library); hdr.addWidget(self.b_view_files)
+        hdr.addStretch(1)
+        hdr.addWidget(self.source_label); hdr.addWidget(self.source_box)
         hdr.addWidget(self.b_continue)
         hdr.addWidget(self.b_sources)
         hdr.addWidget(self.b_setup)
         bl.addLayout(hdr)
+        files_page = QWidget(); fl = QVBoxLayout(files_page); fl.setContentsMargins(0, 0, 0, 0)
         # search bar: recursive video-name search within the current source
         self.search_box = QLineEdit()
         self.search_box.setPlaceholderText("Search videos in this source…")
         self.search_box.setClearButtonEnabled(True)
         self.search_box.textChanged.connect(self._on_search_text)
         self.search_box.returnPressed.connect(self._run_search)
-        bl.addWidget(self.search_box)
+        fl.addWidget(self.search_box)
         self._search_timer = QTimer(self)      # debounce typing
         self._search_timer.setSingleShot(True)
         self._search_timer.setInterval(300)
@@ -166,7 +174,20 @@ class MainWindow(QMainWindow):
             self.remote_tree.play_requested.connect(self._play)
             self.remote_tree.error_occurred.connect(self._status)
             self.browse_stack.addWidget(self.remote_tree)
-        bl.addWidget(self.browse_stack)
+        fl.addWidget(self.browse_stack)
+        self.library = LibraryView(
+            ServerProvider(self.remote_controller.client) if self.connected_mode
+            else LocalProvider(), self)
+        self.library.play_requested.connect(self._library_play)
+        self.media_stack = QStackedWidget()
+        self.media_stack.addWidget(self.library)
+        self.media_stack.addWidget(files_page)
+        bl.addWidget(self.media_stack)
+        self._library_timer = QTimer(self)        # keep progress fresh while visible
+        self._library_timer.setInterval(60000)
+        self._library_timer.timeout.connect(self._refresh_library_progress)
+        self._library_timer.start()
+        self._set_media_view(config.CFG.get("library", {}).get("view", "library"), save=False)
         if not self.connected_mode:
             self._source_changed(self.source_box.currentIndex())
         row = QHBoxLayout()
@@ -736,6 +757,35 @@ class MainWindow(QMainWindow):
         p = self.model.filePath(idx)
         if os.path.isfile(p):
             self._play(p)
+
+    def _set_media_view(self, view, save=True):
+        """Switch the media card between the poster Library and the file tree."""
+        lib = view != "files"
+        self.media_stack.setCurrentIndex(0 if lib else 1)
+        self.b_view_library.setChecked(lib); self.b_view_files.setChecked(not lib)
+        self.source_label.setVisible(not lib); self.source_box.setVisible(not lib)
+        if lib:
+            self.library.load()
+        if save and not self.connected_mode:     # the server owns a shared config
+            prefs = config.CFG.setdefault("library", {})
+            if prefs.get("view") != view:
+                prefs["view"] = view
+                try:
+                    config.save_config(config.CFG)
+                except Exception as e:
+                    log.warning("could not save library view: %s", e)
+
+    def _refresh_library_progress(self):
+        if self.isVisible() and self.media_stack.currentIndex() == 0:
+            self.library.refresh_progress()
+
+    def _library_play(self, path, resume):
+        """Library already shows progress, so play without a resume prompt."""
+        if self.connected_mode:
+            self.remote_controller.cast(path, resume)
+        else:
+            self.engine.cast(path, resume)
+        QTimer.singleShot(4000, self._refresh_library_progress)
 
     def _play(self, path):
         """Play a browsed file, offering to resume if we remember a position."""

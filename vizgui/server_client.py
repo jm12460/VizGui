@@ -106,6 +106,27 @@ class ServerClient:
         })
         return self._request(f"/api/search?{params}")
 
+    def library(self, refresh=False):
+        return self._request("/api/library" + ("?refresh=1" if refresh else ""))
+
+    def library_show(self, key):
+        query = urllib.parse.urlencode({"key": key})
+        return self._request(f"/api/library/show?{query}")
+
+    def art(self, key):
+        """Raw poster bytes, or None when the item has no artwork."""
+        url = f"http://{self.host}:{self.port}/api/art?" + urllib.parse.urlencode({"key": key})
+        request = urllib.request.Request(url, headers={"X-Viz-Token": self.token})
+        try:
+            with urllib.request.urlopen(request, timeout=max(self.timeout, 30)) as response:
+                return response.read()
+        except urllib.error.HTTPError:
+            return None
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise ServerConnectionError(
+                f"Cannot communicate with VizGui at {self.host}:{self.port}: {exc}"
+            ) from exc
+
     def available(self):
         try:
             return self.status().get("ok") is True

@@ -1,0 +1,448 @@
+"""Media library: group a source's video files into shows and movies, and work
+out per-show progress ("next up") from the local watch history.
+
+Filesystem + pure logic only (no Qt, no network), so it is safe on HTTP threads
+and unit-testable with temporary directories. Artwork lives in ``artwork.py``.
+
+Layout heuristics, chosen to cope with real-world download names:
+
+* Leading category folders (``TV``, ``Movies``, ``Anime`` ...) are skipped.
+* Under a movie category every entry is one movie (largest video in a folder).
+* Elsewhere, a folder is a show when it holds several videos or any episode
+  marker (``S01E02``, ``1x02``, ``EP12``); a folder with one plain video is a
+  movie. Loose files with an episode marker are grouped by their parsed title and
+  merged into a folder show with the same name.
+* Season comes from the file name first, then the nearest ``Season N`` / ``S04``
+  folder below the show root. Episodes with no numbers keep natural file order.
+"""
+import hashlib
+import os
+import re
+import threading
+import time
+
+from . import config, history
+from .paths import VIDEO_GLOBS
+from .sources import source_path
+
+VIDEO_EXTS = tuple(g[1:] for g in VIDEO_GLOBS)
+
+CATEGORY_DIRS = {
+    "tv", "tv shows", "tvshows", "shows", "series", "anime", "cartoons", "kids",
+    "documentaries", "docs", "videos", "video", "media",
+    "movies", "movie", "films", "film",
+}
+MOVIE_DIRS = {"movies", "movie", "films", "film"}
+EXTRAS_DIRS = {
+    "extras", "extra", "featurettes", "bonus", "behind the scenes",
+    "deleted scenes", "trailers", "trailer", "sample", "samples", "subs",
+    "subtitles", "interviews", "shorts", "other",
+}
+
+_SXE = re.compile(r"(?<![a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,4})(?!\d)", re.I)
+_NXN = re.compile(r"(?<![a-z0-9])(\d{1,2})x(\d{2,3})(?![a-z0-9])", re.I)
+_EP = re.compile(r"(?<![a-z0-9])(?:ep|episode|e)[ ._-]?(\d{1,4})(?!\d)", re.I)
+_SEASON_DIR = re.compile(r"(?:^|[^a-z0-9])(?:season|series)[ ._-]*(\d{1,2})(?!\d)"
+                         r"|(?<![a-z0-9])s(\d{1,2})(?![a-z0-9e])", re.I)
+_SPECIALS = re.compile(r"^\s*(specials?|season[ ._-]*0+)\s*$", re.I)
+_SAMPLE = re.compile(r"(?<![a-z0-9])sample(?![a-z0-9])", re.I)
+_SITE = re.compile(r"^\s*(?:\[\s*)?www\.[^\s\]]+\.[a-z]{2,4}(?:\s*\])?\s*-?\s*", re.I)
+_YEAR = re.compile(r"(?<!\d)(19[2-9]\d|20[0-4]\d)(?!\d)")
+# First token that starts release junk; the title is everything before it.
+_JUNK = re.compile(
+    r"(?<![a-z0-9])(?:\d{3,4}p|[0-9]{3,4}x[0-9]{3,4}|complete|seasons?|series|"
+    r"s\d{1,2}(?:[ ._-]?e\d{1,4})?|\d{1,2}x\d{2,3}|ep(?:isode)?[ ._-]?\d{1,4}|web(?:-?dl|rip)?|blu-?ray|bdrip|brrip|dvd(?:rip)?|"
+    r"hdtv|hdrip|remux|x26[45]|h[ ._]?26[45]|hevc|avc|hdr(?:10)?|uhd|"
+    r"10bit|aac|ac3|dts|ddp?\d?|atmos|proper|repack|extended|unrated|"
+    r"internal|multi|dual|amzn|nf|dsnp|hmax)(?![a-z0-9])", re.I)
+
+SCAN_TTL = 600  # seconds a scan stays fresh before the next request rescans
+
+
+# ── Name parsing ────────────────────────────────────────────────────────────
+
+def natural_key(text):
+    """Sort key that orders '2' before '10'."""
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", text.lower())]
+
+
+def clean_title(name):
+    """Return (title, year) from a release-style file or folder name."""
+    stem = name
+    if stem.lower().endswith(VIDEO_EXTS):
+        stem = os.path.splitext(stem)[0]
+    stem = _SITE.sub("", stem)
+    bracket_year = re.search(r"[\[(]\s*(19[2-9]\d|20[0-4]\d)\s*[\])]", stem)
+    stripped = re.sub(r"\[[^\]]*\]|\{[^}]*\}", " ", stem)
+    if not re.search(r"[a-z]", stripped, re.I):        # name was only tags
+        stripped = re.sub(r"[\[\]{}]", " ", stem)
+    text = re.sub(r"[._]+", " ", stripped).replace("(", " ").replace(")", " ")
+    year = None
+    cut = len(text)
+    junk = _JUNK.search(text)
+    if junk:
+        cut = junk.start()
+    for m in _YEAR.finditer(text):
+        if m.start() == 0:
+            continue                                   # "1917", "2012" as titles
+        if m.start() <= cut:
+            year = int(m.group(1))
+            cut = m.start()
+        break
+    title = re.sub(r"\s+", " ", text[:cut]).strip(" -–—+,&")
+    if not title:
+        title = re.sub(r"\s+", " ", text).strip(" -–—") or name
+    if year is None and bracket_year:
+        year = int(bracket_year.group(1))
+    if title.islower():
+        title = title.title()
+    return title, year
+
+
+def parse_episode(filename):
+    """(season, episode, remainder) from a file name; numbers may be None."""
+    stem = os.path.splitext(filename)[0]
+    for rx in (_SXE, _NXN):
+        m = rx.search(stem)
+        if m:
+            return int(m.group(1)), int(m.group(2)), stem[m.end():]
+    m = _EP.search(stem)
+    if m:
+        return None, int(m.group(1)), stem[m.end():]
+    return None, None, ""
+
+
+def season_from_dir(name):
+    if _SPECIALS.match(name):
+        return 0
+    m = _SEASON_DIR.search(name)
+    if m:
+        return int(m.group(1) or m.group(2))
+    return None
+
+
+def episode_title(remainder):
+    """Readable episode name from the text after an episode marker, or ''."""
+    text = re.sub(r"\[[^\]]*\]", " ", remainder)
+    text = re.sub(r"[._]+", " ", text).replace("(", " ").replace(")", " ")
+    text = re.sub(r"^\s*(?:e\d{1,4}\s*)+", " ", text, flags=re.I)  # S01E01E02
+    junk = _JUNK.search(text)
+    if junk:
+        text = text[:junk.start()]
+    y = _YEAR.search(text)
+    if y and y.start() > 0:
+        text = text[:y.start()]
+    return re.sub(r"\s+", " ", text).strip(" -–—")
+
+
+def _norm(title):
+    return re.sub(r"[^a-z0-9]+", "", title.lower().replace("&", "and"))
+
+
+def make_key(src, ident):
+    return hashlib.sha1(f"{src}\0{ident}".encode()).hexdigest()[:16]
+
+
+# ── Scanning ───────────────────────────────────────────────────────────────
+
+def _videos_under(root):
+    """Video files under root, skipping hidden/extras folders and samples."""
+    out = []
+    for cur, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs
+                   if not d.startswith(".") and d.lower() not in EXTRAS_DIRS]
+        for nm in names:
+            if nm.startswith(".") or not nm.lower().endswith(VIDEO_EXTS):
+                continue
+            if _SAMPLE.search(os.path.splitext(nm)[0]):
+                continue
+            out.append(os.path.join(cur, nm))
+    return out
+
+
+def _episode(path, show_root):
+    name = os.path.basename(path)
+    season, number, rest = parse_episode(name)
+    if season is None:
+        rel_dirs = os.path.relpath(os.path.dirname(path), show_root).split(os.sep)
+        for d in reversed(rel_dirs):
+            if d != ".":
+                s = season_from_dir(d)
+                if s is not None:
+                    season = s
+                    break
+    title = episode_title(rest) if number is not None else ""
+    if not title:
+        title = clean_title(name)[0] if number is None else ""
+    return {"path": path, "season": season, "episode": number, "title": title,
+            "rel": os.path.relpath(path, show_root)}
+
+
+def _sort_episodes(eps):
+    def key(e):
+        s = e["season"]
+        return (s is None, s == 0, s if s is not None else 0,
+                e["episode"] is None, e["episode"] or 0, natural_key(e["rel"]))
+    eps.sort(key=key)
+    return eps
+
+
+def _largest(paths):
+    def size(p):
+        try:
+            return os.path.getsize(p)
+        except OSError:
+            return 0
+    return max(paths, key=size)
+
+
+def scan_source(src_idx, root):
+    """Group one source root into (shows, movies). Pure filesystem walk."""
+    shows, movies, loose = {}, {}, {}
+
+    def add_movie(path, ident, title, year, folder):
+        key = make_key(src_idx, "m:" + ident)
+        movies[key] = {"key": key, "kind": "movie", "title": title, "year": year,
+                       "path": path, "folder": folder, "src": src_idx}
+
+    def add_show(folder, eps, title, year, ident):
+        key = make_key(src_idx, "s:" + ident)
+        shows[key] = {"key": key, "kind": "show", "title": title, "year": year,
+                      "folder": folder, "src": src_idx,
+                      "episodes": _sort_episodes(eps)}
+
+    def visit(folder, in_movies):
+        try:
+            names = sorted(os.listdir(folder), key=natural_key)
+        except OSError:
+            return
+        for nm in names:
+            if nm.startswith("."):
+                continue
+            full = os.path.join(folder, nm)
+            rel = os.path.relpath(full, root)
+            if os.path.isdir(full):
+                low = nm.lower()
+                if low in EXTRAS_DIRS:
+                    continue
+                if low in CATEGORY_DIRS:
+                    visit(full, in_movies or low in MOVIE_DIRS)
+                    continue
+                vids = _videos_under(full)
+                if not vids:
+                    continue
+                title, year = clean_title(nm)
+                marked = any(parse_episode(os.path.basename(v))[1] is not None
+                             for v in vids)
+                if in_movies or (len(vids) == 1 and not marked):
+                    add_movie(_largest(vids), rel, title, year, full)
+                else:
+                    add_show(full, [_episode(v, full) for v in vids],
+                             title, year, rel)
+            elif nm.lower().endswith(VIDEO_EXTS) and not _SAMPLE.search(nm):
+                season, number, _ = parse_episode(nm)
+                title, year = clean_title(nm)
+                if in_movies or number is None:
+                    add_movie(full, rel, title, year, folder)
+                else:
+                    loose.setdefault(_norm(title), (title, year, []))[2].append(
+                        _episode(full, folder))
+
+    visit(root, False)
+
+    by_name = {_norm(s["title"]): s for s in shows.values()}
+    for norm, (title, year, eps) in loose.items():
+        target = by_name.get(norm)
+        if target:
+            for e in eps:
+                e["rel"] = os.path.relpath(e["path"], target["folder"])
+            target["episodes"] = _sort_episodes(target["episodes"] + eps)
+        else:
+            add_show(os.path.dirname(eps[0]["path"]), eps, title, year, "~" + norm)
+    return shows, movies
+
+
+# ── Progress ───────────────────────────────────────────────────────────────
+
+def _label(ep):
+    s, n = ep.get("season"), ep.get("episode")
+    if s is not None and n is not None:
+        return f"S{s:02d}E{n:02d}"
+    if n is not None:
+        return f"Episode {n}"
+    return ep.get("title") or os.path.basename(ep["path"])
+
+
+def _with_progress(ep, hist):
+    h = hist.get(os.path.abspath(ep["path"])) or {}
+    out = dict(ep)
+    out["label"] = _label(ep)
+    out["pos"] = int(h.get("pos", 0)) if h else 0
+    out["dur"] = int(h.get("dur", 0)) if h else 0
+    out["finished"] = bool(h.get("finished")) if h else False
+    out["ts"] = h.get("ts", 0) if h else 0
+    return out
+
+
+def show_progress(show, hist):
+    """Annotate episodes and pick next-up:
+
+    * nothing watched yet -> first episode, state "new"
+    * most recent episode unfinished -> resume it, state "watching"
+    * most recent finished -> the following episode, state "watching"
+    * most recent finished and it was the last -> next None, state "done"
+    """
+    eps = [_with_progress(e, hist) for e in show["episodes"]]
+    main = [e for e in eps if e["season"] != 0] or eps   # specials aren't "next"
+    touched = [e for e in eps if e["ts"]]
+    state, nxt, last_ts = "new", (main[0] if main else None), 0
+    if touched:
+        last = max(touched, key=lambda e: e["ts"])
+        last_ts = last["ts"]
+        order = eps if last["season"] == 0 else main
+        i = next(j for j, e in enumerate(order) if e is last)
+        if not last["finished"]:
+            state, nxt = "watching", last
+        elif i + 1 < len(order) and (order[i + 1]["season"] == 0) == (last["season"] == 0):
+            state, nxt = "watching", order[i + 1]
+        elif last["season"] == 0 and main is not eps:
+            unfinished = [e for e in main if not e["finished"]]
+            state, nxt = ("watching", unfinished[0]) if unfinished else ("done", None)
+        else:
+            state, nxt = "done", None
+    return eps, {"state": state, "next": nxt, "last_ts": last_ts,
+                 "watched": sum(1 for e in eps if e["finished"]),
+                 "total": len(eps)}
+
+
+def _seasons(eps):
+    groups = {}
+    for e in eps:
+        groups.setdefault(e["season"], []).append(e)
+    out = []
+    for s in sorted(groups, key=lambda s: (s is None, s == 0, s or 0)):
+        items = groups[s]
+        label = ("Specials" if s == 0 else f"Season {s}") if s is not None else (
+            "Episodes" if len(groups) == 1 else "Other")
+        out.append({"season": s, "label": label, "episodes": items,
+                    "watched": sum(1 for e in items if e["finished"]),
+                    "total": len(items)})
+    return out
+
+
+def _summary(show, prog):
+    nxt = prog["next"]
+    return {"key": show["key"], "kind": "show", "title": show["title"],
+            "year": show["year"], "src": show["src"],
+            "state": prog["state"], "watched": prog["watched"],
+            "total": prog["total"], "last_ts": prog["last_ts"],
+            "seasons": len({e["season"] for e in show["episodes"]}),
+            "next": None if nxt is None else {
+                k: nxt[k] for k in ("path", "label", "title", "pos", "dur",
+                                    "season", "episode")}}
+
+
+def _movie_summary(movie, hist):
+    m = _with_progress({"path": movie["path"], "season": None, "episode": None,
+                        "title": movie["title"]}, hist)
+    return {"key": movie["key"], "kind": "movie", "title": movie["title"],
+            "year": movie["year"], "src": movie["src"], "path": movie["path"],
+            "pos": m["pos"], "dur": m["dur"], "finished": m["finished"],
+            "last_ts": m["ts"]}
+
+
+# ── Library (cached scan) ──────────────────────────────────────────────────
+
+class Library:
+    """Thread-safe cache of the last scan; progress is recomputed per call
+    from the current history so it is always fresh."""
+
+    def __init__(self, sources=None, resolve=source_path, load_history=history.load,
+                 clock=time.monotonic, ttl=SCAN_TTL):
+        self._sources = sources          # callable -> list, default config
+        self._resolve = resolve
+        self._load_history = load_history
+        self._clock = clock
+        self._ttl = ttl
+        self._lock = threading.Lock()
+        self._scan_lock = threading.Lock()
+        self._items = None               # {key: show|movie}
+        self._errors = []
+        self._scanned_at = None
+
+    def _source_list(self):
+        if self._sources is not None:
+            return self._sources()
+        return config.CFG.get("sources", [])
+
+    def scan(self, force=False):
+        with self._scan_lock:
+            with self._lock:
+                fresh = (self._items is not None and self._scanned_at is not None
+                         and self._clock() - self._scanned_at < self._ttl)
+            if fresh and not force:
+                return
+            items, errors = {}, []
+            for idx, src in enumerate(self._source_list()):
+                try:
+                    root = self._resolve(src)
+                except Exception:
+                    errors.append({"src": idx, "name": src.get("name", ""),
+                                   "error": "Source is not available"})
+                    continue
+                if not root or not os.path.isdir(root):
+                    errors.append({"src": idx, "name": src.get("name", ""),
+                                   "error": "Source is not available"})
+                    continue
+                shows, movies = scan_source(idx, os.path.realpath(root))
+                items.update(shows)
+                items.update(movies)
+            with self._lock:
+                self._items, self._errors = items, errors
+                self._scanned_at = self._clock()
+
+    def _snapshot(self, refresh=False):
+        self.scan(force=refresh)
+        with self._lock:
+            return dict(self._items or {}), list(self._errors)
+
+    def item(self, key):
+        items, _ = self._snapshot()
+        return items.get(key)
+
+    def overview(self, refresh=False, continue_limit=20):
+        """Home screen: continue-watching row, shows, movies."""
+        items, errors = self._snapshot(refresh)
+        hist = self._load_history()
+        shows, movies, cont = [], [], []
+        for it in items.values():
+            if it["kind"] == "show":
+                _, prog = show_progress(it, hist)
+                s = _summary(it, prog)
+                shows.append(s)
+                if prog["state"] == "watching":
+                    cont.append(s)
+            else:
+                m = _movie_summary(it, hist)
+                movies.append(m)
+                if m["pos"] and not m["finished"]:
+                    cont.append(m)
+        shows.sort(key=lambda s: natural_key(s["title"]))
+        movies.sort(key=lambda m: natural_key(m["title"]))
+        cont.sort(key=lambda x: x["last_ts"], reverse=True)
+        return {"ok": True, "continue": cont[:continue_limit], "shows": shows,
+                "movies": movies, "errors": errors}
+
+    def show(self, key):
+        """Show detail with seasons, per-episode progress and next-up."""
+        it = self.item(key)
+        if not it or it["kind"] != "show":
+            return {"ok": False, "error": "Show not found"}
+        eps, prog = show_progress(it, self._load_history())
+        out = _summary(it, prog)
+        out["seasons"] = _seasons(eps)
+        out["ok"] = True
+        return out
+
+
+LIBRARY = Library()

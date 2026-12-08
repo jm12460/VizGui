@@ -170,6 +170,22 @@ class SetupDialog(QDialog):
         wv.addStretch(1)
         tabs.addTab(webw, "Phone Remote")
 
+        # ---- Library tab ----
+        libw = QWidget(); lv = QVBoxLayout(libw)
+        lv.addWidget(QLabel("Poster artwork"))
+        self.tmdb_key = QLineEdit(str(config.CFG.get("library", {}).get("tmdb_key", "")))
+        self.tmdb_key.setEchoMode(QLineEdit.Password)
+        self.tmdb_key.setPlaceholderText("TMDB API key or read access token (optional)")
+        lv.addWidget(self.tmdb_key)
+        tmdb_hint = QLabel(
+            "With a free key from themoviedb.org (Settings → API), the library shows "
+            "official posters and names. Only show and movie titles are sent to TMDB. "
+            "Without a key, images in each folder (poster.jpg, folder.jpg, cover.jpg) "
+            "or a frame from the video are used.")
+        tmdb_hint.setObjectName("status"); tmdb_hint.setWordWrap(True); lv.addWidget(tmdb_hint)
+        lv.addStretch(1)
+        tabs.addTab(libw, "Library")
+
 
     def _add_appearance_tab(self, tabs):
         """Build desktop-only appearance controls."""
@@ -576,8 +592,15 @@ class SetupDialog(QDialog):
         web = config.CFG.setdefault("web", {"enabled": True, "port": 8950})
         web["enabled"] = self.web_enabled.isChecked()
         web["port"] = port
+        lib = config.CFG.setdefault("library", {})
+        new_key = self.tmdb_key.text().strip()
+        key_changed = new_key != lib.get("tmdb_key", "")
+        lib["tmdb_key"] = new_key
         try:
             save_config(config.CFG)
+            if key_changed:
+                from .. import artwork
+                artwork.forget_misses()
         except Exception as e:
             message(self, "Save", "Could not save config:\n" + str(e), QMessageBox.Warning)
             return
