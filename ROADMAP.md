@@ -6,7 +6,7 @@ functionality out of the box.**
 
 Current release: **v0.4.1** · Linux daily-driven, with an optional headless
 server, connected GUI, and desktop appearance scaling. The development checkout
-has **585 passing tests** (full isolated run: 2026-11-02), covering reconnect,
+has **639 passing tests** (full isolated run: 2026-12-08), covering reconnect,
 interrupted-playback recovery, playback-request feedback, HDR tone mapping, and
 guarded 4K compatibility fallback.
 Windows/macOS backends are still untested on hardware. `install.sh` supports

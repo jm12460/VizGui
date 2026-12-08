@@ -77,6 +77,11 @@ receiver-facing format separate from source details. The development-only
 aspect-ratio-insensitive matching change was made after these trials and still
 needs a real-Vizio comparison; older hashed observations are not migrated to
 the new key.
+On November 1, the updated dev build was used to play two episodes in sequence.
+Both retained separate Continue Watching entries with their own titles and
+saved positions, and both appeared immediately. The exact target and media
+formats were not recorded; this confirms that sequence only, not the recovery
+matrix above.
 
 For each playable case:
 

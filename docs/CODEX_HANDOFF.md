@@ -38,13 +38,18 @@ are experimental and have not been validated on real hardware.
   output-format observations are bounded and private, but their application is
   disabled unless `VIZGUI_DEV_CROSS_FILE_COMPAT=1` is set for the development
   server.
+- Continue Watching now saves the previous VLC playlist item on a native path
+  change and uses the new item's title. Paused items remain visible; an actively
+  playing item is omitted from the list. This passed focused regression tests
+  and was confirmed during dev playback with two retained episode entries.
 - Source administration from a connected desktop uses a same-user Linux Unix
   socket; phone tokens cannot administer sources and SMB credentials are not
   returned to clients.
 
 ## Verification and open checks
 
-The latest isolated full test run passed; the dated count is kept in
+The main checkout's full test run passed 540 tests on 2026-11-01; the count is
+also recorded in
 [`ROADMAP.md`](../ROADMAP.md). Automated tests use mocks and temporary state;
 they do not validate TV firmware or codecs. See
 [the hardware checklist](RECOVERY_HARDWARE_TESTS.md) for observed Vizio 4K

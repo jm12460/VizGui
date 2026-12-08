@@ -70,6 +70,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   disconnect/reconnect behavior, and client shutdown safety.
 
 ### Fixed
+- Continue Watching now saves the previous VLC playlist item before adopting a
+  newly reported path, so native episode changes keep the correct title and
+  last known position. Paused items remain visible in Continue Watching; only
+  the actively playing item is hidden.
 - HDR (HDR10/PQ and HLG) sources cast through a live transcode are now
   tone-mapped to SDR BT.709 instead of looking washed out. In the 1080p
   compatibility mode the video is scaled before tone mapping, and image
