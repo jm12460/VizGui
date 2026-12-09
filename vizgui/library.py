@@ -16,13 +16,15 @@ Layout heuristics, chosen to cope with real-world download names:
   folder below the show root. Episodes with no numbers keep natural file order.
 """
 import hashlib
+import json
 import os
 import re
+import tempfile
 import threading
 import time
 
 from . import config, history
-from .paths import VIDEO_GLOBS
+from .paths import LOG_DIR, VIDEO_GLOBS, log
 from .sources import source_path
 
 VIDEO_EXTS = tuple(g[1:] for g in VIDEO_GLOBS)
@@ -56,7 +58,8 @@ _JUNK = re.compile(
     r"10bit|aac|ac3|dts|ddp?\d?|atmos|proper|repack|extended|unrated|"
     r"internal|multi|dual|amzn|nf|dsnp|hmax)(?![a-z0-9])", re.I)
 
-SCAN_TTL = 600  # seconds a scan stays fresh before the next request rescans
+SCAN_TTL = 600  # seconds a scan stays fresh before a background rescan
+SCAN_CACHE = os.path.join(LOG_DIR, "library", "scan.json")  # last scan, for instant start
 
 
 # ── Name parsing ────────────────────────────────────────────────────────────
@@ -471,41 +474,101 @@ def sort_items(items, mode):
 
 # ── Library (cached scan) ──────────────────────────────────────────────────
 
+def _cache_signature(sources):
+    """Fingerprint of the source list for the on-disk scan cache. SMB
+    credentials are left out so they never reach the cache file."""
+    clean = []
+    for src in sources:
+        src = dict(src)
+        if isinstance(src.get("smb"), dict):
+            src["smb"] = {k: v for k, v in src["smb"].items()
+                          if k not in ("user", "domain", "password")}
+        clean.append(src)
+    return hashlib.sha256(repr(clean).encode()).hexdigest()
+
+
+def _spawn(fn):
+    threading.Thread(target=fn, name="library-scan", daemon=True).start()
+
+
 class Library:
     """Thread-safe cache of the last scan; progress is recomputed per call
-    from the current history so it is always fresh."""
+    from the current history so it is always fresh.
+
+    Once any scan exists (in memory, or the last one saved to disk) requests
+    are answered from it at once; a stale scan is refreshed in the background.
+    Only the very first scan, a source change, or an explicit refresh waits."""
 
     def __init__(self, sources=None, resolve=source_path, load_history=history.load,
-                 clock=time.monotonic, ttl=SCAN_TTL, overrides=library_overrides):
+                 clock=time.monotonic, ttl=SCAN_TTL, overrides=library_overrides,
+                 cache_path=None, spawn=_spawn):
         self._sources = sources          # callable -> list, default config
         self._overrides = overrides      # callable -> {oid: {title, year}}
         self._resolve = resolve
         self._load_history = load_history
         self._clock = clock
         self._ttl = ttl
+        self._cache_path = cache_path    # None: keep the scan in memory only
+        self._spawn = spawn
         self._lock = threading.Lock()
         self._scan_lock = threading.Lock()
         self._items = None               # {key: show|movie}
         self._errors = []
-        self._scanned_at = None
+        self._scanned_at = None          # None: loaded from disk, not yet rescanned
         self._sources_seen = None
+        self._background = False
 
     def _source_list(self):
         if self._sources is not None:
             return self._sources()
         return config.CFG.get("sources", [])
 
+    @property
+    def scanning(self):
+        """True while a background rescan is running."""
+        with self._lock:
+            return self._background
+
     def scan(self, force=False):
-        with self._scan_lock:
-            sources = list(self._source_list())
-            # Rescan at once when sources are added, edited or removed.
-            signature = repr(sources)
+        if not force:
+            signature = repr(list(self._source_list()))
             with self._lock:
-                fresh = (self._items is not None and self._scanned_at is not None
-                         and self._clock() - self._scanned_at < self._ttl
-                         and signature == self._sources_seen)
-            if fresh and not force:
+                have = self._items is not None and signature == self._sources_seen
+                stale = have and (self._scanned_at is None
+                                  or self._clock() - self._scanned_at >= self._ttl)
+            if not have and self._load_cache():
+                have, stale = True, True
+            if have:
+                if stale:
+                    self._refresh_in_background()
                 return
+        self._scan_now()
+
+    def _refresh_in_background(self):
+        with self._lock:
+            if self._background:
+                return
+            self._background = True
+
+        def run():
+            try:
+                self._scan_now()
+            except Exception:
+                log.exception("Background library scan failed")
+            finally:
+                with self._lock:
+                    self._background = False
+        try:
+            self._spawn(run)
+        except Exception:
+            with self._lock:
+                self._background = False
+            raise
+
+    def _scan_now(self):
+        with self._scan_lock:
+            # Read sources inside the lock so a scan never saves an old list.
+            sources = list(self._source_list())
             items, errors = {}, []
             for idx, src in enumerate(sources):
                 try:
@@ -524,7 +587,53 @@ class Library:
             with self._lock:
                 self._items, self._errors = items, errors
                 self._scanned_at = self._clock()
-                self._sources_seen = signature
+                self._sources_seen = repr(sources)
+            self._save_cache(sources, items, errors)
+
+    def _load_cache(self):
+        """Adopt the scan saved on disk if it was made from the current sources."""
+        if not self._cache_path:
+            return False
+        try:
+            with open(self._cache_path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return False
+        sources = list(self._source_list())
+        if (not isinstance(data, dict) or data.get("v") != 1
+                or data.get("sig") != _cache_signature(sources)
+                or not isinstance(data.get("items"), dict)):
+            return False
+        with self._lock:
+            if self._items is not None and self._sources_seen == repr(sources):
+                return True              # a scan finished meanwhile
+            self._items = data["items"]
+            self._errors = list(data.get("errors") or [])
+            self._scanned_at = None
+            self._sources_seen = repr(sources)
+        return True
+
+    def _save_cache(self, sources, items, errors):
+        if not self._cache_path:
+            return
+        tmp = None
+        try:
+            folder = os.path.dirname(self._cache_path)
+            os.makedirs(folder, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(prefix=".scan-", dir=folder)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump({"v": 1, "sig": _cache_signature(sources),
+                           "items": items, "errors": errors}, f)
+            os.replace(tmp, self._cache_path)
+            tmp = None
+        except OSError:
+            log.warning("Could not save the library scan cache", exc_info=True)
+        finally:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
 
     def _snapshot(self, refresh=False):
         """Scanned items with overrides applied (cheap; recomputed per call so
@@ -567,7 +676,7 @@ class Library:
         movies.sort(key=lambda m: natural_key(m["title"]))
         cont.sort(key=lambda x: x["last_ts"], reverse=True)
         return {"ok": True, "continue": cont[:continue_limit], "shows": shows,
-                "movies": movies, "errors": errors}
+                "movies": movies, "errors": errors, "scanning": self.scanning}
 
     def show(self, key):
         """Show detail with seasons, per-episode progress and next-up."""
@@ -581,4 +690,4 @@ class Library:
         return out
 
 
-LIBRARY = Library()
+LIBRARY = Library(cache_path=SCAN_CACHE)

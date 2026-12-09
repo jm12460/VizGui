@@ -87,8 +87,10 @@ Real-device validation is recorded in the
 
 Finish the reliability work carried over from v0.5.0, and round out the Library.
 
-- [ ] **Library title overrides:** rename or re-match a show/movie in the app
-      when folder-name parsing (or TMDB) picks the wrong title.
+- [x] **Library title overrides:** rename a show/movie in the app when
+      folder-name parsing (or TMDB) picks the wrong title.
+- [x] **Large libraries:** saved scan cache and background rescans, so big NAS
+      libraries open instantly after the first scan.
 - [ ] **Library on real hardware:** play full episodes from the Library to the
       TV and confirm next-up and Continue watching advance as expected.
 

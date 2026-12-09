@@ -164,20 +164,83 @@ def test_overview_continue_and_movies(media):
 
 def test_library_caches_until_ttl_or_refresh(media):
     now = [0.0]
-    calls = []
+    calls, jobs = [], []
 
     def resolve(s):
         calls.append(1)
         return s["path"]
     lib = L.Library(sources=lambda: [{"path": media}], resolve=resolve,
-                    load_history=dict, clock=lambda: now[0], ttl=60)
+                    load_history=dict, clock=lambda: now[0], ttl=60, spawn=jobs.append)
     lib.overview(); lib.overview()
-    assert len(calls) == 1
+    assert len(calls) == 1 and not jobs
     now[0] = 61
+    o = lib.overview()                        # stale: answered now, rescanned behind
+    assert len(calls) == 1 and o["shows"] and o["scanning"] is True
     lib.overview()
-    assert len(calls) == 2
+    assert len(jobs) == 1                     # one background rescan at a time
+    jobs.pop()()
+    assert len(calls) == 2 and lib.overview()["scanning"] is False
     lib.overview(refresh=True)
     assert len(calls) == 3
+
+
+def test_background_rescan_picks_up_new_files(media, tmp_path):
+    now, jobs = [0.0], []
+    lib = L.Library(sources=lambda: [{"path": media}], resolve=lambda s: s["path"],
+                    load_history=dict, clock=lambda: now[0], ttl=60, spawn=jobs.append)
+    lib.overview()
+    touch(tmp_path / "media", "Fresh Film 2024/Fresh.Film.2024.mkv")
+    now[0] = 61
+    assert "Fresh Film" not in {m["title"] for m in lib.overview()["movies"]}
+    jobs.pop()()
+    assert "Fresh Film" in {m["title"] for m in lib.overview()["movies"]}
+
+
+def test_scan_cache_survives_restart(media, tmp_path):
+    cache = str(tmp_path / "state" / "scan.json")
+    srcs = [{"name": "NAS", "kind": "smb", "path": media,
+             "smb": {"server": "nas", "share": "tv", "user": "wife",
+                     "domain": "HOME", "password": "hunter2"}}]
+    first = L.Library(sources=lambda: srcs, resolve=lambda s: s["path"],
+                      load_history=dict, cache_path=cache)
+    expected = first.overview()
+    text = open(cache, encoding="utf-8").read()
+    for secret in ("wife", "HOME", "hunter2"):
+        assert secret not in text
+    assert oct(os.stat(cache).st_mode & 0o777) == "0o600"
+
+    calls, jobs = [], []
+
+    def resolve(s):
+        calls.append(1)
+        return s["path"]
+    second = L.Library(sources=lambda: srcs, resolve=resolve, load_history=dict,
+                       cache_path=cache, spawn=jobs.append)
+    o = second.overview()                     # instant, from disk
+    assert not calls and o["scanning"] is True and len(jobs) == 1
+    assert o["shows"] == expected["shows"] and o["movies"] == expected["movies"]
+    assert second.show(expected["shows"][0]["key"])["ok"]
+    jobs.pop()()
+    assert len(calls) == 1 and second.overview()["scanning"] is False
+
+
+def test_scan_cache_ignored_when_sources_change_or_corrupt(media, tmp_path):
+    cache = tmp_path / "scan.json"
+    L.Library(sources=lambda: [{"path": media}], resolve=lambda s: s["path"],
+              load_history=dict, cache_path=str(cache)).overview()
+    calls, jobs = [], []
+
+    def resolve(s):
+        calls.append(1)
+        return s["path"]
+    moved = L.Library(sources=lambda: [{"path": media, "name": "Renamed"}], resolve=resolve,
+                      load_history=dict, cache_path=str(cache), spawn=jobs.append)
+    moved.overview()
+    assert len(calls) == 1 and not jobs       # different sources: scan now
+    cache.write_text("{not json")
+    broken = L.Library(sources=lambda: [{"path": media}], resolve=resolve,
+                       load_history=dict, cache_path=str(cache), spawn=jobs.append)
+    assert broken.overview()["shows"] and len(calls) == 2 and not jobs
 
 
 def test_unavailable_source_reported(tmp_path):
@@ -539,4 +602,38 @@ def test_desktop_sort_box_sorts_and_saves(monkeypatch):
     view.sort_box.setCurrentIndex(view.sort_box.findData("title_desc"))
     assert [grid.item(i).data(UL.KEY_ROLE) for i in range(2)] == ["b", "a"]
     assert saved["sort"] == "title_desc"
+    view.deleteLater(); app.processEvents()
+
+
+def test_library_view_reloads_after_background_scan(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    from vizgui.ui import library as ui_library
+    app = QApplication.instance() or QApplication([])
+    answers = [{"ok": True, "continue": [], "shows": [], "movies": [], "errors": [],
+                "scanning": True},
+               {"ok": True, "continue": [], "shows": [], "movies": [], "errors": [],
+                "scanning": False}]
+    calls = []
+
+    class Provider:
+        def overview(self, refresh=False):
+            calls.append(refresh)
+            return answers[min(len(calls), len(answers)) - 1]
+
+    timers = []
+    monkeypatch.setattr(ui_library, "run_async", lambda fn, done: done(fn()))
+    monkeypatch.setattr(ui_library.QTimer, "singleShot",
+                        lambda ms, fn: timers.append((ms, fn)))
+    view = ui_library.LibraryView(Provider())
+    view.load()
+    assert calls == [False] and len(timers) == 1
+    timers.pop()[1]()
+    assert calls == [False, False] and not timers      # scan done: stop polling
+    view.load()
+    timers.clear()
+    answers.append(answers[0])
+    view.load(); view.load()                           # a newer load supersedes the poll
+    stale = timers.pop(0)[1]
+    stale()
+    assert len(calls) == 5
     view.deleteLater(); app.processEvents()
