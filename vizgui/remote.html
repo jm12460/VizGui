@@ -427,7 +427,8 @@ async function loadLibrary(refresh){const seq=++libSeq;const m=$('lmsg');
  const d=await api('/api/library'+(refresh?'?refresh=1':''));if(seq!==libSeq||d.__401)return;
  if(!d.ok){m.textContent=d.error||'Could not load the library.';return;}
  LIB=d;m.textContent=(d.errors||[]).map(e=>(e.name||'Source '+(e.src+1))+': '+e.error).join(' · ');
- if(refresh)ARTS={};setLibSources(d.sources||[]);renderLibrary();}
+ if(refresh)ARTS={};setLibSources(d.sources||[]);renderLibrary();
+ if(d.scanning)setTimeout(()=>{if(seq===libSeq&&$('v-library').classList.contains('on'))loadLibrary(false);},3000);}
 function setLibSources(srcs){const sel=$('lsrc');const keep=sel.value;
  const names=srcs.map(s=>s.name).join('\n');if(sel.dataset.names===names)return;sel.dataset.names=names;
  sel.replaceChildren(opt('',srcs.length===1?'Source: '+srcs[0].name:'All sources'));

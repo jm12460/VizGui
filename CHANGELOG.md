@@ -24,6 +24,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Library sorting (desktop and phone): title A–Z / Z–A, recently added (file
   dates), recently watched, and year newest/oldest. Each device remembers its
   choice; Continue watching keeps its most-recent order.
+- The Library opens instantly after the first scan: the last scan is saved to
+  disk (no SMB credentials in it) and shown at once on start, and stale scans
+  refresh in the background — desktop and phone update when it finishes. Only
+  the very first scan, a source change, or ⟳ Rescan waits.
 
 ### Fixed
 - When the TV stops a stream well before the end (e.g. "Something went wrong"

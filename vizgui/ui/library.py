@@ -22,6 +22,7 @@ from ..qtpopups import show_dialog
 POSTER = QSize(132, 198)
 KEY_ROLE = Qt.UserRole
 DATA_ROLE = Qt.UserRole + 1
+SCAN_POLL_MS = 3000    # while the library rescans in the background
 
 
 class LocalProvider:
@@ -305,6 +306,9 @@ class LibraryView(QWidget):
                     for e in result.get("errors", [])]
             self.msg.setText(" · ".join(errs))
             self.msg.setVisible(bool(errs))
+            if result.get("scanning"):
+                # Shown from the last scan; reload once the rescan behind it ends.
+                QTimer.singleShot(SCAN_POLL_MS, lambda: seq == self._seq and self.load())
             self._set_sources(result.get("sources") or [])
             self._render()
             key = getattr(self, "_reopen_movie", None)
