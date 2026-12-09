@@ -278,3 +278,68 @@ def test_web_do_cast_allows_inside_sources():
          mock.patch.object(e, "cast", lambda *a, **k: called.append(a)):
         e.web_do("cast", {"path": "/m/x.mp4", "resume": 30})
     assert called == [("/m/x.mp4", 30)]
+
+
+def _owned_episode():
+    e, _, statuses = make_engine(advance=True)
+    e._now_path = "/m/ep1.mkv"; e.now_title = "ep1.mkv"; e.auto_next = True
+    e._media = {"audio": [], "subs": [], "chapters": [], "duration": 1300}
+    return e, statuses
+
+
+def _st(content, pos, dur=1300, state="PLAYING", file="ep1.mkv"):
+    return {"idle": False, "state": state, "pos": pos, "dur": dur, "file": file,
+            "content_id": content}
+
+
+def test_another_sender_taking_over_releases_our_episode():
+    """Another computer or phone casting to the TV must not overwrite our
+    place, mark our episode watched, or trigger auto-next when it ends."""
+    e, statuses = _owned_episode()
+    with mock.patch.object(E.history, "record") as record, \
+         mock.patch.object(E.history, "mark_finished") as mark, \
+         mock.patch.object(E.history, "clear_current"), \
+         mock.patch.object(E.history, "capture_interrupted", return_value=None), \
+         mock.patch.object(E.history, "recover_match") as recover, \
+         mock.patch.object(E.media, "next_file", return_value="/m/ep2.mkv") as nxt:
+        e._poll_done(_st("http://me/a", 300))
+        e._poll_done(_st("http://me/a", 310))
+        record.reset_mock()
+        e._poll_done(_st("http://other/b", 10, 6000, file="movie.mkv"))
+        record.assert_called_once_with("/m/ep1.mkv", 310, 1300, "ep1.mkv")
+        assert e._now_path is None and "place in ep1.mkv was saved" in e._message
+        assert any("Another device" in s for s in statuses)
+        record.reset_mock()
+        for pos in (3000, 5990):
+            e._poll_done(_st("http://other/b", pos, 6000, file="movie.mkv"))
+            e.tick(); e.remember()
+        assert e._display_title == "movie.mkv" and e._np_pos >= 5990
+        recover.assert_not_called()
+        e._poll_done({"idle": True, "busy": False})
+    record.assert_not_called(); mark.assert_not_called(); nxt.assert_not_called()
+    assert e.active.started is None and e._foreign_content is None
+
+
+def test_content_change_confirmed_as_our_own_sender_is_kept():
+    e, _ = _owned_episode()
+    e.active.sender_matches_content = lambda content: True
+    with mock.patch.object(E.history, "record"), \
+         mock.patch.object(E.history, "clear_current") as clear:
+        e._poll_done(_st("http://me/a", 300))
+        e._poll_done(_st("http://me/a2", 305))
+    clear.assert_not_called()
+    assert e._now_path == "/m/ep1.mkv" and e._receiver_content_id == "http://me/a2"
+
+
+def test_casting_again_after_a_takeover_owns_the_receiver():
+    e, _ = _owned_episode()
+    with mock.patch.object(E.history, "record"), \
+         mock.patch.object(E.history, "clear_current"), \
+         mock.patch.object(E.history, "set_current"), \
+         mock.patch.object(E.probe, "probe", return_value={"audio": [], "subs": [], "chapters": []}), \
+         mock.patch.object(E.media, "folder_queue", return_value=["/m/ep1.mkv"]):
+        e._poll_done(_st("http://me/a", 300))
+        e._poll_done(_st("http://other/b", 10, 6000, file="movie.mkv"))
+        assert e._foreign_content == "http://other/b"
+        e.cast("/m/ep1.mkv", 310)
+    assert e._foreign_content is None and e._now_path == "/m/ep1.mkv"

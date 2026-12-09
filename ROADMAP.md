@@ -91,19 +91,26 @@ Finish the reliability work carried over from v0.5.0, and round out the Library.
       folder-name parsing (or TMDB) picks the wrong title.
 - [x] **Large libraries:** saved scan cache and background rescans, so big NAS
       libraries open instantly after the first scan.
-- [ ] **Library on real hardware:** play full episodes from the Library to the
-      TV and confirm next-up and Continue watching advance as expected.
+- [x] **Library on real hardware:** full episodes played from the Library to
+      the TV; next-up and Continue watching advance as expected.
 
 - [ ] **Server disconnect recovery:** GUI reconnection and explicit interrupted
       playback recovery are implemented; complete the real-device recovery matrix.
       GUI disconnects leave playback alone; server outages may interrupt streams.
+      Server restarts mid-episode reconnect and resume on the real TV. Seen once
+      (2026-12-09): after such a restart the Vizio receiver wedged and failed
+      every stream with "Something went wrong" until a wall power-cycle.
 - [x] **Multiple connected clients:** isolated tests cover two desktops and the
       phone API sharing one session, concurrent commands, and stale recovery
       requests. Basic real-device controls and client lifecycle were also checked.
-- [ ] **Playback ownership boundaries:** audit Cast/VLC ownership and prevent
-      standalone or disconnected clients from taking over server playback.
-      Includes server-owned VLC (`VIZGUI_DEV_SERVER_VLC=1`), now selectable
-      from connected clients.
+- [x] **Playback ownership boundaries:** audited (2026-12-09). Same machine:
+      a detected server makes Standalone an observer (no Cast/AirPlay control,
+      history, auto-next or recovery choices), and an owner app and the server
+      can't both run because both bind the remote port. Connected clients have
+      no local engine, so a disconnect can't take over. Another device casting
+      to the TV now releases our item with its place saved (no history writes,
+      no auto-next). Server-owned VLC (`VIZGUI_DEV_SERVER_VLC=1`) plays on the
+      server machine by design.
 - [x] **Integration and regression tests:** cover client lifecycle, shutdown,
       reconnects, and direct/remux/transcode restart recovery with fake devices.
 - [x] **Explicit playback-request results:** accepted acknowledgements, starting
@@ -111,8 +118,8 @@ Finish the reliability work carried over from v0.5.0, and round out the Library.
 - [ ] **Real-hardware recovery matrix:** test direct Cast, remux, and transcode
       separately, including paused receivers, expired buffers, network outages,
       and launch failures. See [the checklist](docs/RECOVERY_HARDWARE_TESTS.md).
-- [ ] **KDE/Hyprland validation:** verify application identity, launcher icons,
-      and appearance preferences across real desktop environments.
+- [x] **KDE/Hyprland validation:** application name and launcher icons display
+      correctly on Hyprland and KDE Plasma.
 
 This is a proposed scope, not a committed release date. One shared server-owned
 playback session remains the model; independent simultaneous servers are not

@@ -96,6 +96,7 @@ class Engine:
         self._receiver_unreachable = False
         self._receiver_content_id = None
         self._receiver_content_conflict = False
+        self._foreign_content = None     # another sender's session on our receiver
         self._receiver_status_content_id = None
         self._receiver_status_file = None
         self._receiver_confirmed_position = None
@@ -156,6 +157,7 @@ class Engine:
         self._receiver_unreachable = False
         self._receiver_content_id = None
         self._receiver_content_conflict = False
+        self._foreign_content = None     # another sender's session on our receiver
         self._receiver_status_content_id = None
         self._receiver_status_file = None
         self._receiver_confirmed_position = None
@@ -225,6 +227,57 @@ class Engine:
             return False
         return self.playback_position() < duration * history._FINISHED
 
+    def _other_sender(self, st):
+        """True when the receiver is playing another sender's session (another
+        computer or phone cast to the TV). The first time, our item is released
+        with its place saved, so we never record its progress, auto-advance
+        past it, or adopt it as our own."""
+        content = st.get("content_id")
+        if not content:
+            return False
+        if content == self._foreign_content:
+            return True
+        if (self._casting or not self._now_path or not self._receiver_content_id
+                or content == self._receiver_content_id
+                or st.get("state") not in ("PLAYING", "PAUSED", "BUFFERING")):
+            return False
+        check = getattr(self.active, "sender_matches_content", None)
+        if callable(check) and check(content) is True:
+            self._receiver_content_id = content     # still our own sender
+            return False
+        title = self.now_title or os.path.basename(self._now_path)
+        self.remember()                  # our last position, before adopting theirs
+        log.warning("another sender took over the receiver; releasing %s",
+                    os.path.basename(self._now_path))
+        self._foreign_content = content
+        self._now_path = None
+        self.now_title = None
+        self._resume_base = 0
+        self._recovered_cast_session = False
+        self._saw_playing = False
+        self._receiver_content_id = None
+        self._receiver_confirmed_position = None
+        self._network_recovery = None
+        self._media = {"audio": [], "subs": [], "chapters": []}
+        self._audio = None
+        self._sub = None
+        history.clear_current()
+        self._message = (f"Another device started casting to the TV. "
+                         f"Your place in {title} was saved.")
+        self._status(self._message)
+        return True
+
+    def _show_other_sender(self, st):
+        """Display (never control or record) another sender's session."""
+        self._np_pos = st.get("pos", 0)
+        self._np_dur = st.get("dur", 0)
+        self._np_state = st.get("state", "")
+        self._np_playing = self._np_state in ("PLAYING", "")
+        self.now_live = bool(st.get("live", False))
+        filename = st.get("file") or "Another device"
+        self._display_title = "Live cast" if filename == "pipe_output" else filename
+        self._changed()
+
     def recover_cast_item(self, st):
         """After an app restart, reconnect to the active Cast item. The
         direct-vs-transcode matching rules live in history.recover_match."""
@@ -264,6 +317,7 @@ class Engine:
         self._network_recovery = None
         self._receiver_content_id = None
         self._receiver_content_conflict = False
+        self._foreign_content = None     # another sender's session on our receiver
         self._receiver_status_content_id = None
         self._receiver_status_file = None
         self._receiver_confirmed_position = None
@@ -866,6 +920,7 @@ class Engine:
             self._audio = None
             self._sub = None
             self._message = None
+            self._foreign_content = None
             if self.target == "cast":
                 if not self._interruption_checked:
                     self._interruption_checked = True
@@ -874,6 +929,9 @@ class Engine:
             self._changed()
             return
         self._receiver_idle = False
+        if self.target == "cast" and self._other_sender(st):
+            self._show_other_sender(st)
+            return
         self._message = None
         if self.target == "cast" and not self._now_path:
             self.recover_cast_item(st)
