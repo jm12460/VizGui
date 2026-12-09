@@ -119,6 +119,26 @@ save failures leave the existing file and in-memory sources unchanged. An older
 server must be deliberately restarted onto the updated code before source
 management becomes available; installing or updating VizGui never does this.
 
+## Managing playback targets
+
+On the same machine and OS user, **Setup** in a connected desktop opens the
+Playback targets, Library and Appearance tabs. Targets and the Library TMDB key
+are loaded from and saved to the running server over the same private socket
+as sources, with the same instance, revision and on-disk configuration checks.
+Scanning and SmartCast/AirPlay pairing run in the desktop, then **Save** sends
+the edited list to the server. Changes apply without a restart. If the
+selected receiver moves in the list it stays selected; if it is re-paired its
+new settings are applied; if it is removed, the first server-manageable target
+is selected. Phone pairing (PIN/QR) and the phone remote port remain
+server-owned and are not edited from a connected desktop.
+
+VLC plays on the server computer, so connected clients can select a VLC target
+only when the server runs with `VIZGUI_DEV_SERVER_VLC=1` (for example, an
+`Environment=VIZGUI_DEV_SERVER_VLC=1` line in a systemd drop-in, followed by
+`systemctl --user daemon-reload` and a deliberate restart). The server must
+have access to the graphical session for VLC's window to appear. VLC launched
+this way is a child of the server and closes if the server restarts.
+
 ## What recovery does today
 
 - Closing a connected GUI leaves the server and playback running. A GUI network

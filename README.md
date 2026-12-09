@@ -2,7 +2,8 @@
 
 [![CI](https://github.com/jm12460/VizGui/actions/workflows/ci.yml/badge.svg)](https://github.com/jm12460/VizGui/actions/workflows/ci.yml)
 
-Cast local media to a SmartCast TV / Chromecast, or play it in VLC — with an
+Cast local media to a SmartCast TV / Chromecast, or play it in VLC — with a
+streaming-style Library (posters, per-show progress, next-up episodes), an
 on-screen remote, a phone web-remote, continue-watching, subtitle / audio-track /
 chapter selection, SMB network sources, and a first-run setup wizard. No account,
 no subscription. Use it as a standalone PySide6 desktop app or connect to an
@@ -48,6 +49,14 @@ paired phone clients; saved SMB passwords are never sent back in source lists.
 Remote desktops can still browse and control playback. See
 [server setup](docs/SERVER_SETUP.md#managing-server-sources) for details.
 
+**Setup** in connected mode edits the server's playback targets (scan for Cast
+devices, pair SmartCast or AirPlay, add VLC, remove) and the Library's TMDB
+key, with the same local same-user restriction as Sources. The server keeps
+your selected receiver when the list changes. Phone pairing stays on the
+server. VLC is selectable from connected clients only when the server runs
+with `VIZGUI_DEV_SERVER_VLC=1`; see
+[server setup](docs/SERVER_SETUP.md#managing-playback-targets).
+
 Connected desktops retry temporary connection failures automatically while
 keeping the last playback display. A different server installation at the same
 address requires closing and reopening the desktop. Updated servers identify
@@ -57,6 +66,18 @@ changes take effect when the server is next started; updating never restarts it.
 
 
 ## Features
+- **Library:** a streaming-style view on the desktop and the phone remote's
+  first tab. A **Continue watching** row, poster grids of Shows and Movies, and
+  show pages with seasons, per-episode progress and a **next-up** episode that
+  picks up where you left off (moving across seasons and skipping specials).
+  Shows and episodes are grouped from folder and file names (`S01E02`, `1x02`,
+  `EP12`, `Season 2` folders); progress comes from your local watch history.
+  Posters come from [TMDB](https://www.themoviedb.org/) when you enter a free
+  key in **Setup → Library** (only show and movie titles are sent); otherwise
+  from `poster.jpg`/`folder.jpg`/`cover.jpg` in the folder, or a frame of the
+  video. Artwork is cached in `~/.cache/viz-gui/library/`. Switch between
+  **Library** and **Files** at the top of the media pane; **Cast selected**
+  plays the highlighted episode or movie.
 - **Experimental desktop AirPlay:** install the optional dependencies in the
   Python environment used to launch VizGui with `python -m pip install '.[airplay]'`,
   then use Setup → Playback targets → Add AirPlay to
@@ -111,14 +132,14 @@ changes take effect when the server is next started; updating never restarts it.
 - **Media sources:** local folders, mounted drives, or SMB shares mounted on
   demand (no root, no manual mounting).
 - **Auto-play-next** through a folder, with Prev/Next skip.
-- **Setup wizard:** tabbed (Sources / Cast & VLC / Phone Remote). Auto-discovers
+- **Setup wizard:** tabbed (Sources / Playback targets / Phone Remote / Library /
+  Appearance). Auto-discovers
   your TV, seeds your media folders on first run, and shows the firewall command
   matching your firewall — no config files to edit by hand.
 
 ## Appearance and accessibility
 
-Use **Setup → Appearance**, or **Appearance** when connected to a server,
-to choose system-default scaling or 100%, 125%, 150%, 175%, or 200%.
+Use **Setup → Appearance** (standalone or connected) to choose system-default scaling or 100%, 125%, 150%, 175%, or 200%.
 The display backend can be Automatic, Wayland, or X11/XWayland.
 
 An inline warning identifies settings requiring a restart of the desktop GUI.
@@ -187,6 +208,8 @@ vizgui/
   paths.py          dirs, tool paths, logging
   health.py         startup "which required tools are missing" check
   history.py        continue-watching + active-cast restore
+  library.py        Library scan: shows/seasons/episodes/movies + progress
+  artwork.py        posters: TMDB, folder images, or a video frame (cached)
   probe.py          audio tracks / subtitles / chapters (ffprobe)
   platforms/        OS integration (base.py contract + linux / windows / macos)
   playback/         playback-target contract + Cast / VLC adapters + media helpers
@@ -199,7 +222,7 @@ vizgui/
   net.py            LAN IP / subnet detection
   helpers.py        time formatting, status parsing, cast planning, discovery
   qtasync.py        run work off the UI thread, deliver back on the main thread
-  ui/               Qt GUI: theme, dpad, remote, dialogs, mainwindow
+  ui/               Qt GUI: theme, dpad, remote, dialogs, library, mainwindow
 ```
 Settings live in `~/.config/vizgui/config.json` (chmod 600); logs in `~/.cache/viz-gui/`.
 

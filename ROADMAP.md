@@ -4,11 +4,14 @@ Where vizgui is headed: from a working single-user Linux app to something
 **anyone can download and use, cross-platform, with ease-of-use and
 functionality out of the box.**
 
-Current release: **v0.4.1** · Linux daily-driven, with an optional headless
-server, connected GUI, and desktop appearance scaling. The development checkout
-has **639 passing tests** (full isolated run: 2026-12-08), covering reconnect,
+Current release: **v0.5.0** · Linux daily-driven, with a streaming-style
+Library, an optional headless server, connected GUI with full Setup, and
+desktop appearance scaling. `main` has **649 passing tests** (full isolated
+run: 2026-12-09), covering the Library scanner and API, reconnect,
 interrupted-playback recovery, playback-request feedback, HDR tone mapping, and
-guarded 4K compatibility fallback.
+guarded 4K compatibility fallback. The `dev` branch is `main` plus experimental
+test tooling (AirPlay queue/PSK probes, virtual receiver lab); features land on
+`main` first and are merged into `dev`, never the reverse.
 Windows/macOS backends are still untested on hardware. `install.sh` supports
 pacman/apt/dnf; AUR recipes are ready, but publication remains blocked.
 
@@ -36,7 +39,7 @@ noting because they make the cross-platform work *additive* instead of a rewrite
 
 ---
 
-## Shipped since v0.1.0 (v0.2.0 – v0.4.1)
+## Shipped since v0.1.0 (v0.2.0 – v0.5.0)
 
 Feature and hardening work beyond the original roadmap — captured here so the
 plan reflects reality:
@@ -60,22 +63,34 @@ plan reflects reality:
       server-owned playback, and safe standalone observer mode.
 - [x] **Appearance and desktop integration (v0.4.1)** — persistent scaling,
       XWayland compatibility, and a proper application icon.
+- [x] **Library (v0.5.0)** — streaming-style desktop and phone Library:
+      Continue watching row, show/movie poster grids (TMDB, folder image, or
+      video frame), seasons, per-episode progress and next-up episodes.
+- [x] **Connected Setup (v0.5.0)** — a connected desktop on the server machine
+      manages the server's playback targets and TMDB key.
+- [x] **Reliability (v0.5.0)** — server-side source management, coordinated
+      recovery across clients, explicit playback request states, seekable
+      preparation for compatible media, HDR tone-mapping, and a guarded 1080p
+      retry for 4K streams that remain buffering, with Cast startup timings.
+- [x] **Experimental AirPlay and phone playback (v0.5.0)** — AirPlay TV
+      discovery/pairing/direct playback and MP4/M4V/MOV playback on the phone;
+      real-device validation is still outstanding.
 
-Unreleased development since v0.4.1 focuses on reliability: server-side source
-management, coordinated recovery across clients, explicit playback request
-states, seekable preparation for compatible media, HDR tone-mapping, and a
-guarded 1080p retry for 4K streams that remain buffering. Cast startup now logs
-monotonic stage timings and keeps bounded output-format observations; cross-file
-preference application remains an explicit development-only opt-in pending real
-receiver comparison.
+Cross-file compatibility preference application remains an explicit
+development-only opt-in pending real receiver comparison.
 Real-device validation is recorded in the
 [hardware checklist](docs/RECOVERY_HARDWARE_TESTS.md).
 
 ---
 
-## Next milestone — v0.5.0 (proposed)
+## Next milestone — v0.6.0 (proposed)
 
-Focus on reliability and playback ownership before expanding the feature set.
+Finish the reliability work carried over from v0.5.0, and round out the Library.
+
+- [ ] **Library title overrides:** rename or re-match a show/movie in the app
+      when folder-name parsing (or TMDB) picks the wrong title.
+- [ ] **Library on real hardware:** play full episodes from the Library to the
+      TV and confirm next-up and Continue watching advance as expected.
 
 - [ ] **Server disconnect recovery:** GUI reconnection and explicit interrupted
       playback recovery are implemented; complete the real-device recovery matrix.
@@ -85,6 +100,8 @@ Focus on reliability and playback ownership before expanding the feature set.
       requests. Basic real-device controls and client lifecycle were also checked.
 - [ ] **Playback ownership boundaries:** audit Cast/VLC ownership and prevent
       standalone or disconnected clients from taking over server playback.
+      Includes server-owned VLC (`VIZGUI_DEV_SERVER_VLC=1`), now selectable
+      from connected clients.
 - [x] **Integration and regression tests:** cover client lifecycle, shutdown,
       reconnects, and direct/remux/transcode restart recovery with fake devices.
 - [x] **Explicit playback-request results:** accepted acknowledgements, starting
@@ -133,9 +150,9 @@ makes manual testing untenable.
       and cuts a GitHub release (AUR & Flatpak can reference these tags).
 - [x] **`CHANGELOG.md`** (keep-a-changelog style).
 - [x] Cut tags **`v0.1.0`**, **`v0.2.0`**, **`v0.3.0`**,
-      **`v0.4.0`**, and **`v0.4.1`**. The release workflow builds
+      **`v0.4.0`**, **`v0.4.1`**, and **`v0.5.0`**. The release workflow builds
       sdist/wheel artifacts and creates GitHub Releases from version tags.
-- [x] Add a stable `vizgui` PKGBUILD targeting v0.4.1
+- [x] Add a stable `vizgui` PKGBUILD targeting v0.5.0
       (`packaging/vizgui/`), alongside the rolling `vizgui-git`
       (`packaging/vizgui-git/`).
 
