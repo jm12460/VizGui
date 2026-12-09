@@ -5,6 +5,7 @@ through a queue; blocking device calls run in a worker pool and deliver their
 completion back to the owner thread. No Qt event loop or QApplication required.
 """
 import argparse
+import errno
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import logging
@@ -24,7 +25,7 @@ from .playback import TARGET_FACTORIES, TargetCapabilities, VlcTarget
 from .net import local_ip
 from .paths import log
 from .webremote import start_web_server
-from . import source_admin, platforms
+from . import source_admin, platforms, server_handoff
 
 
 DEV_SERVER_VLC_ENV = "VIZGUI_DEV_SERVER_VLC"
@@ -61,6 +62,7 @@ def _server_managed_target(target, adapter):
 class HeadlessController:
 
     """Single-owner engine driver; call serve() on the main thread."""
+    PORT_RETRY = 2   # seconds between attempts while a desktop app holds the port
 
     def __init__(self):
         _configure_dev_server_targets()
@@ -172,8 +174,36 @@ class HeadlessController:
             if response is not None:
                 response.put((True, value))
 
-    def serve(self, port, print_pin=True):
-        self.httpd = start_web_server(self, port)
+    def _bind(self, port, wait_for_port):
+        """Start the HTTP server. A port held by a desktop app that owns
+        playback is waited for (announced so the app hands over) rather than
+        treated as fatal. Returns None if stopped while waiting."""
+        announced = False
+        try:
+            while True:
+                try:
+                    return start_web_server(self, port)
+                except OSError as exc:
+                    if not wait_for_port or exc.errno != errno.EADDRINUSE:
+                        raise
+                    if not announced:
+                        announced = True
+                        server_handoff.announce(port)
+                        log.warning("port %s is in use (a VizGui desktop app owning "
+                                    "playback?); waiting for it to hand over", port)
+                if self.stop_event.wait(self.PORT_RETRY):
+                    return None
+        finally:
+            if announced:
+                server_handoff.clear(port)
+
+    def serve(self, port, print_pin=True, wait_for_port=False):
+        self.httpd = self._bind(port, wait_for_port)
+        if self.httpd is None:
+            self.workers.shutdown(wait=True, cancel_futures=True)
+            self.engine.shutdown()
+            log.info("headless server stopped before it could start")
+            return
         try:
             self.source_admin = source_admin.start(self)
         except Exception:
@@ -251,7 +281,7 @@ def main(argv=None):
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda _sig, _frame: controller.stop())
     try:
-        controller.serve(port, print_pin=not args.no_print_pin)
+        controller.serve(port, print_pin=not args.no_print_pin, wait_for_port=True)
     except OSError as exc:
         log.error("Could not start headless HTTP server: %s", exc)
         raise SystemExit(1) from exc
