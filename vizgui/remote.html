@@ -454,7 +454,7 @@ function renderLibrary(){const body=$('lbody');body.replaceChildren();if(!LIB)re
  const ok=it=>q.every(w=>(it.title+' '+(it.year||'')).toLowerCase().includes(w));
  const open=it=>it.kind==='show'?openShow(it.key):openMovie(it);
  const cont=q.length?[]:LIB.continue.map(it=>tile(it,it.kind==='show'?epLabel(it.next):(it.pos?'Resume '+fmt(it.pos):''),itemPct(it),'',()=>open(it)));
- const shows=LIB.shows.filter(ok).map(s=>tile(s,s.state==='done'?'All watched':(s.state==='watching'?'Next: '+(s.next?s.next.label:''):s.total+(s.total===1?' episode':' episodes')),0,s.state==='done'?'✓':'',()=>openShow(s.key)));
+ const shows=LIB.shows.filter(ok).map(s=>tile(s,s.total+(s.total===1?' episode':' episodes'),0,s.state==='done'?'✓':'',()=>openShow(s.key)));
  const movies=LIB.movies.filter(ok).map(m=>tile(m,m.year?String(m.year):'',m.finished?0:itemPct(m),m.finished?'✓':'',()=>openMovie(m)));
  for(const sec of [section('Continue watching','lrow',cont),section('Shows','lgrid',shows),section('Movies','lgrid',movies)])if(sec)body.appendChild(sec);
  if(!body.children.length)body.appendChild(msgDiv(q.length?'No matches.':'No videos found in your sources.'));}

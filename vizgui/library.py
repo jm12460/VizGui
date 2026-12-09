@@ -203,12 +203,14 @@ def scan_source(src_idx, root):
     def add_movie(path, ident, title, year, folder):
         key = make_key(src_idx, "m:" + ident)
         movies[key] = {"key": key, "kind": "movie", "title": title, "year": year,
-                       "path": path, "folder": folder, "src": src_idx}
+                       "path": path, "folder": folder, "src": src_idx,
+                       "oid": os.path.join(root, ident)}
 
     def add_show(folder, eps, title, year, ident):
         key = make_key(src_idx, "s:" + ident)
         shows[key] = {"key": key, "kind": "show", "title": title, "year": year,
                       "folder": folder, "src": src_idx,
+                      "oid": os.path.join(root, ident),
                       "episodes": _sort_episodes(eps)}
 
     def visit(folder, in_movies):
@@ -260,6 +262,83 @@ def scan_source(src_idx, root):
         else:
             add_show(os.path.dirname(eps[0]["path"]), eps, title, year, "~" + norm)
     return shows, movies
+
+
+# ── Title overrides ────────────────────────────────────────────────────────
+
+def apply_overrides(items, overrides):
+    """Apply user title overrides ({oid: {"title", "year"}}) to scanned items.
+
+    An item's ``oid`` is its absolute folder/file identity, so overrides survive
+    source reordering. Shows whose (overridden) titles match are combined when
+    at least one of them was renamed: that is how a misnamed folder ("1p") and
+    loose episodes ("One Piece EP1167") become one show. The biggest show keeps
+    its key; ``alias`` maps the absorbed keys to it. Returns (items, alias)."""
+    view, alias = {}, {}
+    for key, it in items.items():
+        it = dict(it)
+        it["members"] = [it["oid"]]
+        o = overrides.get(it.get("oid")) if overrides else None
+        if isinstance(o, dict) and isinstance(o.get("title"), str) and o["title"].strip():
+            it["title"] = o["title"].strip()
+            it["year"] = o.get("year") if type(o.get("year")) is int else None
+            it["custom"] = True
+        view[key] = it
+    groups = {}
+    for it in view.values():
+        if it["kind"] == "show":
+            groups.setdefault(_norm(it["title"]), []).append(it)
+    for group in groups.values():
+        if len(group) < 2 or not any(g.get("custom") for g in group):
+            continue
+        group.sort(key=lambda g: (-len(g["episodes"]), g["key"]))
+        main, rest = group[0], group[1:]
+        main["episodes"] = _sort_episodes(
+            main["episodes"] + [e for g in rest for e in g["episodes"]])
+        for g in rest:
+            main["members"] += g["members"]
+            alias[g["key"]] = main["key"]
+            del view[g["key"]]
+        if main.get("year") is None:
+            main["year"] = next((g["year"] for g in rest if g.get("year")), None)
+    return view, alias
+
+
+def library_overrides():
+    lib = config.CFG.get("library") or {}
+    o = lib.get("overrides") if isinstance(lib, dict) else None
+    return o if isinstance(o, dict) else {}
+
+
+def validate_override(oids, title, year):
+    """Check an override edit from a client; raises ValueError."""
+    if (not isinstance(oids, list) or not 0 < len(oids) <= 64
+            or not all(isinstance(o, str) and os.path.isabs(o) and len(o) <= 4096
+                       and not any(ord(c) < 32 for c in o) for o in oids)):
+        raise ValueError("Invalid library item")
+    if title is not None:
+        if (not isinstance(title, str) or not title.strip() or len(title) > 200
+                or any(ord(c) < 32 for c in title)):
+            raise ValueError("Enter a title")
+        title = title.strip()
+    if year is not None and (type(year) is not int or not 1870 <= year <= 2100):
+        raise ValueError("Invalid year")
+    return oids, title, year
+
+
+def set_override(cfg, oids, title, year=None):
+    """Write (title) or clear (title None) the override for every oid in cfg."""
+    lib = cfg.get("library")
+    lib = dict(lib) if isinstance(lib, dict) else {}
+    overrides = dict(lib.get("overrides") or {})
+    for oid in oids:
+        if title is None:
+            overrides.pop(oid, None)
+        else:
+            overrides[oid] = {"title": title, "year": year}
+    lib["overrides"] = overrides
+    cfg["library"] = lib
+    return cfg
 
 
 # ── Progress ───────────────────────────────────────────────────────────────
@@ -330,10 +409,15 @@ def _seasons(eps):
     return out
 
 
+def _ident(item):
+    return {"members": item.get("members") or [item.get("oid")],
+            "custom": bool(item.get("custom"))}
+
+
 def _summary(show, prog):
     nxt = prog["next"]
     return {"key": show["key"], "kind": "show", "title": show["title"],
-            "year": show["year"], "src": show["src"],
+            "year": show["year"], "src": show["src"], **_ident(show),
             "state": prog["state"], "watched": prog["watched"],
             "total": prog["total"], "last_ts": prog["last_ts"],
             "seasons": len({e["season"] for e in show["episodes"]}),
@@ -347,6 +431,7 @@ def _movie_summary(movie, hist):
                         "title": movie["title"]}, hist)
     return {"key": movie["key"], "kind": "movie", "title": movie["title"],
             "year": movie["year"], "src": movie["src"], "path": movie["path"],
+            **_ident(movie),
             "pos": m["pos"], "dur": m["dur"], "finished": m["finished"],
             "last_ts": m["ts"]}
 
@@ -358,8 +443,9 @@ class Library:
     from the current history so it is always fresh."""
 
     def __init__(self, sources=None, resolve=source_path, load_history=history.load,
-                 clock=time.monotonic, ttl=SCAN_TTL):
+                 clock=time.monotonic, ttl=SCAN_TTL, overrides=library_overrides):
         self._sources = sources          # callable -> list, default config
+        self._overrides = overrides      # callable -> {oid: {title, year}}
         self._resolve = resolve
         self._load_history = load_history
         self._clock = clock
@@ -402,17 +488,28 @@ class Library:
                 self._scanned_at = self._clock()
 
     def _snapshot(self, refresh=False):
+        """Scanned items with overrides applied (cheap; recomputed per call so
+        a rename shows up without rescanning)."""
         self.scan(force=refresh)
         with self._lock:
-            return dict(self._items or {}), list(self._errors)
+            raw, errors = dict(self._items or {}), list(self._errors)
+        items, alias = apply_overrides(raw, self._overrides())
+        return items, errors, alias
 
     def item(self, key):
-        items, _ = self._snapshot()
-        return items.get(key)
+        """An item by key; a key absorbed by a merge resolves to the merged show."""
+        items, _, alias = self._snapshot()
+        return items.get(key) or items.get(alias.get(key))
+
+    def keys_for(self, oids):
+        """Keys of items (including merged shows) that contain any of oids."""
+        wanted = set(oids)
+        items, _, _ = self._snapshot()
+        return [k for k, it in items.items() if wanted & set(it["members"])]
 
     def overview(self, refresh=False, continue_limit=20):
         """Home screen: continue-watching row, shows, movies."""
-        items, errors = self._snapshot(refresh)
+        items, errors, _ = self._snapshot(refresh)
         hist = self._load_history()
         shows, movies, cont = [], [], []
         for it in items.values():

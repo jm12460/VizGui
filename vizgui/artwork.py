@@ -233,8 +233,28 @@ def forget_misses():
 
 
 def display_title(item):
-    """TMDB's canonical name when known ('King of the Hill'), else parsed."""
+    """A user-chosen title, else TMDB's canonical name ('King of the Hill'),
+    else the parsed one."""
+    if item.get("custom"):
+        return item["title"]
     return meta(item["key"]).get("name") or item["title"]
+
+
+def forget(key):
+    """Drop an item's cached poster and TMDB match (e.g. after a rename)."""
+    with _key_lock(key):
+        try:
+            os.remove(os.path.join(POSTER_DIR, key + ".jpg"))
+        except OSError:
+            pass
+        with _meta_lock:
+            d = _load_meta()
+            if d.pop(key, None) is not None:
+                os.makedirs(ART_DIR, exist_ok=True)
+                tmp = META_PATH + ".tmp"
+                with open(tmp, "w") as f:
+                    json.dump(d, f)
+                os.replace(tmp, META_PATH)
 
 
 _SAFE_KEY = re.compile(r"^[0-9a-f]{16}$")

@@ -152,6 +152,21 @@ def test_poll_idle_clears_when_not_playing():
     assert e._now_path is None and e.now_title is None
 
 
+def test_stop_then_idle_clears_stale_playing_status():
+    """Regression: after Stop the status kept reporting PLAYING 198/222."""
+    e, _, _ = make_engine()
+    e._now_path = "/m/x.mkv"; e.now_title = "x.mkv"
+    e._np_state = "PLAYING"; e._np_pos = 198; e._np_dur = 222
+    with mock.patch.object(E.history, "clear_current"), \
+         mock.patch.object(E.history, "record"):
+        e._poll_done({"idle": True, "busy": False})      # receiver closed the app
+        assert (e._np_state, e._np_pos, e._np_dur) == ("", 0, 0)
+        e._now_path = "/m/x.mkv"; e._np_state = "PLAYING"; e._np_pos = 198; e._np_dur = 222
+        e._saw_playing = True
+        e._poll_done({"idle": True, "busy": False})      # via on_ended
+    assert (e._np_state, e._np_pos, e._np_dur) == ("", 0, 0)
+
+
 def test_poll_idle_kept_while_casting():
     e, _, _ = make_engine()
     e._now_path = "/m/x.mkv"; e._casting = True

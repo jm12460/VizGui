@@ -16,7 +16,7 @@ try:
 except ImportError:  # Windows has no local Linux peer-credential channel.
     fcntl = None
 
-from . import config, server_identity
+from . import config, library, server_identity
 from .source_management import public_sources, validate_new_source
 
 MAX_REQUEST = 65536
@@ -67,7 +67,13 @@ class SourceManager:
             return {"ok": True, "targets": copy.deepcopy(config.CFG.get("targets", [])),
                     "tmdb_key": str((config.CFG.get("library") or {}).get("tmdb_key", "")),
                     "revision": self.revision, "server": identity}
-        if type(request.get("revision")) is not int or request["revision"] != self.revision:
+        if action == "library_rename":
+            try:
+                rename = library.validate_override(
+                    request.get("oids"), request.get("title"), request.get("year"))
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc)}
+        elif type(request.get("revision")) is not int or request["revision"] != self.revision:
             return {"ok": False, "error": "Sources changed; refresh and try again"}
         try:
             with open(config.CONFIG_PATH, encoding="utf-8") as f:
@@ -91,14 +97,17 @@ class SourceManager:
             if type(index) is not int or not 0 <= index < len(updated["sources"]):
                 return {"ok": False, "error": "Invalid source selection"}
             del updated["sources"][index]
+        elif action == "library_rename":
+            library.set_override(updated, *rename)
+            renamed = library.LIBRARY.keys_for(rename[0])
         elif action == "setup_save":
             try:
                 updated["targets"] = validate_targets(request.get("targets"))
                 key = _setup_text(request.get("tmdb_key", ""))
             except ValueError as exc:
                 return {"ok": False, "error": str(exc)}
-            library = updated.get("library")
-            updated["library"] = dict(library) if isinstance(library, dict) else {}
+            lib_cfg = updated.get("library")
+            updated["library"] = dict(lib_cfg) if isinstance(lib_cfg, dict) else {}
             key_changed = updated["library"].get("tmdb_key", "") != key.strip()
             updated["library"]["tmdb_key"] = key.strip()
         else:
@@ -111,6 +120,11 @@ class SourceManager:
             return {"ok": False, "error": "Could not save server configuration"}
         previous_targets = config.CFG.get("targets", [])
         config.CFG = updated
+        if action == "library_rename":
+            from . import artwork
+            for key in set(renamed + library.LIBRARY.keys_for(rename[0])):
+                artwork.forget(key)
+            return {"ok": True, "server": identity}
         self.revision += 1
         if self.controller is not None:
             self.controller.engine._sources_revision = self.revision

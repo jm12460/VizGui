@@ -176,7 +176,9 @@ class MainWindow(QMainWindow):
             self.browse_stack.addWidget(self.remote_tree)
         fl.addWidget(self.browse_stack)
         self.library = LibraryView(
-            ServerProvider(self.remote_controller.client) if self.connected_mode
+            ServerProvider(self.remote_controller.client,
+                           lambda: (self.remote_controller.snapshot or {}).get("server"))
+            if self.connected_mode
             else LocalProvider(), self)
         self.library.play_requested.connect(self._library_play)
         self.media_stack = QStackedWidget()
