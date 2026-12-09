@@ -7,6 +7,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Connected Setup has a **Phone Remote** tab: the server's PIN (hold to
+  reveal), pairing QR, and New PIN & QR (the desktop switches to the new token).
 - Library title overrides: **✎ Rename…** on a show or movie page sets a custom
   title and year (or resets to automatic). Overrides are keyed by folder/file
   path, stored in the playback-owning machine's config (via the local admin
@@ -24,6 +26,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   choice; Continue watching keeps its most-recent order.
 
 ### Fixed
+- When the TV stops a stream well before the end (e.g. "Something went wrong"
+  after a resume), VizGui keeps your place and reports it instead of treating
+  the episode as finished and auto-playing the next one.
+- Transcoded episodes watched to the end are now marked watched: progress is
+  saved with the file's real length (from ffprobe) instead of an unknown one.
+- The phone remote address and QR use the home-network address instead of a
+  VPN tunnel address when a VPN owns the default route.
 - After Stop (or when the TV closes the Cast app), the server's status no
   longer keeps reporting the last "PLAYING" position.
 

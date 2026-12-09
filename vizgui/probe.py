@@ -66,7 +66,12 @@ def parse(data, path="", listdir=os.listdir):
         title = (c.get("tags", {}) or {}).get("title") or f"Chapter {len(chapters) + 1}"
         chapters.append({"start": start, "title": title})
     subs.extend(_external_subs(path, len(subs), listdir))
-    return {"audio": audio, "subs": subs, "chapters": chapters}
+    try:
+        duration = int(float((data.get("format") or {}).get("duration") or 0))
+    except (TypeError, ValueError):
+        duration = 0
+    return {"audio": audio, "subs": subs, "chapters": chapters,
+            "duration": max(duration, 0)}
 
 
 def _external_subs(path, start_i, listdir):

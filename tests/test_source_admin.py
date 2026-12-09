@@ -300,3 +300,18 @@ def test_edit_source_local_and_smb_keeps_saved_credentials(admin, tmp_path):
     bad_index = source_admin.request("127.0.0.1", identity, "edit", revision=2, index=5,
                                      source={"kind": "local", "path": str(folder)})
     assert not bad_index["ok"]
+
+
+def test_pairing_get_and_new(admin, monkeypatch):
+    identity, original, _, controller = admin
+    monkeypatch.setattr("vizgui.net.local_ip", lambda: "10.0.0.140")
+
+    def rotate():
+        config.CFG["web"]["token"] = "test-new-token"
+        config.CFG["web"]["pin"] = "654321"
+    controller.engine.new_pairing = rotate
+    got = source_admin.request("127.0.0.1", identity, "pairing_get")
+    assert got["ok"] and got["pin"] == "123456" and got["token"] == "test-remote-token"
+    assert got["host"] == "10.0.0.140" and got["port"] == 8950
+    new = source_admin.request("127.0.0.1", identity, "pairing_new")
+    assert new["pin"] == "654321" and new["token"] == "test-new-token"

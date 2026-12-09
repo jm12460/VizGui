@@ -2,6 +2,7 @@
 import os
 from copy import deepcopy
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QDialog, QLabel, QPushButton, QVBoxLayout, QHBoxLayout,
                                QLineEdit, QCheckBox, QFormLayout, QListWidget,
                                QMessageBox, QDialogButtonBox, QTabWidget, QWidget, QComboBox, QInputDialog)
@@ -155,6 +156,8 @@ class SetupDialog(QDialog):
         self._add_targets_tab(tabs)
         if self.server is None:
             self._add_web_tab(tabs)
+        else:
+            self._add_server_web_tab(tabs)
         self._add_library_tab(tabs)
 
     def _add_sources_tab(self, tabs):
@@ -234,6 +237,84 @@ class SetupDialog(QDialog):
         self._refresh_pin()
         wv.addStretch(1)
         tabs.addTab(webw, "Phone Remote")
+
+    def _add_server_web_tab(self, tabs):
+        """Connected: the server owns phone pairing; show its PIN and QR."""
+        self._pairing = None
+        webw = QWidget(); wv = QVBoxLayout(webw)
+        wv.addWidget(QLabel("Pair a phone with the VizGui server"))
+        self.srv_url = QLabel("Loading…"); self.srv_url.setObjectName("dim")
+        self.srv_url.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        wv.addWidget(self.srv_url)
+        pairrow = QHBoxLayout()
+        self.pin_lbl = QLabel()
+        self.pin_lbl.setFixedWidth(self.pin_lbl.fontMetrics().horizontalAdvance("Pairing PIN:  000000") + 12)
+        self.b_eye = QPushButton("👁"); self.b_eye.setFixedWidth(40)
+        self.b_eye.setToolTip("Hold to reveal the PIN")
+        self.b_eye.pressed.connect(lambda: self._refresh_server_pin(reveal=True))
+        self.b_eye.released.connect(lambda: self._refresh_server_pin(reveal=False))
+        self.b_srv_qr = QPushButton("Pair phone (QR)…")
+        self.b_srv_qr.clicked.connect(lambda: self.win and self._pairing
+                                      and self.win.show_pair_qr(self._pairing))
+        self.b_srv_new = QPushButton("New PIN & QR")
+        self.b_srv_new.setToolTip("Fresh PIN and QR — un-pairs all currently paired phones")
+        self.b_srv_new.clicked.connect(self._new_server_pairing)
+        pairrow.addWidget(self.pin_lbl); pairrow.addWidget(self.b_eye); pairrow.addStretch(1)
+        pairrow.addWidget(self.b_srv_qr); pairrow.addWidget(self.b_srv_new)
+        wv.addLayout(pairrow)
+        hint = QLabel("The phone must be on the same network as the server. The port "
+                      "and enable switch are server settings in config.json.")
+        hint.setObjectName("status"); hint.setWordWrap(True); wv.addWidget(hint)
+        wv.addStretch(1)
+        self._set_pairing(None)
+        tabs.addTab(webw, "Phone Remote")
+
+    def _set_pairing(self, pairing):
+        self._pairing = pairing
+        for b in (self.b_eye, self.b_srv_qr, self.b_srv_new):
+            b.setEnabled(pairing is not None)
+        if pairing:
+            self.srv_url.setText(f"Open  http://{pairing['host']}:{pairing['port']}  on the phone, "
+                                 "or scan the QR.")
+        self._refresh_server_pin()
+
+    def _refresh_server_pin(self, reveal=False):
+        pin = (self._pairing or {}).get("pin", "------") if reveal else "••••••"
+        self.pin_lbl.setText(f"Pairing PIN:  {pin}")
+
+    def _load_server_pairing(self):
+        def loaded(result):
+            if result.get("ok") is True and result.get("pin") and result.get("token"):
+                self._set_pairing(result)
+            else:
+                self.srv_url.setText("Could not load pairing from the server: "
+                                     + str(result.get("error", "invalid response")))
+        self._server_call("pairing_get", loaded)
+
+    def _new_server_pairing(self):
+        def rotate():
+            self.b_srv_new.setEnabled(False)
+
+            def done(result):
+                if result.get("ok") is not True or not result.get("token"):
+                    self.b_srv_new.setEnabled(True)
+                    message(self, "New PIN & QR", "The server did not create a new pairing:\n"
+                            + str(result.get("error", "unknown error")), QMessageBox.Warning)
+                    return
+                # This desktop authenticates with the same token: switch to it.
+                self.server.client.token = result["token"]
+                if self.win is not None:
+                    dialog = getattr(self.win, "_pair_dialog", None)
+                    if dialog is not None:
+                        dialog.reject()
+                self._set_pairing(result)
+
+            self._server_call("pairing_new", done)
+
+        confirm(self, "New PIN & QR",
+                "Generate a fresh PIN and QR?\n\nThis un-pairs every phone that's "
+                "currently connected — they'll each need to scan or enter the new code "
+                "again.", rotate)
 
     def _add_library_tab(self, tabs):
         # ---- Library tab ----
@@ -754,6 +835,7 @@ class SetupDialog(QDialog):
             self._autoscan()
 
         self._server_call("setup_get", loaded)
+        self._load_server_pairing()
 
     def _save_server_setup(self):
         if self._server_context is None:

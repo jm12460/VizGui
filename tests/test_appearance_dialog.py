@@ -70,6 +70,10 @@ def manage(server, action, **payload):
     if action == "setup_get":
         return {"ok": True, "targets": [{"type": "cast", "name": "TV", "addr": "10.0.0.5"}],
                 "tmdb_key": "k", "revision": 3, "server": {"id": "s"}}
+    if action == "pairing_get":
+        return {"ok": True, "pin": "123456", "token": "old-token", "host": "10.0.0.140", "port": 8950}
+    if action == "pairing_new":
+        return {"ok": True, "pin": "654321", "token": "new-token", "host": "10.0.0.140", "port": 8950}
     return {"ok": True}
 remote = Mock(snapshot={"server": {"id": "s"}})
 remote.client.manage_sources = manage
@@ -81,8 +85,15 @@ with patch("vizgui.ui.dialogs.run_async", side_effect=sync), \\
     dlg = SetupDialog(server=remote)
     tabs = dlg.findChild(QTabWidget)
     names = [tabs.tabText(i) for i in range(tabs.count())]
-    assert names == ["Playback targets", "Library", "Appearance"], names
+    assert names == ["Playback targets", "Phone Remote", "Library", "Appearance"], names
     assert dlg.tgt_list.count() == 1 and dlg.tmdb_key.text() == "k"
+    assert "http://10.0.0.140:8950" in dlg.srv_url.text()
+    assert "123456" not in dlg.pin_lbl.text()
+    dlg._refresh_server_pin(reveal=True)
+    assert "123456" in dlg.pin_lbl.text()
+    with patch("vizgui.ui.dialogs.confirm", side_effect=lambda *a: a[-1]()):
+        dlg._new_server_pairing()
+    assert remote.client.token == "new-token" and dlg._pairing["pin"] == "654321"
     dlg._add_vlc()
     dlg._save()
 action, payload = calls[-1]

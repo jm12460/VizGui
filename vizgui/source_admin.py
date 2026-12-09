@@ -67,6 +67,16 @@ class SourceManager:
             return {"ok": True, "targets": copy.deepcopy(config.CFG.get("targets", [])),
                     "tmdb_key": str((config.CFG.get("library") or {}).get("tmdb_key", "")),
                     "revision": self.revision, "server": identity}
+        if action in ("pairing_get", "pairing_new"):
+            if action == "pairing_new":
+                if self.controller is None:
+                    return {"ok": False, "error": "Pairing is unavailable"}
+                self.controller.engine.new_pairing()   # rotates token + PIN, saves
+            from .net import local_ip
+            web = config.CFG.get("web") or {}
+            return {"ok": True, "pin": str(web.get("pin", "")), "token": str(web.get("token", "")),
+                    "port": int(web.get("port", 8950) or 8950), "host": local_ip(),
+                    "server": identity}
         if action == "library_rename":
             try:
                 rename = library.validate_override(

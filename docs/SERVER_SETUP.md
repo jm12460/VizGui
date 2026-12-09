@@ -130,8 +130,17 @@ Scanning and SmartCast/AirPlay pairing run in the desktop, then **Save** sends
 the edited list to the server. Changes apply without a restart. If the
 selected receiver moves in the list it stays selected; if it is re-paired its
 new settings are applied; if it is removed, the first server-manageable target
-is selected. Phone pairing (PIN/QR) and the phone remote port remain
-server-owned and are not edited from a connected desktop.
+is selected. Setup's **Phone Remote** tab shows the server's pairing PIN
+(hold to reveal), a pairing QR, and **New PIN & QR**, which rotates the
+server's token and PIN (un-pairing phones) and switches the connected desktop
+to the new token. The phone remote port and enable switch stay in the server's
+`config.json`. `python -m vizgui.server --show-pin` prints the address and PIN
+without starting a server.
+
+The phone address is this machine's home-network address: the one that
+reaches a configured TV, otherwise a private address on a non-VPN, non-virtual
+interface. A VPN that owns the default route (for example ProtonVPN's
+`proton0`) is no longer offered as the phone address.
 
 VLC plays on the server computer, so connected clients can select a VLC target
 only when the server runs with `VIZGUI_DEV_SERVER_VLC=1` (for example, an
