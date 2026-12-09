@@ -6,6 +6,21 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Library title overrides: **✎ Rename…** on a show or movie page sets a custom
+  title and year (or resets to automatic). Overrides are keyed by folder/file
+  path, stored in the playback-owning machine's config (via the local admin
+  socket when connected), take precedence over TMDB names, and re-fetch the
+  poster. Renaming a show to another show's title combines them.
+
+### Fixed
+- After Stop (or when the TV closes the Cast app), the server's status no
+  longer keeps reporting the last "PLAYING" position.
+
+### Changed
+- The Library's Shows grid always shows each show's episode count; next-up
+  episodes appear in Continue watching and on the show page.
+
 ## [0.5.0] - 2026-12-09
 
 Headline: a streaming-style **Library** on the desktop and phone, with posters,

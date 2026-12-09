@@ -341,3 +341,107 @@ def test_cast_selected_plays_library_selection():
     win.library.play_current.return_value = False
     MainWindow.cast_selected(win)
     win._status.assert_called_once()
+
+
+# ── title overrides ───────────────────────────────────────────────────────
+
+def lib_with(media, overrides):
+    return L.Library(sources=lambda: [{"path": media}], resolve=lambda s: s["path"],
+                     load_history=dict, overrides=lambda: overrides)
+
+
+def test_override_renames_and_survives_source_reorder(media):
+    arc = os.path.join(os.path.realpath(media), "TV/Arc Show")
+    lib = lib_with(media, {arc: {"title": "Arc Saga", "year": 2003}})
+    shows = {s["title"]: s for s in lib.overview()["shows"]}
+    assert "Arc Show" not in shows
+    s = shows["Arc Saga"]
+    assert s["year"] == 2003 and s["custom"] and s["members"] == [arc]
+    assert lib.show(s["key"])["title"] == "Arc Saga"
+    # The override is keyed by path, not source index.
+    moved = L.Library(sources=lambda: [{"path": "/nonexistent"}, {"path": media}],
+                      resolve=lambda s: s["path"], load_history=dict,
+                      overrides=lambda: {arc: {"title": "Arc Saga"}})
+    assert "Arc Saga" in {s["title"] for s in moved.overview()["shows"]}
+
+
+def test_override_to_same_title_merges_shows(media):
+    arc = os.path.join(os.path.realpath(media), "TV/Arc Show")
+    lib = lib_with(media, {arc: {"title": "other show", "year": None}})
+    shows = [s for s in lib.overview()["shows"] if L._norm(s["title"]) == "othershow"]
+    assert len(shows) == 1                                  # Arc Show + Other Show EP12
+    merged = shows[0]
+    assert merged["total"] == 3 and len(merged["members"]) == 2
+    absorbed = next(k for k, it in L.scan_source(0, os.path.realpath(media))[0].items()
+                    if it["title"] == "Other Show")
+    assert lib.item(absorbed)["key"] == merged["key"]       # old key still resolves
+    assert sorted(lib.keys_for([arc])) == [merged["key"]]
+
+
+def test_same_titles_without_override_stay_separate():
+    items = {"a": {"key": "a", "kind": "show", "title": "X", "year": None, "oid": "/a",
+                   "episodes": []},
+             "b": {"key": "b", "kind": "show", "title": "X", "year": None, "oid": "/b",
+                   "episodes": []}}
+    view, alias = L.apply_overrides(items, {})
+    assert set(view) == {"a", "b"} and not alias
+
+
+@pytest.mark.parametrize("oids,title,year", [
+    ([], "T", None), (["relative"], "T", None), (["/x"], "", None),
+    (["/x"], "bad\ntitle", None), (["/x"], "T", "1999"), (["/x"], "T", 12),
+])
+def test_validate_override_rejects(oids, title, year):
+    with pytest.raises(ValueError):
+        L.validate_override(oids, title, year)
+
+
+def test_set_override_writes_and_clears():
+    cfg = {"library": {"tmdb_key": "k"}}
+    L.set_override(cfg, ["/a", "/b"], "T", 2000)
+    assert cfg["library"]["overrides"] == {"/a": {"title": "T", "year": 2000},
+                                           "/b": {"title": "T", "year": 2000}}
+    assert cfg["library"]["tmdb_key"] == "k"
+    L.set_override(cfg, ["/a"], None)
+    assert list(cfg["library"]["overrides"]) == ["/b"]
+
+
+def test_custom_title_beats_tmdb_name_and_forget_drops_art(art_dirs):
+    artwork._save_meta_entry("0123456789abcdef", {"name": "Wrong Match", "tmdb_checked": True})
+    os.makedirs(artwork.POSTER_DIR, exist_ok=True)
+    poster = os.path.join(artwork.POSTER_DIR, "0123456789abcdef.jpg")
+    open(poster, "wb").close()
+    item = {"key": "0123456789abcdef", "title": "Mine"}
+    assert artwork.display_title(item) == "Wrong Match"
+    assert artwork.display_title({**item, "custom": True}) == "Mine"
+    artwork.forget("0123456789abcdef")
+    assert not os.path.exists(poster) and artwork.meta("0123456789abcdef") == {}
+
+
+def test_local_provider_rename_saves_config_and_resets_art(media, tmp_path, monkeypatch):
+    from vizgui.ui.library import LocalProvider
+    lib = L.Library(sources=lambda: [{"path": media}], resolve=lambda s: s["path"],
+                    load_history=dict)
+    monkeypatch.setattr(L, "LIBRARY", lib)
+    monkeypatch.setattr(config, "CFG", {"sources": [], "library": {}})
+    saved, forgot = [], []
+    monkeypatch.setattr(config, "save_config", lambda cfg: saved.append(cfg))
+    monkeypatch.setattr(artwork, "forget", forgot.append)
+    arc = os.path.join(os.path.realpath(media), "TV/Arc Show")
+    assert LocalProvider().rename([arc], "Arc Saga", 2003) == {"ok": True}
+    assert config.CFG["library"]["overrides"][arc] == {"title": "Arc Saga", "year": 2003}
+    assert saved and forgot
+    assert "Arc Saga" in {s["title"] for s in lib.overview()["shows"]}
+    LocalProvider().rename([arc], None)
+    assert config.CFG["library"]["overrides"] == {}
+
+
+def test_shows_grid_always_shows_episode_count():
+    from types import SimpleNamespace
+    from vizgui.ui.library import LibraryView
+    watching = {"kind": "show", "title": "KOTH", "state": "watching", "total": 124,
+                "next": {"label": "S03E11"}}
+    v = SimpleNamespace()
+    assert LibraryView._tile_text(v, watching, "shows") == "KOTH\n124 episodes"
+    assert LibraryView._tile_text(v, watching, "continue") == "KOTH\nS03E11"
+    assert LibraryView._tile_text(v, {**watching, "state": "done", "total": 1}, "shows") == "KOTH\n1 episode"

@@ -250,3 +250,25 @@ def test_setup_save_rejects_invalid_targets(admin, targets):
     assert not result["ok"]
     assert config.CFG["targets"] == original["targets"]
     controller.targets_updated.assert_not_called()
+
+
+def test_library_rename_saves_override_without_revision(admin, monkeypatch):
+    identity, original, _, _ = admin
+    from vizgui import library
+    keys = Mock(return_value=["0123456789abcdef"])
+    forget = Mock()
+    monkeypatch.setattr(library.LIBRARY, "keys_for", keys)
+    monkeypatch.setattr("vizgui.artwork.forget", forget)
+    result = source_admin.request("127.0.0.1", identity, "library_rename",
+                                  oids=["/media/TV/1p"], title="One Pace", year=None)
+    assert result["ok"], result
+    assert config.CFG["library"]["overrides"] == {"/media/TV/1p": {"title": "One Pace", "year": None}}
+    assert config.CFG["sources"] == original["sources"] and config.CFG["targets"] == original["targets"]
+    forget.assert_called_once_with("0123456789abcdef")
+    with open(config.CONFIG_PATH, encoding="utf-8") as f:
+        assert json.load(f)["library"]["overrides"]["/media/TV/1p"]["title"] == "One Pace"
+    cleared = source_admin.request("127.0.0.1", identity, "library_rename",
+                                   oids=["/media/TV/1p"], title=None)
+    assert cleared["ok"] and config.CFG["library"]["overrides"] == {}
+    bad = source_admin.request("127.0.0.1", identity, "library_rename", oids=["rel"], title="x")
+    assert not bad["ok"]

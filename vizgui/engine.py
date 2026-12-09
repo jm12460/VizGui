@@ -673,6 +673,7 @@ class Engine:
         self._saw_playing = False
         self._now_path = None
         self._np_playing = False
+        self._np_pos = 0; self._np_dur = 0; self._np_state = ""
         self._media = {"audio": [], "subs": [], "chapters": []}
         self._audio = None
         self._sub = None
@@ -830,6 +831,8 @@ class Engine:
             self.now_title = None
             self.now_live = False
             self._np_playing = False
+            # The receiver is idle: a stale "PLAYING 3:18" must not linger.
+            self._np_pos = 0; self._np_dur = 0; self._np_state = ""
             self._now_path = None
             self._media = {"audio": [], "subs": [], "chapters": []}
             self._audio = None

@@ -8,13 +8,15 @@ import math
 from PySide6.QtCore import Qt, QSize, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget,
+    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QHBoxLayout,
+    QLabel, QLineEdit, QListView, QListWidget,
     QListWidgetItem, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout,
     QWidget,
 )
 
 from ..helpers import fmt_time
 from ..qtasync import run_async
+from ..qtpopups import show_dialog
 
 POSTER = QSize(132, 198)
 KEY_ROLE = Qt.UserRole
@@ -42,12 +44,31 @@ class LocalProvider:
         with open(path, "rb") as f:
             return f.read()
 
+    def rename(self, oids, title, year=None):
+        """Save (or clear, title None) a title override in this app's config."""
+        from copy import deepcopy
+        from .. import artwork, config, library
+        from ..config import save_config
+        oids, title, year = library.validate_override(oids, title, year)
+        before = library.LIBRARY.keys_for(oids)
+        cfg = library.set_override(deepcopy(config.CFG), oids, title, year)
+        save_config(cfg)
+        config.CFG = cfg
+        for key in set(before + library.LIBRARY.keys_for(oids)):
+            artwork.forget(key)
+        return {"ok": True}
+
 
 class ServerProvider:
     """Connected mode: ask the VizGui server."""
 
-    def __init__(self, client):
+    def __init__(self, client, server_info=lambda: {}):
         self.client = client
+        self.server_info = server_info       # -> the connected server's identity
+
+    def rename(self, oids, title, year=None):
+        return self.client.manage_sources(self.server_info() or {}, "library_rename",
+                                          oids=oids, title=title, year=year)
 
     def overview(self, refresh=False):
         return self.client.library(refresh)
@@ -207,7 +228,10 @@ class LibraryView(QWidget):
         # ---- show page ----
         page = QWidget(); pv = QVBoxLayout(page); pv.setContentsMargins(0, 0, 0, 0)
         back = QPushButton("← Library"); back.clicked.connect(self.go_home)
-        brow = QHBoxLayout(); brow.addWidget(back); brow.addStretch(1); pv.addLayout(brow)
+        self.b_rename = QPushButton("✎ Rename…"); self.b_rename.clicked.connect(self._rename)
+        self.b_rename.setToolTip("Fix the title or year (also used to look up the poster)")
+        brow = QHBoxLayout(); brow.addWidget(back); brow.addStretch(1)
+        brow.addWidget(self.b_rename); pv.addLayout(brow)
         head = QHBoxLayout()
         self.d_poster = QLabel(); self.d_poster.setFixedSize(POSTER)
         head.addWidget(self.d_poster, 0, Qt.AlignTop)
@@ -267,6 +291,11 @@ class LibraryView(QWidget):
             self.msg.setText(" · ".join(errs))
             self.msg.setVisible(bool(errs))
             self._render()
+            key = getattr(self, "_reopen_movie", None)
+            self._reopen_movie = None
+            movie = next((m for m in result.get("movies", []) if m["key"] == key), None)
+            if movie is not None and self._movie and self._movie["key"] == key:
+                self.open_movie(movie)
 
         run_async(lambda: self._safe(self.provider.overview, refresh), done)
 
@@ -306,10 +335,10 @@ class LibraryView(QWidget):
 
     def _tile_text(self, it, section):
         if it["kind"] == "show":
-            if section == "continue" or it["state"] == "watching":
+            if section == "continue":
                 return f"{it['title']}\n{(it.get('next') or {}).get('label', '')}"
-            if it["state"] == "done":
-                return f"{it['title']}\nAll watched"
+            # The Shows grid is the catalog: always the size; progress is the
+            # poster's bar/✓ and next-up lives in Continue watching.
             n = it["total"]
             return f"{it['title']}\n{n} episode{'s' if n != 1 else ''}"
         sub = f"Resume {fmt_time(it['pos'])}" if (section == "continue" and it.get("pos")) \
@@ -497,6 +526,73 @@ class LibraryView(QWidget):
         if target is not None:
             self.episodes.setCurrentItem(target)
             self.episodes.scrollToItem(target, QListWidget.PositionAtCenter)
+
+    # ── title overrides ──
+    def _rename(self):
+        it = self._movie or self.show_data
+        if not it or not it.get("members"):
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Rename")
+        form = QFormLayout(dlg)
+        title = QLineEdit(it["title"]); title.selectAll()
+        year = QLineEdit(str(it["year"]) if it.get("year") else "")
+        year.setPlaceholderText("optional"); year.setMaximumWidth(90)
+        form.addRow("Title:", title)
+        form.addRow("Year:", year)
+        hint = QLabel("Renaming a show to the same title as another show combines "
+                      "them into one. The poster is looked up again.")
+        hint.setObjectName("status"); hint.setWordWrap(True)
+        form.addRow(hint)
+        error = QLabel(); error.setWordWrap(True); error.setVisible(False)
+        error.setStyleSheet("color: #e8bd65;")
+        form.addRow(error)
+        bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        reset = bb.addButton("Reset to automatic", QDialogButtonBox.ResetRole)
+        reset.setVisible(bool(it.get("custom")))
+        form.addRow(bb)
+
+        def submit(new_title):
+            y = year.text().strip()
+            if new_title is not None and y and not y.isdigit():
+                error.setText("Year must be a number."); error.setVisible(True)
+                return
+            for b in bb.buttons():
+                b.setEnabled(False)
+
+            def done(result):
+                for b in bb.buttons():
+                    b.setEnabled(True)
+                if not isinstance(result, dict) or not result.get("ok"):
+                    error.setText((result or {}).get("error") or "Could not rename.")
+                    error.setVisible(True)
+                    return
+                dlg.accept()
+                self._renamed(it, new_title)
+
+            run_async(lambda: self._safe(self.provider.rename, list(it["members"]),
+                                         new_title, int(y) if y and new_title else None),
+                      done)
+
+        def save():
+            if title.text().strip():
+                submit(title.text().strip())
+            else:
+                error.setText("Enter a title."); error.setVisible(True)
+
+        bb.accepted.connect(save)
+        bb.rejected.connect(dlg.reject)
+        reset.clicked.connect(lambda: submit(None))
+        show_dialog(dlg)
+
+    def _renamed(self, it, new_title):
+        self._art.pop(it["key"], None)
+        self.status.emit(f"Renamed to {new_title}" if new_title else "Title reset")
+        self.load()
+        if it is self.show_data:
+            self.open_show(it["key"], keep_season=True)
+        else:
+            self._reopen_movie = it["key"]
 
     # ── playback ──
     def _play_episode(self, ep):
