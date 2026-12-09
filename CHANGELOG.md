@@ -12,6 +12,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   path, stored in the playback-owning machine's config (via the local admin
   socket when connected), take precedence over TMDB names, and re-fetch the
   poster. Renaming a show to another show's title combines them.
+- **Edit…** for media sources, in standalone Setup and the connected Sources
+  window: change a folder's name or path, or an SMB share's details. SMB
+  username, domain and password are still never sent to clients; fields left
+  blank keep the saved values. The Library rescans when sources change.
+- The Library shows where things come from: a source filter next to search
+  (desktop and phone; "Source: name" with a single source) and the source name
+  on each show and movie page.
+- Library sorting (desktop and phone): title A–Z / Z–A, recently added (file
+  dates), recently watched, and year newest/oldest. Each device remembers its
+  choice; Continue watching keeps its most-recent order.
 
 ### Fixed
 - After Stop (or when the TV closes the Cast app), the server's status no

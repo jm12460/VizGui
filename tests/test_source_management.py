@@ -48,3 +48,20 @@ def test_guest_share_does_not_store_unused_credentials():
                                  "password": "fake-password"}})
     assert source["smb"]["guest"] is True
     assert source["smb"]["user"] == source["smb"]["domain"] == source["smb"]["password"] == ""
+
+
+def test_keep_smb_credentials_only_fills_blanks():
+    from vizgui.source_management import keep_smb_credentials
+    old = {"kind": "smb", "smb": {"user": "u", "domain": "d", "password": "p"}}
+    new = {"kind": "smb", "smb": {"server": "s", "share": "x", "guest": False,
+                                  "user": "new-user", "domain": "", "password": ""}}
+    kept = keep_smb_credentials(new, old, True)["smb"]
+    assert (kept["user"], kept["domain"], kept["password"]) == ("new-user", "d", "p")
+    assert keep_smb_credentials(new, old, False)["smb"]["password"] == ""
+    guest = {"kind": "smb", "smb": {"server": "s", "share": "x", "guest": True,
+                                    "user": "", "domain": "", "password": ""}}
+    assert keep_smb_credentials(guest, old, True)["smb"]["password"] == ""
+    listed = public_sources([{"name": "N", "kind": "smb", "smb": {
+        "server": "s", "share": "x", "user": "test-user", "password": "test-pass"}}])
+    assert listed[0]["has_credentials"] is True
+    assert "test-user" not in json.dumps(listed) and "test-pass" not in json.dumps(listed)

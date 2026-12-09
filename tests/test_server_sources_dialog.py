@@ -181,3 +181,40 @@ def test_folder_picker_selects_path_without_saving_until_confirmed(dialog, tmp_p
     fn()
     assert controller.client.manage_sources.call_args.kwargs["source"] == {
         "kind": "local", "name": "", "path": str(folder)}
+
+
+def test_edit_folder_prefills_and_submits_edit(dialog):
+    window, controller, pending = dialog
+    window.refresh()
+    finish(pending, response())
+    window.listing.setCurrentRow(0)
+    assert window.edit.isEnabled()
+    window._edit()
+    child = window._popup_dialogs[-1]
+    name, path = child.findChildren(QLineEdit)[:2]
+    assert (name.text(), path.text()) == ("Media", "/server/media")
+    path.setText("/server/media2")
+    child.accept()
+    fn, _ = pending.pop(0)
+    fn()
+    controller.client.manage_sources.assert_called_once_with(
+        controller.snapshot["server"], "edit", revision=0, index=0,
+        source={"kind": "local", "name": "Media", "path": "/server/media2"})
+
+
+def test_edit_smb_keeps_hidden_credentials(dialog):
+    window, controller, pending = dialog
+    window.refresh()
+    finish(pending, response(entries=[{"name": "NAS", "kind": "smb", "server": "nas",
+                                       "share": "tv", "guest": False, "has_credentials": True}]))
+    window.listing.setCurrentRow(0)
+    window._edit()
+    child = window._popup_dialogs[-1]
+    assert child.server.text() == "nas" and child.user.text() == "" and child.password.text() == ""
+    child.share.setText("shows")
+    child.accept()
+    fn, _ = pending.pop(0)
+    fn()
+    args = controller.client.manage_sources.call_args
+    assert args.args[1] == "edit" and args.kwargs["keep_credentials"] is True
+    assert args.kwargs["source"]["smb"]["share"] == "shows"

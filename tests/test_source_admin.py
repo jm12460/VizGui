@@ -272,3 +272,31 @@ def test_library_rename_saves_override_without_revision(admin, monkeypatch):
     assert cleared["ok"] and config.CFG["library"]["overrides"] == {}
     bad = source_admin.request("127.0.0.1", identity, "library_rename", oids=["rel"], title="x")
     assert not bad["ok"]
+
+
+def test_edit_source_local_and_smb_keeps_saved_credentials(admin, tmp_path):
+    identity, original, _, controller = admin
+    folder = tmp_path / "shows"
+    folder.mkdir()
+    # Index 0 is the SMB source with a saved password.
+    edited = source_admin.request("127.0.0.1", identity, "edit", revision=0, index=0,
+                                  keep_credentials=True,
+                                  source={"kind": "smb", "name": "NAS2", "smb": {
+                                      "server": "test-nas", "share": "other"}})
+    assert edited["ok"], edited
+    assert "test-password" not in json.dumps(edited)
+    smb = config.CFG["sources"][0]["smb"]
+    assert smb["share"] == "other" and smb["password"] == "test-password"
+    assert config.CFG["sources"][0]["name"] == "NAS2"
+    stale = source_admin.request("127.0.0.1", identity, "edit", revision=0, index=0,
+                                 source={"kind": "local", "path": str(folder)})
+    assert not stale["ok"]
+    local = source_admin.request("127.0.0.1", identity, "edit", revision=1, index=0,
+                                 source={"kind": "local", "name": "Shows", "path": str(folder)})
+    assert local["ok"] and config.CFG["sources"][0] == {"name": "Shows", "path": str(folder)}
+    missing = source_admin.request("127.0.0.1", identity, "edit", revision=2, index=0,
+                                   source={"kind": "local", "path": str(tmp_path / "nope")})
+    assert not missing["ok"]
+    bad_index = source_admin.request("127.0.0.1", identity, "edit", revision=2, index=5,
+                                     source={"kind": "local", "path": str(folder)})
+    assert not bad_index["ok"]

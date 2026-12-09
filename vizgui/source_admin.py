@@ -17,7 +17,7 @@ except ImportError:  # Windows has no local Linux peer-credential channel.
     fcntl = None
 
 from . import config, library, server_identity
-from .source_management import public_sources, validate_new_source
+from .source_management import keep_smb_credentials, public_sources, validate_new_source
 
 MAX_REQUEST = 65536
 SOCKET_NAME = "vizgui-source-admin.sock"
@@ -97,6 +97,12 @@ class SourceManager:
             if type(index) is not int or not 0 <= index < len(updated["sources"]):
                 return {"ok": False, "error": "Invalid source selection"}
             del updated["sources"][index]
+        elif action == "edit" and source is not None:
+            index = request.get("index")
+            if type(index) is not int or not 0 <= index < len(updated["sources"]):
+                return {"ok": False, "error": "Invalid source selection"}
+            updated["sources"][index] = keep_smb_credentials(
+                source, updated["sources"][index], request.get("keep_credentials") is True)
         elif action == "library_rename":
             library.set_override(updated, *rename)
             renamed = library.LIBRARY.keys_for(rename[0])
@@ -184,7 +190,8 @@ class _Handler(socketserver.StreamRequestHandler):
             request = json.loads(line)
             if not isinstance(request, dict):
                 return
-            source = validate_new_source(request.get("source")) if request.get("action") == "add" else None
+            source = (validate_new_source(request.get("source"))
+                      if request.get("action") in ("add", "edit") else None)
             deadline = time.monotonic() + 10
             response = self.server.controller.call(self.server.manager.handle, request, source,
                                                    deadline, timeout=12)

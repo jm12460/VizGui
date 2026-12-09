@@ -175,7 +175,14 @@ def _episode(path, show_root):
     if not title:
         title = clean_title(name)[0] if number is None else ""
     return {"path": path, "season": season, "episode": number, "title": title,
-            "rel": os.path.relpath(path, show_root)}
+            "rel": os.path.relpath(path, show_root), "mtime": _mtime(path)}
+
+
+def _mtime(path):
+    try:
+        return int(os.path.getmtime(path))
+    except OSError:
+        return 0
 
 
 def _sort_episodes(eps):
@@ -204,6 +211,7 @@ def scan_source(src_idx, root):
         key = make_key(src_idx, "m:" + ident)
         movies[key] = {"key": key, "kind": "movie", "title": title, "year": year,
                        "path": path, "folder": folder, "src": src_idx,
+                       "added": _mtime(path),
                        "oid": os.path.join(root, ident)}
 
     def add_show(folder, eps, title, year, ident):
@@ -418,6 +426,7 @@ def _summary(show, prog):
     nxt = prog["next"]
     return {"key": show["key"], "kind": "show", "title": show["title"],
             "year": show["year"], "src": show["src"], **_ident(show),
+            "added": max((e.get("mtime") or 0 for e in show["episodes"]), default=0),
             "state": prog["state"], "watched": prog["watched"],
             "total": prog["total"], "last_ts": prog["last_ts"],
             "seasons": len({e["season"] for e in show["episodes"]}),
@@ -431,9 +440,33 @@ def _movie_summary(movie, hist):
                         "title": movie["title"]}, hist)
     return {"key": movie["key"], "kind": "movie", "title": movie["title"],
             "year": movie["year"], "src": movie["src"], "path": movie["path"],
-            **_ident(movie),
+            **_ident(movie), "added": movie.get("added", 0),
             "pos": m["pos"], "dur": m["dur"], "finished": m["finished"],
             "last_ts": m["ts"]}
+
+
+# ── Sorting ────────────────────────────────────────────────────────────────
+
+SORTS = (("title", "Title A–Z"), ("title_desc", "Title Z–A"),
+         ("added", "Recently added"), ("watched", "Recently watched"),
+         ("year_desc", "Year (newest)"), ("year", "Year (oldest)"))
+
+
+def sort_items(items, mode):
+    """Sort show/movie summaries for the grids. Ties (and items with no year
+    or no watch history) fall back to title order, placed after the rest."""
+    by_title = sorted(items, key=lambda it: natural_key(it["title"]))
+    if mode == "title_desc":
+        return by_title[::-1]
+    if mode == "added":
+        return sorted(by_title, key=lambda it: -(it.get("added") or 0))
+    if mode == "watched":
+        return sorted(by_title, key=lambda it: -(it.get("last_ts") or 0))
+    if mode in ("year", "year_desc"):
+        sign = -1 if mode == "year_desc" else 1
+        return sorted(by_title, key=lambda it: (it.get("year") is None,
+                                                sign * (it.get("year") or 0)))
+    return by_title
 
 
 # ── Library (cached scan) ──────────────────────────────────────────────────
@@ -455,6 +488,7 @@ class Library:
         self._items = None               # {key: show|movie}
         self._errors = []
         self._scanned_at = None
+        self._sources_seen = None
 
     def _source_list(self):
         if self._sources is not None:
@@ -463,13 +497,17 @@ class Library:
 
     def scan(self, force=False):
         with self._scan_lock:
+            sources = list(self._source_list())
+            # Rescan at once when sources are added, edited or removed.
+            signature = repr(sources)
             with self._lock:
                 fresh = (self._items is not None and self._scanned_at is not None
-                         and self._clock() - self._scanned_at < self._ttl)
+                         and self._clock() - self._scanned_at < self._ttl
+                         and signature == self._sources_seen)
             if fresh and not force:
                 return
             items, errors = {}, []
-            for idx, src in enumerate(self._source_list()):
+            for idx, src in enumerate(sources):
                 try:
                     root = self._resolve(src)
                 except Exception:
@@ -486,6 +524,7 @@ class Library:
             with self._lock:
                 self._items, self._errors = items, errors
                 self._scanned_at = self._clock()
+                self._sources_seen = signature
 
     def _snapshot(self, refresh=False):
         """Scanned items with overrides applied (cheap; recomputed per call so
