@@ -215,3 +215,38 @@ def test_expired_queued_request_cannot_change_configuration(admin, tmp_path):
                             deadline=time.monotonic() - 1)
     assert not result["ok"]
     assert config.CFG == original
+
+
+def test_setup_get_and_save_targets_and_tmdb_key(admin, monkeypatch):
+    identity, original, _, controller = admin
+    controller.targets_updated = Mock()
+    forget = Mock()
+    monkeypatch.setattr("vizgui.artwork.forget_misses", forget)
+    got = source_admin.request("127.0.0.1", identity, "setup_get")
+    assert got["ok"] and got["targets"] == original["targets"] and got["tmdb_key"] == ""
+    targets = got["targets"] + [{"type": "vlc", "name": "VLC (this PC)"}]
+    saved = source_admin.request("127.0.0.1", identity, "setup_save", revision=got["revision"],
+                                 targets=targets, tmdb_key=" test-key ")
+    assert saved["ok"]
+    assert config.CFG["targets"] == targets
+    assert config.CFG["library"]["tmdb_key"] == "test-key"
+    assert config.CFG["sources"] == original["sources"] and config.CFG["web"] == original["web"]
+    controller.targets_updated.assert_called_once_with(original["targets"])
+    forget.assert_called_once()
+    with open(config.CONFIG_PATH, encoding="utf-8") as f:
+        assert json.load(f)["targets"] == targets
+    stale = source_admin.request("127.0.0.1", identity, "setup_save", revision=got["revision"],
+                                 targets=[], tmdb_key="")
+    assert not stale["ok"] and config.CFG["targets"] == targets
+
+
+@pytest.mark.parametrize("targets", [None, [1], [{"name": "x"}], [{"type": "cast", "addr": {"x": 1}}],
+                                     [{"type": "cast", "name": "bad\nname"}]])
+def test_setup_save_rejects_invalid_targets(admin, targets):
+    identity, original, _, controller = admin
+    controller.targets_updated = Mock()
+    result = source_admin.request("127.0.0.1", identity, "setup_save", revision=0,
+                                  targets=targets, tmdb_key="")
+    assert not result["ok"]
+    assert config.CFG["targets"] == original["targets"]
+    controller.targets_updated.assert_not_called()

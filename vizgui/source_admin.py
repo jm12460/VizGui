@@ -63,6 +63,10 @@ class SourceManager:
         if action == "list":
             return {"ok": True, "sources": public_sources(config.CFG["sources"]),
                     "revision": self.revision, "server": identity}
+        if action == "setup_get":
+            return {"ok": True, "targets": copy.deepcopy(config.CFG.get("targets", [])),
+                    "tmdb_key": str((config.CFG.get("library") or {}).get("tmdb_key", "")),
+                    "revision": self.revision, "server": identity}
         if type(request.get("revision")) is not int or request["revision"] != self.revision:
             return {"ok": False, "error": "Sources changed; refresh and try again"}
         try:
@@ -87,6 +91,16 @@ class SourceManager:
             if type(index) is not int or not 0 <= index < len(updated["sources"]):
                 return {"ok": False, "error": "Invalid source selection"}
             del updated["sources"][index]
+        elif action == "setup_save":
+            try:
+                updated["targets"] = validate_targets(request.get("targets"))
+                key = _setup_text(request.get("tmdb_key", ""))
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc)}
+            library = updated.get("library")
+            updated["library"] = dict(library) if isinstance(library, dict) else {}
+            key_changed = updated["library"].get("tmdb_key", "") != key.strip()
+            updated["library"]["tmdb_key"] = key.strip()
         else:
             return {"ok": False, "error": "Invalid action"}
         if deadline is not None and time.monotonic() >= deadline:
@@ -95,12 +109,47 @@ class SourceManager:
             config.save_config(updated)
         except (OSError, ValueError, TypeError):
             return {"ok": False, "error": "Could not save server configuration"}
+        previous_targets = config.CFG.get("targets", [])
         config.CFG = updated
         self.revision += 1
         if self.controller is not None:
             self.controller.engine._sources_revision = self.revision
+            if action == "setup_save":
+                self.controller.targets_updated(previous_targets)
+        if action == "setup_save":
+            if key_changed:
+                from . import artwork
+                artwork.forget_misses()
+            return {"ok": True, "revision": self.revision, "server": identity}
         return {"ok": True, "sources": public_sources(updated["sources"]),
                 "revision": self.revision, "server": identity}
+
+
+def _setup_text(value):
+    if not isinstance(value, str) or len(value) > 4096 or any(ord(c) < 32 for c in value):
+        raise ValueError("Invalid setting")
+    return value
+
+
+def validate_targets(targets):
+    """Playback targets as edited by Setup: flat dicts of JSON scalars."""
+    if not isinstance(targets, list) or len(targets) > 64:
+        raise ValueError("Invalid playback targets")
+    result = []
+    for target in targets:
+        if not isinstance(target, dict) or not isinstance(target.get("type"), str):
+            raise ValueError("Invalid playback target")
+        clean = {}
+        for key, value in target.items():
+            if not isinstance(key, str) or len(key) > 64:
+                raise ValueError("Invalid playback target")
+            if isinstance(value, str):
+                value = _setup_text(value)
+            elif value is not None and type(value) not in (bool, int, float):
+                raise ValueError("Invalid playback target")
+            clean[key] = value
+        result.append(clean)
+    return result
 
 
 def _same_user(connection):

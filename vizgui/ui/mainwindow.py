@@ -297,7 +297,6 @@ class MainWindow(QMainWindow):
             self._remote_sources = []
             self.browse_stack.setCurrentWidget(self.remote_tree)
             self.b_continue.setEnabled(True)
-            self.b_setup.setText("⚙ Appearance")
             self.web_label.setText("Browsing media on the connected server")
             self.remote_controller.start()
         else:
@@ -1002,13 +1001,13 @@ class MainWindow(QMainWindow):
         self._render()   # remote gating + TV pill are part of the full render
 
     def open_setup(self):
-        attribute = "_appearance_dialog" if self.connected_mode else "_setup_dialog"
+        attribute = "_setup_dialog"
         dlg = getattr(self, attribute, None)
         if dlg is not None and dlg.isVisible():
             dlg.raise_()
             dlg.activateWindow()
             return
-        dlg = SetupDialog(self, appearance_only=self.connected_mode)
+        dlg = SetupDialog(self, server=self.remote_controller if self.connected_mode else None)
         setattr(self, attribute, dlg)
 
         def completed(result):

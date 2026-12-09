@@ -55,3 +55,40 @@ with patch.object(SetupDialog, "_add_media_tabs",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_connected_setup_edits_server_targets(tmp_path):
+    script = '''
+from unittest.mock import Mock, patch
+from PySide6.QtWidgets import QApplication, QTabWidget
+from vizgui.ui.dialogs import SetupDialog
+
+app = QApplication([])
+calls = []
+def manage(server, action, **payload):
+    calls.append((action, payload))
+    if action == "setup_get":
+        return {"ok": True, "targets": [{"type": "cast", "name": "TV", "addr": "10.0.0.5"}],
+                "tmdb_key": "k", "revision": 3, "server": {"id": "s"}}
+    return {"ok": True}
+remote = Mock(snapshot={"server": {"id": "s"}})
+remote.client.manage_sources = manage
+sync = lambda fn, done=None: done(fn()) if done else fn()
+with patch("vizgui.ui.dialogs.run_async", side_effect=sync), \\
+     patch("vizgui.ui.dialogs.scan_cast_devices", return_value=[]), \\
+     patch("vizgui.ui.dialogs.save_config", side_effect=AssertionError("local config saved")), \\
+     patch("vizgui.ui.dialogs.save_appearance"):
+    dlg = SetupDialog(server=remote)
+    tabs = dlg.findChild(QTabWidget)
+    names = [tabs.tabText(i) for i in range(tabs.count())]
+    assert names == ["Playback targets", "Library", "Appearance"], names
+    assert dlg.tgt_list.count() == 1 and dlg.tmdb_key.text() == "k"
+    dlg._add_vlc()
+    dlg._save()
+action, payload = calls[-1]
+assert action == "setup_save" and payload["revision"] == 3
+assert [t["type"] for t in payload["targets"]] == ["cast", "vlc"]
+remote.refresh.assert_called_once()
+'''
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_CONFIG_HOME=str(tmp_path))
+    subprocess.run([sys.executable, "-c", script], check=True, env=env, timeout=60)

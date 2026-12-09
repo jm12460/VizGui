@@ -67,15 +67,19 @@ class SmbDialog(QDialog):
 
 class SetupDialog(QDialog):
     """Configure media sources and cast/playback targets, saved to config.json."""
-    def __init__(self, parent=None, *, appearance_only=False):
+    def __init__(self, parent=None, *, appearance_only=False, server=None):
         super().__init__(parent)
         self.finished.connect(lambda _: dismiss_dialogs(self))
         self.appearance_only = appearance_only
+        # server: a RemoteController — targets/library live on the headless server
+        # (sources have their own Sources dialog; phone pairing belongs to the server).
+        self.server = server
+        self._server_context = None
         self.win = parent
         self.setWindowTitle("viz-gui Appearance" if appearance_only else "viz-gui Setup")
         self.resize(560, 470)
         self.sources = deepcopy(config.CFG.get("sources", []))
-        self.targets = deepcopy(config.CFG.get("targets", []))
+        self.targets = [] if server else deepcopy(config.CFG.get("targets", []))
         self.web = dict(config.CFG.get("web", {"enabled": True, "port": 8950}))
         root = QVBoxLayout(self)
         self.setSizeGripEnabled(False)
@@ -90,13 +94,24 @@ class SetupDialog(QDialog):
 
         bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         bb.accepted.connect(self._save); bb.rejected.connect(self.reject)
+        self.b_save = bb.button(QDialogButtonBox.Save)
         root.addWidget(bb)
-        if not self.appearance_only:
+        if self.server is not None:
+            self._load_server_setup()
+        elif not self.appearance_only:
             self._refresh()
             self._autoscan()
 
     def _add_media_tabs(self, tabs):
         """Build full Setup controls, never appearance-only controls."""
+        if self.server is None:
+            self._add_sources_tab(tabs)
+        self._add_targets_tab(tabs)
+        if self.server is None:
+            self._add_web_tab(tabs)
+        self._add_library_tab(tabs)
+
+    def _add_sources_tab(self, tabs):
         # ---- Sources tab ----
         srcw = QWidget(); sv = QVBoxLayout(srcw)
         sv.addWidget(QLabel("Media sources (folders / NAS mounts)"))
@@ -112,6 +127,7 @@ class SetupDialog(QDialog):
         hint.setObjectName("status"); hint.setWordWrap(True); sv.addWidget(hint)
         tabs.addTab(srcw, "Sources")
 
+    def _add_targets_tab(self, tabs):
         # ---- Cast & VLC tab ----
         tgtw = QWidget(); tv = QVBoxLayout(tgtw)
         tv.addWidget(QLabel("Cast / playback targets"))
@@ -132,6 +148,7 @@ class SetupDialog(QDialog):
         self.tgt_status.setWordWrap(True); tv.addWidget(self.tgt_status)
         tabs.addTab(tgtw, "Playback targets")
 
+    def _add_web_tab(self, tabs):
         # ---- Phone Remote tab ----
         webw = QWidget(); wv = QVBoxLayout(webw)
         self.web_enabled = QCheckBox("Enable — serves a remote page any phone on your Wi-Fi can open")
@@ -170,6 +187,7 @@ class SetupDialog(QDialog):
         wv.addStretch(1)
         tabs.addTab(webw, "Phone Remote")
 
+    def _add_library_tab(self, tabs):
         # ---- Library tab ----
         libw = QWidget(); lv = QVBoxLayout(libw)
         lv.addWidget(QLabel("Poster artwork"))
@@ -296,6 +314,9 @@ class SetupDialog(QDialog):
             self.win.show_pair_qr()
 
     def _refresh(self):
+        if self.server is not None:
+            self._refresh_targets()
+            return
         self.src_list.clear()
         for s in self.sources:
             if s.get("kind") == "smb":
@@ -303,6 +324,9 @@ class SetupDialog(QDialog):
                 self.src_list.addItem(f"{s.get('name','?')}   —   smb://{sm.get('server','')}/{sm.get('share','')}")
             else:
                 self.src_list.addItem(f"{s.get('name','?')}   —   {s.get('path','')}")
+        self._refresh_targets()
+
+    def _refresh_targets(self):
         self.tgt_list.clear()
         for t in self.targets:
             kind = t.get("type", "?")
@@ -580,6 +604,9 @@ class SetupDialog(QDialog):
         if self.appearance_only:
             self._save_appearance()
             return
+        if self.server is not None:
+            self._save_server_setup()
+            return
 
         try:
             port = int(self.web_port.text())
@@ -605,6 +632,60 @@ class SetupDialog(QDialog):
             message(self, "Save", "Could not save config:\n" + str(e), QMessageBox.Warning)
             return
         self._save_appearance()
+
+    # ---- connected mode: targets + library live on the server ----
+    def _server_call(self, action, callback, server=None, **payload):
+        server = server or (self.server.snapshot or {}).get("server") or {}
+
+        def work():
+            try:
+                return self.server.client.manage_sources(server, action, **payload)
+            except Exception as exc:
+                return {"ok": False, "error": str(exc) or "Server setup is unavailable"}
+
+        def done(result):
+            if not getattr(self, "_popup_closed", False):
+                callback(result if isinstance(result, dict) else {"ok": False})
+
+        run_async(work, done)
+
+    def _load_server_setup(self):
+        self.b_save.setEnabled(False)
+        self.tgt_status.setText("Loading the server's playback targets…")
+
+        def loaded(result):
+            if result.get("ok") is not True or not isinstance(result.get("targets"), list):
+                self.tgt_status.setText(
+                    "Could not load the server's settings: "
+                    + str(result.get("error", "invalid response")))
+                return
+            self._server_context = (result.get("server"), result.get("revision"))
+            self.targets = result["targets"]
+            self.tmdb_key.setText(str(result.get("tmdb_key", "")))
+            self.b_save.setEnabled(True)
+            self._refresh()
+            self._autoscan()
+
+        self._server_call("setup_get", loaded)
+
+    def _save_server_setup(self):
+        if self._server_context is None:
+            return
+        server, revision = self._server_context
+        self.b_save.setEnabled(False)
+        self.tgt_status.setText("Saving to the server…")
+
+        def saved(result):
+            self.b_save.setEnabled(True)
+            if result.get("ok") is not True:
+                message(self, "Save", "The server did not save the changes:\n"
+                        + str(result.get("error", "unknown error")), QMessageBox.Warning)
+                return
+            self.server.refresh()
+            self._save_appearance()
+
+        self._server_call("setup_save", saved, server=server, revision=revision,
+                          targets=self.targets, tmdb_key=self.tmdb_key.text().strip())
 
     def _update_appearance_restart_warning(self, *_):
         current = (
