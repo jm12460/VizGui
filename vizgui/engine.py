@@ -23,6 +23,7 @@ from . import cast_compatibility
 from . import history
 from . import probe
 from .config import save_config
+from .helpers import fmt_time
 from .paths import VIDEO_GLOBS, log
 from .smartcast import sc_key, sc_status, KEYS
 from .webremote import web_path_ok
@@ -204,11 +205,25 @@ class Engine:
             base = self._resume_base if self.now_live else 0
             # A transcoded stream's duration can describe only the portion
             # after the seek, while its saved position is an absolute offset.
-            # Those values must not be used together to decide it finished.
-            duration = 0 if self.now_live else self._np_dur
+            # Those values must not be used together to decide it finished;
+            # the source file's probed length is absolute, so prefer it.
+            duration = self.source_duration() or (0 if self.now_live else self._np_dur)
             history.record(self._now_path, self._np_pos + base, duration,
                            self.now_title or "")
             self._last_save = time.time()
+
+    def source_duration(self):
+        """Length of the current file from ffprobe (seconds), or 0 if unknown."""
+        d = self._media.get("duration") if isinstance(self._media, dict) else 0
+        return d if type(d) is int and d > 0 else 0
+
+    def _stopped_early(self):
+        """True when the receiver went idle well before the end of the file
+        (e.g. the TV showed an error): that is not the episode finishing."""
+        duration = self.source_duration() or (0 if self.now_live else self._np_dur)
+        if duration <= 0 or self._user_stopped:
+            return False
+        return self.playback_position() < duration * history._FINISHED
 
     def recover_cast_item(self, st):
         """After an app restart, reconnect to the active Cast item. The
@@ -826,7 +841,20 @@ class Engine:
                 paused = self._np_state == "PAUSED"
                 if paused:
                     log.info("playback went idle while paused; suppressing auto-next")
-                self.on_ended(allow_auto_next=not paused, finished=not paused)
+                early = not paused and self._stopped_early()
+                if early:
+                    at = self.playback_position()
+                    log.warning("receiver went idle at %ss of %ss (before the end); "
+                                "treating as interrupted, not finished: %s", at,
+                                self.source_duration() or self._np_dur,
+                                os.path.basename(self._now_path or ""))
+                self.on_ended(allow_auto_next=not (paused or early),
+                              finished=not (paused or early))
+                if early:
+                    self._message = (f"The TV stopped playback at {fmt_time(at)}. "
+                                     "Your place was saved — play it again to resume.")
+                    self._status(self._message)
+                    self._changed()
                 return
             self.now_title = None
             self.now_live = False

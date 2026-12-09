@@ -53,7 +53,12 @@ def test_external_subs_no_prefix_false_positive():
 
 
 def test_parse_empty_on_no_data():
-    assert probe.parse({}) == {"audio": [], "subs": [], "chapters": []}
+    assert probe.parse({}) == {"audio": [], "subs": [], "chapters": [], "duration": 0}
+
+
+def test_parse_reports_source_duration():
+    assert probe.parse({"format": {"duration": "1352.127"}})["duration"] == 1352
+    assert probe.parse({"format": {"duration": "N/A"}})["duration"] == 0
 
 
 def test_parse_subtitle_kind_and_si():

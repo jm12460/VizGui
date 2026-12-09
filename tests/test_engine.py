@@ -167,6 +167,42 @@ def test_stop_then_idle_clears_stale_playing_status():
     assert (e._np_state, e._np_pos, e._np_dur) == ("", 0, 0)
 
 
+def _live_engine(pos, base=923, duration=1352):
+    e, _, _ = make_engine(advance=True)
+    e._now_path = "/m/ep13.mkv"; e.now_title = "ep13.mkv"; e.auto_next = True
+    e.now_live = True; e._resume_base = base; e._np_pos = pos; e._np_dur = 0
+    e._np_state = "PLAYING"; e._saw_playing = True
+    e._media = {"audio": [], "subs": [], "chapters": [], "duration": duration}
+    return e
+
+
+def test_receiver_error_mid_episode_is_not_treated_as_finished():
+    """Regression: the TV failed ~25s after a resume at 15:23; VizGui auto-played
+    the next episode instead of keeping the place."""
+    e = _live_engine(pos=25)
+    with mock.patch.object(E.history, "record") as record, \
+         mock.patch.object(E.history, "mark_finished") as mark, \
+         mock.patch.object(E.history, "clear_current"), \
+         mock.patch.object(E.media, "next_file", return_value="/m/ep14.mkv") as nxt:
+        e._poll_done({"idle": True, "busy": False})
+    nxt.assert_not_called(); mark.assert_not_called()
+    record.assert_called_with("/m/ep13.mkv", 948, 1352, "ep13.mkv")
+    assert e._now_path is None and "stopped playback at 15:48" in e._message
+
+
+def test_live_episode_reaching_the_end_auto_advances_and_is_finished():
+    e = _live_engine(pos=425)                       # 923 + 425 = 1348 of 1352
+    with mock.patch.object(E.history, "record") as record, \
+         mock.patch.object(E.history, "clear_current"), \
+         mock.patch.object(E.history, "set_current"), \
+         mock.patch.object(E.probe, "probe", return_value={"audio": [], "subs": [], "chapters": []}), \
+         mock.patch.object(E.media, "folder_queue", return_value=["/m/ep14.mkv"]), \
+         mock.patch.object(E.media, "next_file", return_value="/m/ep14.mkv"):
+        e._poll_done({"idle": True, "busy": False})
+    assert record.call_args_list[0].args[:3] == ("/m/ep13.mkv", 1348, 1352)  # -> finished
+    assert e._now_path == "/m/ep14.mkv"
+
+
 def test_poll_idle_kept_while_casting():
     e, _, _ = make_engine()
     e._now_path = "/m/x.mkv"; e._casting = True

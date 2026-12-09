@@ -1232,16 +1232,19 @@ class MainWindow(QMainWindow):
         self.web_label.setText(
             f"📱 Phone remote:  http://{local_ip()}:{web.get('port', 8950)}    ·    pair in ⚙ Setup")
 
-    def show_pair_qr(self):
+    def show_pair_qr(self, pairing=None):
         """Show a QR of the tokenized URL for scan-to-pair (shown only while
-        open, so the token isn't left on screen). Falls back to the PIN."""
+        open, so the token isn't left on screen). Falls back to the PIN.
+        ``pairing`` ({host, port, token, pin}) comes from a connected server;
+        standalone uses this app's own config."""
         existing = getattr(self, "_pair_dialog", None)
         if existing is not None and existing.isVisible():
             existing.raise_()
             existing.activateWindow()
             return
-        web = config.CFG.get("web", {})
-        ip, port = local_ip(), web.get("port", 8950)
+        web = pairing or config.CFG.get("web", {})
+        ip = (pairing or {}).get("host") or local_ip()
+        port = web.get("port", 8950)
         url = f"http://{ip}:{port}/#t={web.get('token', '')}"
         pm = qr_pixmap(url)
         dlg = QDialog(self); dlg.setWindowTitle("Pair a phone")
