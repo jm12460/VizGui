@@ -7,6 +7,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Setup in connected mode: the desktop GUI connected to a local headless
+  server now opens the full Playback targets and Library tabs (scan, pair
+  SmartCast/AirPlay, add VLC, TMDB key) and saves them to the server through
+  the same-user local admin socket. The server keeps the selected receiver.
 - Streaming-style Library on the desktop and phone: a Continue watching row,
   show and movie poster grids, and show pages with seasons, per-episode
   progress and a next-up episode that skips specials and moves across seasons.

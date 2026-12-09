@@ -32,3 +32,33 @@ def test_headless_controller_routes_actions_on_owner_thread():
 def test_headless_entrypoint_exists():
     from vizgui.server import main
     assert callable(main)
+
+
+def _engine(index):
+    from vizgui.playback import CastTarget
+    return mock.Mock(target_index=index, targets={"cast": CastTarget}, _changed=mock.Mock(),
+                     set_target_index=mock.Mock())
+
+
+def test_targets_updated_keeps_or_reselects_receiver(monkeypatch):
+    from types import SimpleNamespace
+    from vizgui import config, server
+    tv = {"type": "cast", "name": "TV", "addr": "10.0.0.5"}
+    other = {"type": "cast", "name": "Den", "addr": "10.0.0.6"}
+    # Same receiver moved: index follows it without re-applying (no playback disruption).
+    monkeypatch.setattr(config, "CFG", {"targets": [other, tv]})
+    ctl = SimpleNamespace(engine=_engine(0))
+    server.HeadlessController.targets_updated(ctl, [tv])
+    assert ctl.engine.target_index == 1
+    ctl.engine.set_target_index.assert_not_called()
+    # Re-paired (changed dict, same address): re-applied at its index.
+    repaired = dict(tv, auth_token="test-token")
+    monkeypatch.setattr(config, "CFG", {"targets": [other, repaired]})
+    ctl = SimpleNamespace(engine=_engine(0))
+    server.HeadlessController.targets_updated(ctl, [tv])
+    ctl.engine.set_target_index.assert_called_once_with(1)
+    # Removed: falls back to the first server-managed target.
+    monkeypatch.setattr(config, "CFG", {"targets": [{"type": "vlc"}, other]})
+    ctl = SimpleNamespace(engine=_engine(0))
+    server.HeadlessController.targets_updated(ctl, [tv])
+    ctl.engine.set_target_index.assert_called_once_with(1)

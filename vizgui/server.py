@@ -138,6 +138,29 @@ class HeadlessController:
                 return
         return self.call(self.engine.web_do, kind, payload)
 
+    def targets_updated(self, previous_targets):
+        """Keep the selected receiver after Setup edits targets (owner thread)."""
+        engine = self.engine
+        targets = config.CFG.get("targets", [])
+        current = (previous_targets[engine.target_index]
+                   if 0 <= engine.target_index < len(previous_targets) else None)
+        if current is not None and current in targets:
+            index = targets.index(current)
+            if index != engine.target_index:
+                engine.target_index = index   # same receiver, new position
+            engine._changed()
+            return
+        managed = [i for i, target in enumerate(targets)
+                   if _server_managed_target(target, engine.targets.get(target.get("type")))]
+        if not managed:
+            engine._changed()
+            return
+        # The selected receiver was removed or re-paired; re-apply its settings.
+        same = [i for i in managed if current is not None
+                and targets[i].get("type") == current.get("type")
+                and targets[i].get("addr") == current.get("addr")]
+        engine.set_target_index((same or managed)[0])
+
     def _process(self, fn, args, response):
         try:
             value = fn(*args)

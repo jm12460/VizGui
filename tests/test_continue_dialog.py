@@ -206,9 +206,11 @@ def test_setup_is_nonmodal_reused_and_reloads_only_after_save(window, monkeypatc
     win.connected_mode = connected
     created = []
 
-    def setup(parent, appearance_only=False):
+    win.remote_controller = Mock()
+
+    def setup(parent, server=None):
         dialog = QDialog(parent)
-        created.append((dialog, appearance_only))
+        created.append((dialog, server))
         return dialog
 
     monkeypatch.setattr(module, "SetupDialog", setup)
@@ -220,7 +222,7 @@ def test_setup_is_nonmodal_reused_and_reloads_only_after_save(window, monkeypatc
     win.target_box = Mock()
     win.open_setup()
     dialog = created[0][0]
-    assert created[0][1] == connected
+    assert created[0][1] is (win.remote_controller if connected else None)
     assert not dialog.isModal()
     win.open_setup()
     assert len(created) == 1
