@@ -6,6 +6,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-09
+
+Headline: a streaming-style **Library** on the desktop and phone, with posters,
+per-show progress and next-up episodes. Connected desktops can now manage the
+server's playback targets and TMDB key from Setup.
+
 ### Added
 - Setup in connected mode: the desktop GUI connected to a local headless
   server now opens the full Playback targets and Library tabs (scan, pair
@@ -82,6 +88,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   disconnect/reconnect behavior, and client shutdown safety.
 
 ### Fixed
+- **Cast selected** plays the episode or movie highlighted in the Library;
+  previously it read only the file browser and reported "Select a video file
+  first".
 - Continue Watching now saves the previous VLC playlist item before adopting a
   newly reported path, so native episode changes keep the correct title and
   last known position. Paused items remain visible in Continue Watching; only
@@ -309,7 +318,8 @@ First tagged release.
   are additive rather than rewrites.
 - Pure-logic test suite (85 tests, no GUI/network/hardware).
 
-[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/jm12460/VizGui/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/jm12460/VizGui/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/jm12460/VizGui/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/jm12460/VizGui/releases/tag/v0.3.0

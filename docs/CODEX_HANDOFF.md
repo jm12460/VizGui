@@ -1,20 +1,28 @@
 # VizGui — Development handoff
 
-**Snapshot: 2026-11-01.** Treat the current source, Git history, tests, and
+**Snapshot: 2026-12-09.** Treat the current source, Git history, tests, and
 `AGENTS.md` as authoritative if this handoff becomes stale. This is a concise
 project summary, not a release note.
 
 ## Project
 
 VizGui is a Python/PySide6 local media caster for Chromecast/SmartCast and VLC.
-It supports local and SMB media sources, a phone remote, continue-watching,
+It supports local and SMB media sources, a streaming-style Library (posters,
+per-show progress, next-up), a phone remote, continue-watching,
 subtitle/audio/chapter controls, and an optional persistent headless playback
 server with connected desktop clients. The server owns one playback session;
 standalone observer mode must not seize or stop server-owned Cast playback.
 
-The latest release is **v0.4.1**. Newer playback reliability, source-management,
-HDR, and compatibility work is in the unreleased development branch; no newer
-release tag exists. Linux is the supported platform. Windows and macOS backends
+The latest release is **v0.5.0** (2026-12-09): the Library, connected-mode
+Setup for server playback targets, experimental AirPlay and phone playback,
+and the playback reliability, source-management, HDR, and compatibility work
+that followed v0.4.1. Linux is the supported platform.
+
+Branches: `main` holds everything that works and is what the installed app and
+headless server run. `dev` is `main` plus one commit of experimental test
+tooling (AirPlay queue/PSK probes, the Sony script, the virtual receiver lab).
+Build features on `main`, then merge `main` into `dev`; never merge `dev` into
+`main`. Windows and macOS backends
 are experimental and have not been validated on real hardware.
 
 ## Current playback behavior
@@ -44,12 +52,18 @@ are experimental and have not been validated on real hardware.
   and was confirmed during dev playback with two retained episode entries.
 - Source administration from a connected desktop uses a same-user Linux Unix
   socket; phone tokens cannot administer sources and SMB credentials are not
-  returned to clients.
+  returned to clients. The same socket serves `setup_get`/`setup_save` for
+  connected Setup (playback targets and the TMDB key).
+- The Library (`library.py`, `artwork.py`, `ui/library.py`, phone Library tab)
+  scans sources with a 10-minute cache and derives progress from
+  `history.json`. `/api/library`, `/api/library/show` and `/api/art` are
+  token-authenticated. Posters are cached under `~/.cache/viz-gui/library/`;
+  TMDB is used only when a key is configured.
 
 ## Verification and open checks
 
-The main checkout's full test run passed 540 tests on 2026-11-01; the count is
-also recorded in
+The main checkout's full test run passed 649 tests on 2026-12-09 (`dev`: 686);
+the count is also recorded in
 [`ROADMAP.md`](../ROADMAP.md). Automated tests use mocks and temporary state;
 they do not validate TV firmware or codecs. See
 [the hardware checklist](RECOVERY_HARDWARE_TESTS.md) for observed Vizio 4K
@@ -69,6 +83,8 @@ Still open:
 - Reduce the observed 4K retry and live-transcode seek delays without weakening
   receiver-ownership safeguards.
 - Complete KDE/Hyprland validation and the remaining direct/remux outage matrix.
+- Library: in-app title overrides for misparsed names, and a full-episode TV
+  test of next-up and Continue watching.
 
 Near-term product ideas are tracked in [BACKLOG.md](../BACKLOG.md), including
 output-format compatibility learning and an isolated virtual receiver lab for
@@ -85,6 +101,8 @@ first-visible-frame timing, or network behavior.
 - `vizgui/platforms/`: Linux, Windows, and macOS operating-system backends.
 - `vizgui/server.py`, `server_client.py`, and `remote_controller.py`: headless
   server and connected desktop/phone coordination.
+- `vizgui/library.py`, `artwork.py`, and `ui/library.py`: Library scanning,
+  progress, posters, and the desktop Library view.
 - `install.sh`, `packaging/`, and `pyproject.toml`: Linux install/update and
   package metadata.
 
