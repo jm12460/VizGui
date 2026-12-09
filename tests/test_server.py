@@ -62,3 +62,17 @@ def test_targets_updated_keeps_or_reselects_receiver(monkeypatch):
     ctl = SimpleNamespace(engine=_engine(0))
     server.HeadlessController.targets_updated(ctl, [tv])
     ctl.engine.set_target_index.assert_called_once_with(1)
+
+
+def test_server_vlc_setting_adds_a_saved_vlc_target(monkeypatch):
+    from vizgui import config, server
+    cfg = {"targets": [{"type": "cast", "addr": "1.2.3.4"}], "server": {"vlc": True}}
+    saved = []
+    monkeypatch.delenv(server.DEV_SERVER_VLC_ENV, raising=False)
+    monkeypatch.setattr(config, "CFG", cfg)
+    monkeypatch.setattr(config, "save_config", lambda c: saved.append(c))
+    monkeypatch.setattr(server.platforms, "has_vlc", lambda: True)
+    server._configure_dev_server_targets()
+    assert [t["type"] for t in cfg["targets"]] == ["cast", "vlc"] and saved
+    cfg["server"]["vlc"] = False
+    assert not server._dev_server_vlc_enabled()

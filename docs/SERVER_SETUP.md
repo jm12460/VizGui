@@ -3,6 +3,17 @@
 The headless server owns one Cast playback session. Configure a Cast target and
 turn on the phone remote in the desktop Setup window before starting it.
 
+## Install from the app (recommended)
+
+Setup → **Server** → **Install and start** writes
+`~/.config/systemd/user/vizgui-server.service` for the Python and VizGui the app
+is running from, then enables and starts it with `systemctl --user` (no root).
+The tab shows whether it is running and starts at login, and offers Restart,
+Stop/Start and Remove. A unit VizGui did not write is labelled "custom service
+file" and is only replaced after you confirm (drop-ins are kept); Remove never
+deletes a custom unit. If the app is running when the server starts, the app
+hands playback over (see below). The manual steps that follow remain available.
+
 ## Generate and check the service file
 
 Use `packaging/render_server_service.py` from a checkout. It checks that the
@@ -89,6 +100,38 @@ Neither `install.sh` nor `install.sh --update` installs, enables, reloads, or
 restarts the headless service. Updating source only affects the server the next
 time you deliberately start or restart it.
 
+## Using the server from another computer
+
+1. On the server machine, open Setup → **Phone Remote** for the PIN and
+   Setup → **Server** for the admin code (hold 👁 to reveal; created the first
+   time it is shown). The server must be reachable on its port (8950 by
+   default) from the other computer, as for phones.
+2. On the other computer, Setup → **Server** → *Connect to a server on another
+   computer…*: enter the server's address and the phone PIN. The address and
+   playback token are saved in that computer's config.
+3. Reopen VizGui and choose **Connect to Server**. The first time you open
+   Setup, Sources or Rename, enter the admin code; the admin token is saved.
+
+**New code** (on the server machine) un-pairs every other computer. After five
+wrong admin codes (or phone PINs), each further try has to wait longer: one
+minute, doubling up to an hour; New code (or New PIN & QR) clears the wait.
+Phone tokens are refused by the admin endpoint, and the admin code itself is
+only available through the server machine's private local channel.
+
+Traffic is plain HTTP on your LAN, like the phone remote, so **share passwords
+can only be typed on the server machine**: another computer can add or edit an
+SMB share with the password left blank, then set it in VizGui on the server.
+
+The server only answers requests addressed to its IP address, `localhost`, or
+its own host name (also with `.local`, `.lan`, `.home`, `.home.arpa`,
+`.internal` or `.localdomain`), and refuses posts from other web pages. This
+stops a web site you visit from reaching the server through your browser. If
+you open the remote by another name (for example a DNS name set on your
+router), add it to `"allowed_hosts": ["tv.example.lan"]` in the `web` section
+of `config.json`.
+
+The background-service controls only manage the local machine.
+
 ## Managing server sources
 
 A connected desktop running on the server computer as the same Linux user can
@@ -143,9 +186,9 @@ interface. A VPN that owns the default route (for example ProtonVPN's
 `proton0`) is no longer offered as the phone address.
 
 VLC plays on the server computer, so connected clients can select a VLC target
-only when the server runs with `VIZGUI_DEV_SERVER_VLC=1` (for example, an
-`Environment=VIZGUI_DEV_SERVER_VLC=1` line in a systemd drop-in, followed by
-`systemctl --user daemon-reload` and a deliberate restart). The server must
+only when **Play VLC on the server machine** is on (Setup → Server, saved with
+Setup; `"server": {"vlc": true}` in config.json) and the server has restarted.
+The older `VIZGUI_DEV_SERVER_VLC=1` environment opt-in still works. The server must
 have access to the graphical session for VLC's window to appear. VLC launched
 this way is a child of the server and closes if the server restarts.
 

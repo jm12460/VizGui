@@ -18,6 +18,7 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 from vizgui import config, engine, history, remote_controller, server, server_identity, webremote
+from vizgui.attempts import AttemptLimiter
 from vizgui.server_client import ServerClient, ServerConnectionError
 
 
@@ -532,3 +533,121 @@ def test_local_source_admin_updates_clients_without_playback_commands(session, t
         assert persisted["targets"] == original["targets"]
     finally:
         source_admin.close(handle)
+
+
+def test_remote_administration_needs_the_admin_code(session, tmp_path, monkeypatch):
+    """A desktop on another computer manages the server over HTTP only after
+    entering the admin code shown on the server machine."""
+    import copy
+    import json
+    import urllib.error
+    from vizgui import server_client, source_admin
+
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    monkeypatch.setattr(config, "CONFIG_DIR", str(config_dir))
+    monkeypatch.setattr(config, "CONFIG_PATH", str(config_dir / "config.json"))
+    config.save_config(copy.deepcopy(config.CFG))
+    identity = session.first.connection_status()["server"]
+    handle = source_admin.start(session.controller)
+    try:
+        monkeypatch.setattr(server_client, "LOCAL_HOSTS", ())   # act as another computer
+        remote = session.client()
+        assert remote.needs_admin
+        with pytest.raises(server_client.AdminPairingRequired):
+            remote.manage_sources(identity, "list")
+        # No code exists until someone looks on the server machine.
+        assert remote.admin_pair("0000-0000")["ok"] is False
+        session.controller.reset_admin_lockout()
+        local = source_admin.request("127.0.0.1", identity, "admin_code_get")
+        code = local["code"]
+        assert local["ok"] and len(code) == 9
+        assert json.loads((config_dir / "config.json").read_text())["web"]["admin_code"] == code
+
+        # Phones (playback token) cannot administer.
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{remote.port}/api/admin", data=b'{"action": "list"}',
+            headers={"X-Viz-Token": TOKEN, "Content-Type": "application/json"})
+        with pytest.raises(urllib.error.HTTPError) as denied:
+            urllib.request.urlopen(req, timeout=2)
+        assert denied.value.code == 401
+
+        assert remote.admin_pair(code.replace("-", ""))["ok"] is True
+        listed = remote.manage_sources(identity, "list")
+        assert listed["ok"]
+        # Passwords would cross the network unencrypted: refused, nothing saved.
+        typed = remote.manage_sources(identity, "add", revision=listed["revision"], source={
+            "kind": "smb", "name": "NAS", "smb": {"server": "nas", "share": "tv",
+                                                  "user": "u", "password": "hunter2"}})
+        assert typed["ok"] is False and typed["error"] == source_admin.PASSWORD_ON_SERVER
+        assert "hunter2" not in (config_dir / "config.json").read_text()
+        added = remote.manage_sources(identity, "add", revision=listed["revision"], source={
+            "kind": "smb", "name": "NAS", "smb": {"server": "nas", "share": "tv", "user": "u"}})
+        assert added["ok"] and len(added["sources"]) == len(listed["sources"]) + 1
+        refused = remote.manage_sources(identity, "admin_code_get")
+        assert refused["ok"] is False and "server machine" in refused["error"]
+
+        # A new code on the server machine un-pairs other computers.
+        assert source_admin.request("127.0.0.1", identity, "admin_code_new")["ok"]
+        with pytest.raises(server_client.AdminPairingRequired):
+            remote.manage_sources(identity, "list")
+        assert remote.admin_token is None and remote.needs_admin
+        assert session.device.operations == [] and session.dispatched == []
+    finally:
+        source_admin.close(handle)
+
+
+def test_admin_pairing_locks_after_repeated_wrong_codes(session, monkeypatch):
+    monkeypatch.setitem(config.CFG["web"], "admin_code", "1234-5678")
+    monkeypatch.setitem(config.CFG["web"], "admin_token", "admin-secret")
+    client = session.client()
+    for _ in range(AttemptLimiter.FREE):
+        assert client.admin_pair("9999-9999")["ok"] is False
+    refused = client.admin_pair("1234-5678")
+    assert refused["ok"] is False and refused["locked"] is True and refused["retry_after"] > 0
+    session.controller.reset_admin_lockout()
+    assert client.admin_pair("1234 5678")["ok"] is True and client.admin_token == "admin-secret"
+
+
+def test_web_server_refuses_other_sites_and_huge_bodies(session):
+    """Web pages elsewhere can't post to the server (no JSON without CORS, foreign
+    Origin/Host refused), and nobody can make it buffer an oversized body."""
+    import http.client
+    port = session.client().port
+
+    def post(path, body=b"{}", **headers):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("POST", path, body=body, headers=headers)
+            response = conn.getresponse()
+            return response.status, response.read()
+        finally:
+            conn.close()
+
+    json_type = {"Content-Type": "application/json"}
+    # A plain form/text post (what any page can send without asking) is refused.
+    assert post("/api/pair", b'{"pin": "000000"}', **{"Content-Type": "text/plain"})[0] == 403
+    assert post("/api/pair", b'{"pin": "000000"}',
+                Origin="http://evil.example", **json_type)[0] == 403
+    assert post("/api/pair", b'{"pin": "000000"}', Host="evil.example", **json_type)[0] == 403
+    assert post("/api/pair", b'{"pin": "000000"}', Host="evil.example:8950",
+                Origin="http://evil.example:8950", **json_type)[0] == 403
+    # None of those counted as a wrong PIN.
+    attempts = session.controller.engine._pair_attempts
+    assert attempts.fails == 0
+    # Same-origin posts from the page still work.
+    status, _ = post("/api/pair", b'{"pin": "000000"}', Origin=f"http://127.0.0.1:{port}",
+                     **json_type)
+    assert status == 200 and attempts.fails == 1
+    # Oversized or negative bodies are refused without reading them.
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        conn.putrequest("POST", "/api/pair")
+        conn.putheader("Content-Type", "application/json")
+        conn.putheader("Content-Length", str(webremote.MAX_BODY + 1))
+        conn.endheaders()
+        assert conn.getresponse().status == 400
+    finally:
+        conn.close()
+    assert post("/api/cmd", b"", **{"Content-Length": "-1", "X-Viz-Token": TOKEN,
+                                    **json_type})[0] == 400

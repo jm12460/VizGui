@@ -123,3 +123,37 @@ def test_bound_command_sends_server_preconditions():
     assert request.get_header("X-viz-server-id") == "a"
     assert request.get_header("X-viz-instance-id") == "b"
     assert json.loads(request.data) == {"kind": "transport", "action": "stop"}
+
+
+def test_parse_server_address():
+    import pytest
+    from vizgui.server_client import parse_address
+    assert parse_address("192.168.1.20") == ("192.168.1.20", 8950)
+    assert parse_address(" http://nas.local:9000/ ") == ("nas.local", 9000)
+    assert parse_address("[fd00::5]:8951") == ("fd00::5", 8951)
+    for bad in ("", "host:notaport", "two words"):
+        with pytest.raises(ValueError):
+            parse_address(bad)
+
+
+def test_saved_remote_server_round_trip(monkeypatch):
+    from unittest import mock
+    from vizgui import config, server_client
+    cfg = {"web": {"token": "local"}}
+    monkeypatch.setattr(config, "CFG", cfg)
+    saves = mock.Mock()
+    monkeypatch.setattr(config, "save_config", saves)
+    assert server_client.saved_remote() is None
+    client = server_client.ServerClient(host="10.0.0.9", port=8951, token="phone",
+                                        admin_token="admin")
+    assert not client.local and not client.needs_admin
+    server_client.remember_remote(client)
+    assert cfg["remote_server"] == {"host": "10.0.0.9", "port": 8951, "token": "phone",
+                                    "admin_token": "admin"}
+    again = server_client.saved_remote()
+    assert (again.host, again.port, again.token, again.admin_token) == (
+        "10.0.0.9", 8951, "phone", "admin")
+    server_client.forget_remote()
+    assert "remote_server" not in cfg and saves.call_count == 2
+    assert server_client.ServerClient(host="10.0.0.9").needs_admin
+    assert not server_client.ServerClient().needs_admin          # server machine: socket

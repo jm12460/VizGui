@@ -62,6 +62,8 @@ def test_connected_setup_edits_server_targets(tmp_path):
 from unittest.mock import Mock, patch
 from PySide6.QtWidgets import QApplication, QTabWidget
 from vizgui.ui.dialogs import SetupDialog
+from vizgui import service
+service.supported = lambda: False
 
 app = QApplication([])
 calls = []
@@ -69,7 +71,7 @@ def manage(server, action, **payload):
     calls.append((action, payload))
     if action == "setup_get":
         return {"ok": True, "targets": [{"type": "cast", "name": "TV", "addr": "10.0.0.5"}],
-                "tmdb_key": "k", "revision": 3, "server": {"id": "s"}}
+                "tmdb_key": "k", "server_vlc": True, "revision": 3, "server": {"id": "s"}}
     if action == "pairing_get":
         return {"ok": True, "pin": "123456", "token": "old-token", "host": "10.0.0.140", "port": 8950}
     if action == "pairing_new":
@@ -85,8 +87,8 @@ with patch("vizgui.ui.dialogs.run_async", side_effect=sync), \\
     dlg = SetupDialog(server=remote)
     tabs = dlg.findChild(QTabWidget)
     names = [tabs.tabText(i) for i in range(tabs.count())]
-    assert names == ["Playback targets", "Phone Remote", "Library", "Appearance"], names
-    assert dlg.tgt_list.count() == 1 and dlg.tmdb_key.text() == "k"
+    assert names == ["Playback targets", "Phone Remote", "Library", "Server", "Appearance"], names
+    assert dlg.tgt_list.count() == 1 and dlg.tmdb_key.text() == "k" and dlg.srv_vlc.isChecked()
     assert "http://10.0.0.140:8950" in dlg.srv_url.text()
     assert "123456" not in dlg.pin_lbl.text()
     dlg._refresh_server_pin(reveal=True)
@@ -97,7 +99,7 @@ with patch("vizgui.ui.dialogs.run_async", side_effect=sync), \\
     dlg._add_vlc()
     dlg._save()
 action, payload = calls[-1]
-assert action == "setup_save" and payload["revision"] == 3
+assert action == "setup_save" and payload["revision"] == 3 and payload["server_vlc"] is True
 assert [t["type"] for t in payload["targets"]] == ["cast", "vlc"]
 remote.refresh.assert_called_once()
 '''

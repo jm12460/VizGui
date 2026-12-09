@@ -27,10 +27,12 @@ VizGui can run without a desktop window:
 Configure a Chromecast target and enable the phone remote in the desktop
 setup wizard first.
 
-For persistent playback on Linux, see [server setup and recovery](docs/SERVER_SETUP.md).
-The service renderer checks your selected Python and generates the correct unit
-for a source checkout or installed package. Service installation and restarts
-are separate manual steps; the app installer/updater never controls the service.
+On Linux, the easiest way to keep it running is **Setup → Server → Install and
+start**: it installs a systemd *user* service (no root) that starts when you log
+in, and offers Restart, Stop/Start and Remove. A service file you wrote yourself
+is never replaced without asking. For manual installs, see
+[server setup and recovery](docs/SERVER_SETUP.md); the app installer/updater
+never controls the service.
 
 When a server is detected, the desktop offers:
 
@@ -42,19 +44,21 @@ When a server is detected, the desktop offers:
 The headless server currently supports one playback-owning session.
 
 In connected mode, **Sources** adds server-local folders or SMB shares and
-removes existing sources without restarting playback. Source administration is
-available on Linux only from a desktop running as the same OS user on the
-server computer. The separate local channel does not grant administration to
-paired phone clients; saved SMB passwords are never sent back in source lists.
-Remote desktops can still browse and control playback. See
+removes existing sources without restarting playback. On the server computer
+this uses a private same-user channel. A desktop on **another computer** pairs
+with the server's phone PIN (Setup → Server → Connect to a server on another
+computer…), then enters the server's **admin code** once — shown only on the
+server machine in Setup → Server — to manage sources, targets and pairing.
+Paired phones can only control playback; saved SMB passwords are never sent
+back to any client. See
 [server setup](docs/SERVER_SETUP.md#managing-server-sources) for details.
 
 **Setup** in connected mode edits the server's playback targets (scan for Cast
 devices, pair SmartCast or AirPlay, add VLC, remove) and the Library's TMDB
-key, with the same local same-user restriction as Sources. The server keeps
+key, with the same access rules as Sources. The server keeps
 your selected receiver when the list changes. Phone pairing stays on the
-server. VLC is selectable from connected clients only when the server runs
-with `VIZGUI_DEV_SERVER_VLC=1`; see
+server. VLC is selectable from connected clients when **Play VLC on the server
+machine** is on (Setup → Server; applies after a server restart); see
 [server setup](docs/SERVER_SETUP.md#managing-playback-targets).
 
 Connected desktops retry temporary connection failures automatically while

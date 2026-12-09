@@ -42,12 +42,21 @@ def main():
     app.setStyleSheet(QSS)
     client = ServerClient()
     connected = client.available()
+    where = "An existing VizGui server is running."
+    if not connected and "remote_server" in config.CFG:
+        # A server on another computer this desktop was paired with.
+        from .server_client import saved_remote
+        remote = saved_remote()
+        if remote is not None and remote.available():
+            client, connected = remote, True
+            remote.timeout = 3
+            where = f"The VizGui server at {remote.host} is available."
 
     if connected:
         choice = QMessageBox()
         choice.setWindowTitle("VizGui Server Detected")
         choice.setText(
-            "An existing VizGui server is running.\n\n"
+            f"{where}\n\n"
             "Connect to its playback session?"
         )
         connect_button = choice.addButton(

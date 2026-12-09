@@ -23,6 +23,7 @@ from . import cast_compatibility
 from . import history
 from . import probe
 from .config import save_config
+from .attempts import AttemptLimiter
 from .helpers import fmt_time
 from .paths import VIDEO_GLOBS, log
 from .smartcast import sc_key, sc_status, KEYS
@@ -88,6 +89,7 @@ class Engine:
         self._now_path = None            # the file currently cast ("next in folder")
         self._saw_playing = False        # True once this cast reached PLAYING
         self._user_stopped = False       # True when the user hit Stop (no auto-next)
+        self._early_stops = []           # monotonic times the receiver quit mid-item
         self._recovered_cast_session = False
         self._startup_recast_attempted = False
         self._interruption_checked = False
@@ -108,8 +110,7 @@ class Engine:
         self._media = {"audio": [], "subs": [], "chapters": []}   # ffprobe of current
         self._audio = None               # selected audio track (0-based), None=default
         self._sub = None                 # selected subtitle descriptor, None=off
-        self._pair_fails = 0
-        self._pair_locked = False
+        self._pair_attempts = AttemptLimiter()
         self._tv_text = ""               # SmartCast status line for the pill
         self._message = None             # transient now-playing message (error/result)
         self._display_title = ""         # now-playing title while a file is playing
@@ -213,6 +214,16 @@ class Engine:
             history.record(self._now_path, self._np_pos + base, duration,
                            self.now_title or "")
             self._last_save = time.time()
+
+    EARLY_STOP_WINDOW = 30 * 60      # seconds
+    EARLY_STOP_HINT = 2              # early stops within the window before the hint
+
+    def _note_early_stop(self):
+        """Record an early stop; True when they are repeating (a stuck receiver)."""
+        now = time.monotonic()
+        self._early_stops = [t for t in self._early_stops
+                             if now - t < self.EARLY_STOP_WINDOW] + [now]
+        return len(self._early_stops) >= self.EARLY_STOP_HINT
 
     def source_duration(self):
         """Length of the current file from ffprobe (seconds), or 0 if unknown."""
@@ -907,6 +918,12 @@ class Engine:
                 if early:
                     self._message = (f"The TV stopped playback at {fmt_time(at)}. "
                                      "Your place was saved — play it again to resume.")
+                    if self._note_early_stop():
+                        self._message += (" This keeps happening: unplug the TV for 30 "
+                                          "seconds — some TVs get stuck after an "
+                                          "interrupted stream.")
+                elif not paused:
+                    self._early_stops.clear()    # an item reached its end normally
                     self._status(self._message)
                     self._changed()
                 return
@@ -1134,25 +1151,21 @@ class Engine:
         w = config.CFG.setdefault("web", {})
         w["token"] = secrets.token_urlsafe(24)
         w["pin"] = f"{secrets.randbelow(1000000):06d}"
-        self._pair_fails = 0
-        self._pair_locked = False
+        self._pair_attempts.reset()
         try:
             save_config(config.CFG)
         except Exception:
             pass
 
     def web_pair(self, pin):
-        """Validate a pairing PIN (HTTP thread) and hand back the auth token."""
-        if self._pair_locked:
-            return {"ok": False, "locked": True}
+        """Validate a pairing PIN (HTTP thread) and hand back the auth token.
+        Repeated wrong PINs make the next try wait (see attempts.py)."""
         want = str(config.CFG.get("web", {}).get("pin", ""))
-        if pin and want and secrets.compare_digest(str(pin), want):
-            self._pair_fails = 0
-            return {"ok": True, "token": config.CFG["web"]["token"]}
-        self._pair_fails += 1
-        if self._pair_fails >= 5:
-            self._pair_locked = True
-        return {"ok": False, "locked": self._pair_locked}
+        refused = self._pair_attempts.check(
+            lambda: bool(pin and want and secrets.compare_digest(str(pin), want)))
+        if refused:
+            return refused
+        return {"ok": True, "token": config.CFG["web"]["token"]}
 
     def web_history(self):
         """Recent viewing, hiding only the actively playing item."""

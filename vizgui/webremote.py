@@ -2,10 +2,12 @@
 JSON API. Reads (status/browse) run on HTTP threads; writes go through
 the injected controller dispatch (Qt bridge in GUI, command queue headless).
 """
+import ipaddress
 import json
 import mimetypes
 import os
 import secrets
+import socket
 import threading
 import time
 import urllib.parse
@@ -21,6 +23,48 @@ from .library import LIBRARY
 
 with open(os.path.join(os.path.dirname(__file__), "remote.html"), encoding="utf-8") as _f:
     MOBILE_HTML = _f.read()
+
+
+MAX_BODY = 64 * 1024           # same limit as the local admin socket
+
+
+LOCAL_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain")
+
+
+def host_allowed(host_header):
+    """Requests must name this server by IP address, "localhost", or this
+    machine's own name (or a name listed in web.allowed_hosts). A web page
+    can point a name it controls at a LAN address (DNS rebinding); refusing
+    unknown names keeps such pages from talking to the server."""
+    if not host_header:
+        return True                      # very old clients; browsers always send it
+    host = host_header.strip().lower()
+    if host.startswith("["):
+        host = host[1:].split("]", 1)[0]
+    elif host.count(":") == 1:
+        host = host.split(":", 1)[0]
+    host = host.rstrip(".")
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    own = socket.gethostname().lower().split(".", 1)[0]
+    if own and (host == own or any(host == own + suffix for suffix in LOCAL_SUFFIXES)):
+        return True
+    extra = (config.CFG.get("web") or {}).get("allowed_hosts") or []
+    return isinstance(extra, list) and host in {str(h).lower().rstrip(".") for h in extra}
+
+
+def origin_allowed(origin, host_header):
+    """A browser sends Origin with cross-site requests; it must be this server."""
+    if origin is None:
+        return True
+    parsed = urllib.parse.urlsplit(origin)
+    return (parsed.scheme in ("http", "https") and bool(parsed.netloc)
+            and parsed.netloc.lower() == (host_header or "").strip().lower())
 
 
 class _WebHandler(BaseHTTPRequestHandler):
@@ -54,10 +98,31 @@ class _WebHandler(BaseHTTPRequestHandler):
         return bool(tok) and bool(want) and secrets.compare_digest(tok, want)
 
     def _body(self):
+        """The JSON request body. Raises ValueError for a missing, negative or
+        oversized length so nobody can make the server buffer huge requests."""
         n = int(self.headers.get("Content-Length", 0))
+        if not 0 <= n <= MAX_BODY:
+            raise ValueError("bad length")
         return json.loads(self.rfile.read(n) or b"{}")
 
+    def _refused(self, post=False):
+        """Send 403 for requests from other web sites; True if refused."""
+        if not host_allowed(self.headers.get("Host")):
+            self._json({"ok": False, "error": "Open the remote using the server's IP address"}, 403)
+            return True
+        if post:
+            ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            # application/json can't be sent cross-site without a CORS check this
+            # server never approves, so other pages can't post here at all.
+            if (ctype != "application/json"
+                    or not origin_allowed(self.headers.get("Origin"), self.headers.get("Host"))):
+                self._json({"ok": False, "error": "forbidden"}, 403)
+                return True
+        return False
+
     def do_GET(self):
+        if self._refused():
+            return
         u = urllib.parse.urlparse(self.path)
         if u.path in ("/", "/index.html"):
             return self._send(200, MOBILE_HTML, "text/html; charset=utf-8")
@@ -93,7 +158,11 @@ class _WebHandler(BaseHTTPRequestHandler):
         return self._send(404, "not found", "text/plain")
 
     def do_POST(self):
+        if self._refused(post=True):
+            return
         u = urllib.parse.urlparse(self.path)
+        if u.path in ("/api/admin/pair", "/api/admin"):
+            return self._admin(u.path)
         if u.path == "/api/pair":
             try:
                 pin = str(self._body().get("pin", ""))
@@ -150,6 +219,23 @@ class _WebHandler(BaseHTTPRequestHandler):
             self.win.web_bridge.do.emit(body.get("kind", ""), body)
         return self._json({"ok": True})
 
+    def _admin(self, path):
+        """Server administration from another computer (headless server only)."""
+        controller = self.win
+        if not callable(getattr(controller, "admin_request", None)):
+            return self._send(404, "not found", "text/plain")
+        try:
+            body = self._body()
+        except (ValueError, OSError):
+            return self._json({"ok": False, "error": "bad body"}, 400)
+        if not isinstance(body, dict):
+            return self._json({"ok": False, "error": "bad body"}, 400)
+        if path == "/api/admin/pair":
+            return self._json(controller.admin_pair(body.get("code", "")))
+        if not controller.admin_authed(self.headers.get("X-Viz-Admin", "")):
+            return self._json({"ok": False, "error": "unauthorized"}, 401)
+        return self._json(controller.admin_request(body))
+
     def _art(self, key):
         """Poster image for a library item (fetched by the page with its token
         header, so <img> tags use blob URLs). Created lazily and cached."""
@@ -175,6 +261,8 @@ class _WebHandler(BaseHTTPRequestHandler):
             pass
 
     def do_HEAD(self):
+        if self._refused():
+            return
         u = urllib.parse.urlparse(self.path)
         if u.path.startswith("/media/"):
             return self._media(u.path[7:], head=True)

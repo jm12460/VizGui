@@ -8,22 +8,10 @@ import sys
 import tempfile
 
 
-TEMPLATE = Path(__file__).with_name("vizgui-server.service")
-
-
-def unit_string(value, *, command=False):
-    """Quote a literal systemd value, including specifier/command expansion."""
-    if any(c in value for c in "\n\r\0"):
-        raise ValueError("Service paths cannot contain newlines or NUL characters")
-    value = value.replace("%", "%%")
-    if not command:
-        # WorkingDirectory is a single literal path, not an argv expression:
-        # quotes would become part of the path. A trailing slash protects a
-        # directory name ending in whitespace or a line-continuation backslash.
-        return value + ("/" if value[-1:].isspace() or value.endswith("\\") else "")
-    # The executable (argv[0]) does not undergo environment substitution.
-    value = value.replace("\\", "\\\\").replace('"', '\\"')
-    return '"' + value + '"'
+# Share the unit text and quoting with the app's in-app installer. Importing
+# vizgui.service has no side effects (no config, logs or systemd calls).
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from vizgui.service import unit_string, unit_text  # noqa: E402
 
 
 def render(python, checkout=None):
@@ -60,17 +48,7 @@ def render(python, checkout=None):
     if checkout is not None and Path(result.stdout.strip()).resolve() != checkout / "vizgui/server.py":
         raise ValueError("Selected Python resolved a different VizGui checkout")
 
-    lines = TEMPLATE.read_text().splitlines()
-    output = []
-    for line in lines:
-        if line.startswith("ExecStart="):
-            if checkout is not None:
-                output.append("WorkingDirectory=" + unit_string(str(checkout)))
-            output.append("ExecStart=" + unit_string(python, command=True)
-                          + " -m vizgui.server --no-print-pin")
-        else:
-            output.append(line)
-    return "\n".join(output) + "\n"
+    return unit_text(python, checkout)
 
 
 def main(argv=None):

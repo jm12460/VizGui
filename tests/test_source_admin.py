@@ -315,3 +315,17 @@ def test_pairing_get_and_new(admin, monkeypatch):
     assert got["host"] == "10.0.0.140" and got["port"] == 8950
     new = source_admin.request("127.0.0.1", identity, "pairing_new")
     assert new["pin"] == "654321" and new["token"] == "test-new-token"
+
+
+def test_setup_server_vlc_option(admin):
+    identity, _, _, controller = admin
+    controller.targets_updated = Mock()
+    got = source_admin.request("127.0.0.1", identity, "setup_get")
+    assert got["ok"] and got["server_vlc"] is False
+    bad = source_admin.request("127.0.0.1", identity, "setup_save", revision=got["revision"],
+                               targets=got["targets"], tmdb_key="", server_vlc="yes")
+    assert not bad["ok"] and "server" not in config.CFG
+    saved = source_admin.request("127.0.0.1", identity, "setup_save", revision=got["revision"],
+                                 targets=got["targets"], tmdb_key="", server_vlc=True)
+    assert saved["ok"] and config.CFG["server"] == {"vlc": True}
+    assert source_admin.request("127.0.0.1", identity, "setup_get")["server_vlc"] is True

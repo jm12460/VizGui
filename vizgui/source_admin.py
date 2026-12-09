@@ -4,6 +4,7 @@ import errno
 import json
 import os
 import re
+import secrets
 import socket
 import socketserver
 import stat
@@ -20,6 +21,8 @@ from . import config, library, server_identity
 from .source_management import keep_smb_credentials, public_sources, validate_new_source
 
 MAX_REQUEST = 65536
+PASSWORD_ON_SERVER = ("Share passwords can only be entered on the server machine. "
+                      "Leave the password blank here, then set it in VizGui on the server.")
 SOCKET_NAME = "vizgui-source-admin.sock"
 SOCKET_SUFFIX_ENV = "VIZGUI_SOURCE_ADMIN_SUFFIX"
 
@@ -51,7 +54,7 @@ class SourceManager:
         self.revision = 0
         self.controller = controller
 
-    def handle(self, request, source=None, deadline=None):
+    def handle(self, request, source=None, deadline=None, local=True):
         if not isinstance(request, dict):
             return {"ok": False, "error": "Invalid request"}
         if deadline is not None and time.monotonic() >= deadline:
@@ -66,7 +69,32 @@ class SourceManager:
         if action == "setup_get":
             return {"ok": True, "targets": copy.deepcopy(config.CFG.get("targets", [])),
                     "tmdb_key": str((config.CFG.get("library") or {}).get("tmdb_key", "")),
+                    "server_vlc": (config.CFG.get("server") or {}).get("vlc") is True,
                     "revision": self.revision, "server": identity}
+        if action in ("admin_code_get", "admin_code_new"):
+            # The admin code is shown only on the server machine: never over
+            # the network, where it would let anyone who sees it pair.
+            if not local:
+                return {"ok": False, "error": "Available only on the server machine"}
+            web = config.CFG.get("web") or {}
+            if action == "admin_code_new" or not web.get("admin_code") or not web.get("admin_token"):
+                # Created the first time someone looks, never at startup.
+                updated = copy.deepcopy(config.CFG)
+                updated.setdefault("web", {})
+                if action == "admin_code_new":
+                    updated["web"]["admin_code"] = config.new_admin_code()
+                    updated["web"]["admin_token"] = secrets.token_urlsafe(32)  # un-pairs admins
+                else:
+                    config.ensure_admin_secrets(updated)
+                try:
+                    config.save_config(updated)
+                except (OSError, ValueError, TypeError):
+                    return {"ok": False, "error": "Could not save server configuration"}
+                config.CFG = updated
+                web = updated["web"]
+                if self.controller is not None:
+                    self.controller.reset_admin_lockout()
+            return {"ok": True, "code": str(web.get("admin_code", "")), "server": identity}
         if action in ("pairing_get", "pairing_new"):
             if action == "pairing_new":
                 if self.controller is None:
@@ -120,8 +148,15 @@ class SourceManager:
             try:
                 updated["targets"] = validate_targets(request.get("targets"))
                 key = _setup_text(request.get("tmdb_key", ""))
+                server_vlc = request.get("server_vlc")
+                if server_vlc is not None and type(server_vlc) is not bool:
+                    raise ValueError("Invalid setting")
             except ValueError as exc:
                 return {"ok": False, "error": str(exc)}
+            if server_vlc is not None:
+                server_cfg = updated.get("server")
+                updated["server"] = dict(server_cfg) if isinstance(server_cfg, dict) else {}
+                updated["server"]["vlc"] = server_vlc     # applies when the server restarts
             lib_cfg = updated.get("library")
             updated["library"] = dict(lib_cfg) if isinstance(lib_cfg, dict) else {}
             key_changed = updated["library"].get("tmdb_key", "") != key.strip()
@@ -188,6 +223,32 @@ def _same_user(connection):
     return uid == os.getuid()
 
 
+def dispatch(controller, manager, request, *, local):
+    """Validate and run one admin request on the controller's owner thread.
+    Shared by the local socket and authenticated network administration."""
+    try:
+        if not isinstance(request, dict):
+            raise ValueError("Invalid request")
+        source = (validate_new_source(request.get("source"))
+                  if request.get("action") in ("add", "edit") else None)
+        if (not local and source is not None and source.get("kind") == "smb"
+                and source["smb"].get("password")):
+            # Network administration is not encrypted, so a typed password
+            # would cross the network readable. Passwords are entered on the
+            # server machine; a blank one keeps the saved password.
+            return {"ok": False, "error": PASSWORD_ON_SERVER}
+        deadline = time.monotonic() + 10
+        return controller.call(manager.handle, request, source, deadline, local,
+                               timeout=12)
+    except (ValueError, TypeError):
+        return {"ok": False, "error": "Invalid source or request"}
+    except TimeoutError:
+        return {"ok": False, "outcome": "uncertain",
+                "error": "Result uncertain; refresh before retrying"}
+    except Exception:
+        return {"ok": False, "error": "Source administration unavailable"}
+
+
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self):
         try:
@@ -200,18 +261,12 @@ class _Handler(socketserver.StreamRequestHandler):
             request = json.loads(line)
             if not isinstance(request, dict):
                 return
-            source = (validate_new_source(request.get("source"))
-                      if request.get("action") in ("add", "edit") else None)
-            deadline = time.monotonic() + 10
-            response = self.server.controller.call(self.server.manager.handle, request, source,
-                                                   deadline, timeout=12)
+        except OSError:
+            return
         except (ValueError, TypeError):
             response = {"ok": False, "error": "Invalid source or request"}
-        except TimeoutError:
-            response = {"ok": False, "outcome": "uncertain",
-                        "error": "Result uncertain; refresh before retrying"}
-        except Exception:
-            response = {"ok": False, "error": "Source administration unavailable"}
+        else:
+            response = dispatch(self.server.controller, self.server.manager, request, local=True)
         self.wfile.write(json.dumps(response).encode() + b"\n")
 
 
@@ -244,7 +299,7 @@ def start(controller):
             os.unlink(path)
         server = _Server(path, _Handler)
         server.controller = controller
-        server.manager = SourceManager(controller)
+        server.manager = getattr(controller, "source_manager", None) or SourceManager(controller)
         os.chmod(path, 0o600)
         identity = os.lstat(path)
         thread = threading.Thread(target=server.serve_forever, daemon=True)

@@ -1081,6 +1081,10 @@ class MainWindow(QMainWindow):
             dialog.raise_()
             dialog.activateWindow()
             return
+        from .admin_pairing import ensure_admin
+        ensure_admin(self, self.remote_controller.client, self._show_server_sources)
+
+    def _show_server_sources(self):
         from .server_sources import ServerSourcesDialog
         dialog = ServerSourcesDialog(self.remote_controller, self)
         self._sources_dialog = dialog

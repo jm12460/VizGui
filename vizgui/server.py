@@ -6,6 +6,7 @@ completion back to the owner thread. No Qt event loop or QApplication required.
 """
 import argparse
 import errno
+import secrets
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import logging
@@ -20,6 +21,7 @@ try:
     from . import config
 except RuntimeError as exc:
     raise SystemExit(f"VizGui server cannot start: {exc}") from None
+from .attempts import AttemptLimiter
 from .engine import Engine
 from .playback import TARGET_FACTORIES, TargetCapabilities, VlcTarget
 from .net import local_ip
@@ -28,24 +30,31 @@ from .webremote import start_web_server
 from . import source_admin, platforms, server_handoff
 
 
-DEV_SERVER_VLC_ENV = "VIZGUI_DEV_SERVER_VLC"
+DEV_SERVER_VLC_ENV = "VIZGUI_DEV_SERVER_VLC"   # older opt-in, still honored
 
 
 def _dev_server_vlc_enabled():
-    return os.environ.get(DEV_SERVER_VLC_ENV) == "1"
+    """VLC on the server machine: Setup's "Play VLC on the server" option."""
+    return (os.environ.get(DEV_SERVER_VLC_ENV) == "1"
+            or (config.CFG.get("server") or {}).get("vlc") is True)
 
 
 def _configure_dev_server_targets():
-    """Expose VLC to this server only when the development opt-in is explicit."""
+    """Expose VLC to this server only when it is turned on."""
     if not _dev_server_vlc_enabled():
         return
     if not platforms.has_vlc():
-        log.warning("Dev VLC target requested, but VLC is not installed")
+        log.warning("VLC on the server is on, but VLC is not installed")
         return
     targets = config.CFG.setdefault("targets", [])
     if not any(target.get("type") == "vlc" for target in targets):
-        targets.append({"type": "vlc", "name": "VLC (dev server)"})
-        log.info("Development VLC playback target enabled")
+        targets.append({"type": "vlc", "name": "VLC (server)"})
+        log.info("VLC playback on the server enabled")
+        try:
+            # Keep disk and memory equal: local Setup refuses to save otherwise.
+            config.save_config(config.CFG)
+        except Exception:
+            log.warning("Could not save the server VLC target")
 
 
 def _server_managed_target(target, adapter):
@@ -70,6 +79,9 @@ class HeadlessController:
         self.stop_event = threading.Event()
         self.workers = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vizgui-io")
         self.engine = Engine(run_async=self.run_async, on_status=self.on_status)
+        # One manager (and revision) for local-socket and network administration.
+        self.source_manager = source_admin.SourceManager(self)
+        self._admin_attempts = AttemptLimiter()
         vlc_target = self.engine.targets.get("vlc")
         if _dev_server_vlc_enabled() and isinstance(vlc_target, VlcTarget):
             vlc_target.capabilities = replace(vlc_target.capabilities,
@@ -116,6 +128,34 @@ class HeadlessController:
         if not ok:
             raise value
         return value
+
+    # ---- administration from another computer (HTTP threads) ----
+    def admin_pair(self, code):
+        """Exchange the admin code (shown only on the server machine) for the
+        admin token. Repeated wrong codes make the next try wait; making a new
+        code clears the wait."""
+        digits = "".join(c for c in str(code) if c.isdigit())
+        web = config.CFG.get("web") or {}
+        want = "".join(c for c in str(web.get("admin_code", "")) if c.isdigit())
+        refused = self._admin_attempts.check(
+            lambda: bool(digits and want and web.get("admin_token")
+                         and secrets.compare_digest(digits, want)))
+        if refused:
+            if refused.get("locked"):
+                log.warning("admin pairing paused after repeated wrong codes")
+            return refused
+        return {"ok": True, "admin_token": web["admin_token"]}
+
+    def reset_admin_lockout(self):
+        self._admin_attempts.reset()
+
+    def admin_authed(self, token):
+        want = (config.CFG.get("web") or {}).get("admin_token", "")
+        return (isinstance(token, str) and bool(token) and isinstance(want, str)
+                and bool(want) and secrets.compare_digest(token, want))
+
+    def admin_request(self, request):
+        return source_admin.dispatch(self, self.source_manager, request, local=False)
 
     # Interface consumed by the existing HTTP handler.
     def web_status(self):

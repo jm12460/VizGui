@@ -76,8 +76,8 @@ def test_pair_lockout_after_five():
     with mock.patch.object(E.config, "CFG", CFG):
         for _ in range(5):
             assert e.web_pair("000000")["ok"] is False
-        assert e.web_pair("123456") == {"ok": False, "locked": True}   # locked out
-    assert e._pair_locked is True
+        r = e.web_pair("123456")                 # right PIN, but must wait
+    assert r["ok"] is False and r["locked"] is True and r["retry_after"] == 60
 
 
 def test_pair_success_resets_fails():
@@ -85,7 +85,7 @@ def test_pair_success_resets_fails():
     with mock.patch.object(E.config, "CFG", CFG):
         e.web_pair("000000")
         r = e.web_pair("123456")
-    assert r == {"ok": True, "token": "tok"} and e._pair_fails == 0
+    assert r == {"ok": True, "token": "tok"} and e._pair_attempts.fails == 0
 
 
 def test_web_history_excludes_only_currently_playing_item():
@@ -343,3 +343,35 @@ def test_casting_again_after_a_takeover_owns_the_receiver():
         assert e._foreign_content == "http://other/b"
         e.cast("/m/ep1.mkv", 310)
     assert e._foreign_content is None and e._now_path == "/m/ep1.mkv"
+
+
+def test_repeated_receiver_errors_suggest_power_cycling_the_tv():
+    """A receiver wedged after an interrupted stream fails every new stream."""
+    def fail_once(e):
+        with mock.patch.object(E.history, "record"), \
+             mock.patch.object(E.history, "clear_current"), \
+             mock.patch.object(E.history, "mark_finished"), \
+             mock.patch.object(E.media, "next_file", return_value=None):
+            e._poll_done({"idle": True, "busy": False})
+    first = _live_engine(pos=25)
+    fail_once(first)
+    assert "unplug" not in first._message
+    again = _live_engine(pos=40)
+    again._early_stops = list(first._early_stops)     # same engine, next stream
+    fail_once(again)
+    assert "unplug the TV for 30 seconds" in again._message
+
+
+def test_early_stop_hint_forgets_old_failures_and_resets_after_a_full_item():
+    e = _live_engine(pos=25)
+    with mock.patch.object(E.time, "monotonic", return_value=0):
+        assert e._note_early_stop() is False
+    with mock.patch.object(E.time, "monotonic", return_value=E.Engine.EARLY_STOP_WINDOW + 1):
+        assert e._note_early_stop() is False          # the first is too old
+    e2 = _live_engine(pos=425)                        # reaches the end
+    e2._early_stops = [E.time.monotonic()]
+    with mock.patch.object(E.history, "record"), \
+         mock.patch.object(E.history, "clear_current"), \
+         mock.patch.object(E.media, "next_file", return_value=None):
+        e2._poll_done({"idle": True, "busy": False})
+    assert e2._early_stops == []
