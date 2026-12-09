@@ -30,6 +30,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the very first scan, a source change, or ⟳ Rescan waits.
 
 ### Fixed
+- When another computer or phone casts to the TV during playback, VizGui now
+  saves your place and lets go instead of recording the other video's progress
+  into your episode (which could lose your place or mark it watched) and then
+  casting your next episode over it when the other video ended.
 - When the TV stops a stream well before the end (e.g. "Something went wrong"
   after a resume), VizGui keeps your place and reports it instead of treating
   the episode as finished and auto-playing the next one.
