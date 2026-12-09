@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 from .. import config
 from .. import health
 from .. import history
+from .. import server_handoff
 from ..config import load_config
 from ..paths import VIDEO_GLOBS, log
 from ..sources import source_path
@@ -56,6 +57,8 @@ def qr_pixmap(data, box=8, border=3):
     painter.end()
     return QPixmap.fromImage(img)
 
+
+HANDOFF_POLL_MS = 3000   # check for a VizGui server waiting for our port
 
 class MainWindow(QMainWindow):
     def __init__(self, remote_controller=None, playback_role="owner",
@@ -316,13 +319,56 @@ class MainWindow(QMainWindow):
             self.engine.poll_tv()
             self.engine.poll_cast()
             if observer_client is not None:
-                from ..remote_controller import RemoteController
-                self.observer_controller = RemoteController(observer_client, self)
-                self.observer_controller.status_changed.connect(self._observer_status)
-                self.observer_controller.connection_changed.connect(
-                    self._observer_connection_changed)
-                self.observer_controller.start()
+                self._start_observer(observer_client)
+            elif self.httpd is not None:
+                # We own playback and hold the remote port; a VizGui server
+                # started meanwhile waits for us to hand over.
+                self._handoff_noted = False
+                self._handoff_timer = QTimer(self)
+                self._handoff_timer.timeout.connect(self._check_server_handoff)
+                self._handoff_timer.start(HANDOFF_POLL_MS)
         self.statusBar().showMessage("Ready", 3000)
+
+    def _start_observer(self, client):
+        from ..remote_controller import RemoteController
+        self.observer_controller = RemoteController(client, self)
+        self.observer_controller.status_changed.connect(self._observer_status)
+        self.observer_controller.connection_changed.connect(
+            self._observer_connection_changed)
+        self.observer_controller.start()
+
+    def _check_server_handoff(self):
+        """Hand playback to a VizGui server waiting for our port: at once when
+        idle, otherwise once Cast/network playback here ends. VLC on this PC
+        stays independent and keeps working."""
+        if self.httpd is None or self.engine.playback_role != "owner":
+            self._handoff_timer.stop()
+            return
+        port = self.httpd.server_address[1]
+        if not server_handoff.waiting(port):
+            return
+        e = self.engine
+        if e.target != "vlc" and (e._now_path or e._casting):
+            if not self._handoff_noted:
+                self._handoff_noted = True
+                self._status("A VizGui server is waiting to start. It takes over the TV "
+                             "when playback here ends.")
+            return
+        self._handoff_timer.stop()
+        httpd, self.httpd = self.httpd, None
+
+        def release():
+            httpd.shutdown()
+            httpd.server_close()
+        run_async(release)
+        e.playback_role = "observer"
+        from ..server_client import ServerClient
+        self._start_observer(ServerClient(port=port))
+        log.info("handed playback to the VizGui server waiting for port %s", port)
+        self.web_label.setText("📱 Phone remote: served by the VizGui server")
+        self._status("The VizGui server started and now controls the TV. Reopen VizGui "
+                     "and choose Connect to Server for full control.")
+        self._render()
 
     def _remote_connection_changed(self, connected):
         if connected:
@@ -1201,6 +1247,7 @@ class MainWindow(QMainWindow):
         if self.httpd:
             try:
                 self.httpd.shutdown()
+                self.httpd.server_close()
             except Exception:
                 pass
         super().closeEvent(event)

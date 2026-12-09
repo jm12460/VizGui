@@ -30,6 +30,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the very first scan, a source change, or ⟳ Rescan waits.
 
 ### Fixed
+- A desktop app opened while the server was down no longer blocks the server
+  until it closes: the server waits for the port, and the app hands playback
+  over (immediately when idle, otherwise when its Cast playback ends) and keeps
+  showing the server's playback.
 - When another computer or phone casts to the TV during playback, VizGui now
   saves your place and lets go instead of recording the other video's progress
   into your episode (which could lose your place or mark it watched) and then

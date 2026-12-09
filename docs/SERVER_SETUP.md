@@ -154,6 +154,13 @@ this way is a child of the server and closes if the server restarts.
 - Closing a connected GUI leaves the server and playback running. A GUI network
   outage preserves its last view, blocks commands while disconnected, and
   retries automatically. This does not restart the server or media stream.
+- If the desktop app was opened while the server was down, the app owns
+  playback and holds the remote port. The server then waits instead of failing,
+  and the app hands over on its own: at once when idle, or when its Cast
+  playback ends. The app keeps watching the server's playback; reopen it and
+  choose Connect to Server for full control.
+- Another device casting to the TV releases the server's item with its place
+  saved; the server never records that session or auto-advances past it.
 - Stopping the server also removes its media-serving process. The TV may keep
   playing buffered data briefly, then stop. Seamless playback through a server
   outage is not currently provided.
