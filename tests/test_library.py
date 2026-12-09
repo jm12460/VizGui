@@ -318,3 +318,26 @@ def test_library_api_overview_show_and_art(lib_server):
         with pytest.raises(urllib.error.HTTPError) as err:
             get(base + "/api/art?key=" + bad)
         assert err.value.code == 404
+
+
+def test_cast_selected_plays_library_selection():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from vizgui.ui.library import LibraryView
+    from vizgui.ui.mainwindow import MainWindow
+    ep = {"path": "/m/S03E11.mkv", "pos": 300}
+    item = Mock(); item.data.return_value = ep
+    view = SimpleNamespace(stack=Mock(), _movie=None, episodes=Mock(), play_requested=Mock())
+    view.stack.currentIndex.return_value = 1
+    view.episodes.currentItem.return_value = item
+    view._play_selected = lambda: LibraryView._play_selected(view)
+    view._play_episode = lambda e: LibraryView._play_episode(view, e)
+    assert LibraryView.play_current(view)
+    view.play_requested.emit.assert_called_once_with("/m/S03E11.mkv", 300)
+    view.stack.currentIndex.return_value = 0          # home page: nothing selected
+    assert not LibraryView.play_current(view)
+    win = SimpleNamespace(library=Mock(), media_stack=Mock(), _status=Mock())
+    win.media_stack.currentWidget.return_value = win.library
+    win.library.play_current.return_value = False
+    MainWindow.cast_selected(win)
+    win._status.assert_called_once()

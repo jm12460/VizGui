@@ -814,6 +814,10 @@ class MainWindow(QMainWindow):
         show_dialog(box, selected)
 
     def cast_selected(self):
+        if self.media_stack.currentWidget() is self.library:
+            if not self.library.play_current():
+                self._status("Open a show or movie and pick an episode first")
+            return
         if self.connected_mode:
             if self.browse_stack.currentWidget() is self.remote_tree:
                 path = self.remote_tree.selected_video()

@@ -520,3 +520,16 @@ class LibraryView(QWidget):
         w = self.episodes.currentItem()
         if w is not None:
             self._play_episode(w.data(DATA_ROLE))
+
+    def play_current(self):
+        """Cast selected: play what the show/movie page has highlighted -> played?"""
+        if self.stack.currentIndex() != 1:
+            return False
+        if self._movie:
+            self._play_next()
+            return True
+        w = self.episodes.currentItem()
+        if w is not None and w.data(DATA_ROLE):
+            self._play_selected()
+            return True
+        return False
