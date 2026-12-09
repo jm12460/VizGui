@@ -29,7 +29,7 @@ def fetch(url, *, data=None, headers=None, method=None):
 
 def ticket(base, path, token='secret'):
     body = json.dumps({'path': str(path)}).encode()
-    with fetch(base + '/api/media', data=body, headers={'X-Viz-Token': token}) as response:
+    with fetch(base + '/api/media', data=body, headers={'X-Viz-Token': token, 'Content-Type': 'application/json'}) as response:
         return json.load(response)['url']
 
 

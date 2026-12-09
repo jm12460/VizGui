@@ -50,6 +50,23 @@ def ensure_web_secrets(cfg):
     return changed
 
 
+def ensure_admin_secrets(cfg):
+    """Server only: managing it from another computer uses a separate, longer
+    code shown only on the server machine, exchanged once for the admin token."""
+    w = cfg.setdefault("web", {"enabled": True, "port": 8950})
+    changed = False
+    if not w.get("admin_token"):
+        w["admin_token"] = secrets.token_urlsafe(32); changed = True
+    if not w.get("admin_code"):
+        w["admin_code"] = new_admin_code(); changed = True
+    return changed
+
+
+def new_admin_code():
+    n = f"{secrets.randbelow(10 ** 8):08d}"
+    return f"{n[:4]}-{n[4:]}"
+
+
 # True when this launch created the config from scratch (no file existed) —
 # the app uses it to open the setup wizard on a genuine first run.
 FRESH_INSTALL = False

@@ -22,6 +22,7 @@ from ..smartcast import sc_pair_start, sc_pair_finish
 from ..net import local_ip, lan_cidr
 from ..qtasync import run_async
 from .. import platforms
+from .. import service
 from ..appearance import load as load_appearance, save as save_appearance
 
 
@@ -57,9 +58,10 @@ class SmbDialog(QDialog):
     """Collect SMB share details; result() returns a source config entry.
     With ``source`` (an existing entry or its public listing), pre-fills it for
     editing; a blank password then means "keep the saved one"."""
-    def __init__(self, parent=None, source=None):
+    def __init__(self, parent=None, source=None, password_here=True):
         super().__init__(parent)
         self.editing = source is not None
+        self.password_here = password_here
         self.setWindowTitle("Edit SMB share" if self.editing else "Add SMB share")
         form = QFormLayout(self)
         self.server = QLineEdit(); self.server.setPlaceholderText("nas.local or 192.168.1.50")
@@ -88,6 +90,14 @@ class SmbDialog(QDialog):
             # them): blank fields keep whatever is saved.
             for w in (self.user, self.domain, self.password):
                 w.setPlaceholderText("(unchanged — type to replace)")
+        if not password_here:
+            # The server is on another computer and the link isn't encrypted.
+            self.password.setEnabled(False)
+            self.password.setPlaceholderText("(enter on the server machine)")
+            self.guest.toggled.connect(lambda _: self.password.setEnabled(False))
+            note = QLabel("For safety, share passwords are typed only on the server machine.")
+            note.setWordWrap(True)
+            form.addRow("", note)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
         form.addRow(bb)
@@ -108,7 +118,7 @@ class SmbDialog(QDialog):
             return None
         smb = {"server": server, "share": share, "guest": self.guest.isChecked(),
                "user": self.user.text().strip(), "domain": self.domain.text().strip(),
-               "password": self.password.text()}
+               "password": self.password.text() if self.password_here else ""}
         return {"name": self.name.text().strip() or share, "kind": "smb", "smb": smb}
 
 
@@ -159,6 +169,7 @@ class SetupDialog(QDialog):
         else:
             self._add_server_web_tab(tabs)
         self._add_library_tab(tabs)
+        self._add_service_tab(tabs)
 
     def _add_sources_tab(self, tabs):
         # ---- Sources tab ----
@@ -315,6 +326,299 @@ class SetupDialog(QDialog):
                 "Generate a fresh PIN and QR?\n\nThis un-pairs every phone that's "
                 "currently connected — they'll each need to scan or enter the new code "
                 "again.", rotate)
+
+    def _add_service_tab(self, tabs):
+        """Install and control the background server (systemd user service)."""
+        w = QWidget(); v = QVBoxLayout(w)
+        v.addWidget(QLabel("Background server"))
+        intro = QLabel(
+            "Keeps casting with this window closed, starts when you log in, and "
+            "serves the phone remote. After installing, reopen VizGui and choose "
+            "Connect to Server to control it.")
+        intro.setObjectName("dim"); intro.setWordWrap(True); v.addWidget(intro)
+        self.svc_status = QLabel("Checking…"); self.svc_status.setWordWrap(True)
+        v.addWidget(self.svc_status)
+        row = QHBoxLayout()
+        self.b_svc_install = QPushButton("Install and start")
+        self.b_svc_install.clicked.connect(self._service_install)
+        self.b_svc_restart = QPushButton("Restart")
+        self.b_svc_restart.clicked.connect(lambda: self._service_control("restart"))
+        self.b_svc_startstop = QPushButton("Stop")
+        self.b_svc_startstop.clicked.connect(self._service_start_stop)
+        self.b_svc_remove = QPushButton("Remove")
+        self.b_svc_remove.clicked.connect(self._service_remove)
+        for b in (self.b_svc_install, self.b_svc_restart, self.b_svc_startstop,
+                  self.b_svc_remove):
+            row.addWidget(b)
+        row.addStretch(1)
+        v.addLayout(row)
+        self.srv_vlc = QCheckBox("Play VLC on the server machine")
+        self.srv_vlc.setToolTip("Adds a VLC target that opens on the computer running the "
+                                "server. Takes effect when the server restarts.")
+        self.srv_vlc.setChecked((config.CFG.get("server") or {}).get("vlc") is True
+                                if self.server is None else False)
+        v.addWidget(self.srv_vlc)
+        hint = QLabel("Restarting or stopping the server interrupts anything it is playing. "
+                      "To keep it running without logging in, run "
+                      "'loginctl enable-linger' once.")
+        hint.setObjectName("status"); hint.setWordWrap(True); v.addWidget(hint)
+
+        v.addWidget(QLabel("Other computers"))
+        coderow = QHBoxLayout()
+        self.admin_code_lbl = QLabel("Admin code:  checking…")
+        self.b_admin_eye = QPushButton("👁"); self.b_admin_eye.setFixedWidth(40)
+        self.b_admin_eye.setToolTip("Hold to reveal the admin code")
+        self.b_admin_eye.pressed.connect(lambda: self._show_admin_code(True))
+        self.b_admin_eye.released.connect(lambda: self._show_admin_code(False))
+        self.b_admin_new = QPushButton("New code")
+        self.b_admin_new.setToolTip("New admin code — other computers must enter it again")
+        self.b_admin_new.clicked.connect(self._new_admin_code)
+        coderow.addWidget(self.admin_code_lbl); coderow.addWidget(self.b_admin_eye)
+        coderow.addStretch(1); coderow.addWidget(self.b_admin_new)
+        v.addLayout(coderow)
+        remoterow = QHBoxLayout()
+        self.remote_lbl = QLabel(); self.remote_lbl.setObjectName("dim")
+        self.b_remote_add = QPushButton("Connect to a server on another computer…")
+        self.b_remote_add.clicked.connect(self._add_remote_server)
+        self.b_remote_forget = QPushButton("Forget")
+        self.b_remote_forget.clicked.connect(self._forget_remote_server)
+        remoterow.addWidget(self.remote_lbl, 1); remoterow.addWidget(self.b_remote_add)
+        remoterow.addWidget(self.b_remote_forget)
+        v.addLayout(remoterow)
+        other = QLabel("A desktop on another computer connects with the phone PIN, and "
+                       "enters the admin code once to manage sources, TVs and pairing. "
+                       "Phones can only control playback.")
+        other.setObjectName("status"); other.setWordWrap(True); v.addWidget(other)
+        v.addStretch(1)
+        self._svc = None
+        self._admin_code = None
+        tabs.addTab(w, "Server")
+        self._refresh_remote_row()
+        remote = self.server is not None and not self.server.client.local
+        if remote:
+            self.svc_status.setText(f"This server runs on {self.server.client.host}; its "
+                                    "background service is managed on that computer.")
+            self._service_buttons(None)
+            self.b_svc_install.setEnabled(False)
+        elif service.supported():
+            self._service_refresh()
+        else:
+            self.svc_status.setText("The background server needs Linux with systemd.")
+            self._service_buttons(None)
+        self._load_admin_code(remote)
+
+    # ---- admin code (server machine only) and remote servers ----
+    def _local_admin_call(self, action, callback):
+        """Ask the server on this machine (connected or not) over its local socket."""
+        if self.server is not None:
+            self._server_call(action, callback)
+            return
+
+        def work():
+            from ..server_client import ServerClient
+            try:
+                client = ServerClient()
+                info = client.connection_status().get("server") or {}
+                return client.manage_sources(info, action)
+            except Exception as exc:
+                return {"ok": False, "error": str(exc)}
+
+        def done(result):
+            if not getattr(self, "_popup_closed", False):
+                callback(result if isinstance(result, dict) else {"ok": False})
+        run_async(work, done)
+
+    def _load_admin_code(self, remote=False):
+        for b in (self.b_admin_eye, self.b_admin_new):
+            b.setEnabled(False)
+        if remote:
+            self.admin_code_lbl.setText("Admin code: shown on the server machine")
+            return
+
+        def loaded(result):
+            if result.get("ok") is True and result.get("code"):
+                self._admin_code = result["code"]
+                self._show_admin_code(False)
+                for b in (self.b_admin_eye, self.b_admin_new):
+                    b.setEnabled(True)
+            else:
+                self.admin_code_lbl.setText("Admin code: start the background server to see it")
+        self._local_admin_call("admin_code_get", loaded)
+
+    def _show_admin_code(self, reveal):
+        code = self._admin_code if reveal and self._admin_code else "••••-••••"
+        self.admin_code_lbl.setText(f"Admin code:  {code}")
+
+    def _new_admin_code(self):
+        def rotate():
+            def done(result):
+                if result.get("ok") is True and result.get("code"):
+                    self._admin_code = result["code"]
+                    self._show_admin_code(False)
+                else:
+                    message(self, "New admin code", "The server did not make a new code:\n"
+                            + str(result.get("error", "unknown error")), QMessageBox.Warning)
+            self._local_admin_call("admin_code_new", done)
+        confirm(self, "New admin code",
+                "Make a new admin code? Other computers that manage this server will "
+                "need to enter the new code.", rotate)
+
+    def _refresh_remote_row(self):
+        saved = config.CFG.get("remote_server")
+        host = saved.get("host") if isinstance(saved, dict) else None
+        self.remote_lbl.setText(f"Saved server: {host}" if host else "")
+        self.b_remote_forget.setVisible(bool(host))
+
+    def _add_remote_server(self):
+        from ..server_client import parse_address
+
+        def got_address(text):
+            try:
+                host, port = parse_address(text)
+            except ValueError as exc:
+                message(self, "Connect to a server", str(exc), QMessageBox.Warning)
+                return
+            text_input(self, "Connect to a server",
+                       f"Phone PIN for {host} (on the server machine: Setup → Phone Remote):",
+                       lambda pin: self._pair_remote(host, port, pin))
+        text_input(self, "Connect to a server",
+                   "Address of the computer running the VizGui server (e.g. 192.168.1.20):",
+                   got_address)
+
+    def _pair_remote(self, host, port, pin):
+        def work():
+            from ..server_client import ServerClient, remember_remote
+            client = ServerClient(host=host, port=port, token="")
+            try:
+                result = client.pair(pin)
+                if result.get("ok") is not True:
+                    from ..attempts import wait_text
+                    return {"ok": False, "error": (
+                        f"Too many wrong PINs. Try again in {wait_text(result.get('retry_after'))}, "
+                        "or make a new PIN on the server." if result.get("locked")
+                        else "That PIN is not right.")}
+                if client.status().get("ok") is not True:
+                    return {"ok": False, "error": "The server did not accept the pairing."}
+                remember_remote(client)
+                return {"ok": True}
+            except Exception as exc:
+                return {"ok": False, "error": str(exc) or "Could not reach the server"}
+
+        def done(result):
+            if getattr(self, "_popup_closed", False):
+                return
+            if result.get("ok") is True:
+                self._refresh_remote_row()
+                message(self, "Connect to a server",
+                        f"Paired with {host}. Reopen VizGui and choose Connect to Server. "
+                        "Enter the admin code when you first change its settings.")
+            else:
+                message(self, "Connect to a server", result.get("error", "Could not pair."),
+                        QMessageBox.Warning)
+        run_async(work, done)
+
+    def _forget_remote_server(self):
+        def forget():
+            from ..server_client import forget_remote
+            try:
+                forget_remote()
+            except Exception as exc:
+                message(self, "Forget server", str(exc), QMessageBox.Warning)
+            self._refresh_remote_row()
+        confirm(self, "Forget server", "Forget the saved server on another computer?", forget)
+
+    def _service_buttons(self, st):
+        installed = bool(st and st["installed"])
+        self.b_svc_install.setEnabled(bool(st and st["supported"]))
+        self.b_svc_install.setText(
+            "Install and start" if not installed else
+            "Reinstall" if st["managed"] else "Replace custom service…")
+        for b in (self.b_svc_restart, self.b_svc_startstop, self.b_svc_remove):
+            b.setEnabled(installed)
+        self.b_svc_startstop.setText("Stop" if st and st["active"] == "active" else "Start")
+
+    def _service_refresh(self, note=""):
+        def shown(st):
+            if getattr(self, "_popup_closed", False) or not isinstance(st, dict):
+                return
+            self._svc = st
+            if not st["installed"]:
+                text = "Not installed."
+            else:
+                state = {"active": "Running", "activating": "Starting…",
+                         "failed": "Failed — check the server log"}.get(
+                             st["active"], "Stopped")
+                parts = [state]
+                if st["enabled"]:
+                    parts.append("starts when you log in")
+                if not st["managed"]:
+                    parts.append("custom service file")
+                elif not st["current"]:
+                    parts.append("this VizGui changed location or version — Reinstall")
+                text = " · ".join(parts)
+            self.svc_status.setText(text + (f"\n{note}" if note else ""))
+            self._service_buttons(st)
+        run_async(service.status, shown)
+
+    def _service_run(self, fn, label):
+        for b in (self.b_svc_install, self.b_svc_restart, self.b_svc_startstop,
+                  self.b_svc_remove):
+            b.setEnabled(False)
+        self.svc_status.setText(label)
+
+        def done(result):
+            if getattr(self, "_popup_closed", False):
+                return
+            ok, msg = result if isinstance(result, tuple) else (False, str(result))
+            self._service_refresh(msg if ok else f"⚠ {msg}")
+        run_async(fn, done)
+
+    def _service_install(self):
+        if self.server is None:
+            ok, reason = service.ready(config.CFG)
+            if not ok:
+                unsaved, _ = service.ready({"targets": self.targets,
+                                            "web": {"enabled": self.web_enabled.isChecked()}})
+                message(self, "Background server",
+                        "Save your changes first, then install." if unsaved else reason)
+                return
+        st = self._svc or {}
+        replace = st.get("installed") and not st.get("managed")
+
+        def go():
+            self._service_run(lambda: service.install(replace=bool(replace)),
+                              "Installing the background server…")
+        if replace:
+            confirm(self, "Background server",
+                    "Replace the existing custom service file with VizGui's own? "
+                    "Drop-in overrides you added are kept.", go)
+        elif st.get("active") == "active":
+            confirm(self, "Background server",
+                    "Reinstalling restarts the server and interrupts anything it is "
+                    "playing. Continue?", go)
+        else:
+            go()
+
+    def _service_control(self, action):
+        def go():
+            self._service_run(lambda: service.control(action),
+                              "Restarting…" if action == "restart" else
+                              "Stopping…" if action == "stop" else "Starting…")
+        if action == "start":
+            go()
+        else:
+            confirm(self, "Background server",
+                    f"{action.capitalize()} the server? Anything it is playing will stop.", go)
+
+    def _service_start_stop(self):
+        active = (self._svc or {}).get("active") == "active"
+        self._service_control("stop" if active else "start")
+
+    def _service_remove(self):
+        confirm(self, "Background server",
+                "Stop the background server and remove it from your login? Your "
+                "settings, library and history are kept.",
+                lambda: self._service_run(service.uninstall, "Removing…"))
 
     def _add_library_tab(self, tabs):
         # ---- Library tab ----
@@ -791,6 +1095,9 @@ class SetupDialog(QDialog):
         new_key = self.tmdb_key.text().strip()
         key_changed = new_key != lib.get("tmdb_key", "")
         lib["tmdb_key"] = new_key
+        if self.srv_vlc.isChecked() or "server" in config.CFG:
+            server_cfg = config.CFG.setdefault("server", {})
+            server_cfg["vlc"] = self.srv_vlc.isChecked()
         try:
             save_config(config.CFG)
             if key_changed:
@@ -819,6 +1126,12 @@ class SetupDialog(QDialog):
 
     def _load_server_setup(self):
         self.b_save.setEnabled(False)
+        from .admin_pairing import ensure_admin
+        ensure_admin(self, self.server.client, self._load_server_setup_now,
+                     lambda: self.tgt_status.setText(
+                         "Enter the server's admin code to change its settings."))
+
+    def _load_server_setup_now(self):
         self.tgt_status.setText("Loading the server's playback targets…")
 
         def loaded(result):
@@ -830,6 +1143,7 @@ class SetupDialog(QDialog):
             self._server_context = (result.get("server"), result.get("revision"))
             self.targets = result["targets"]
             self.tmdb_key.setText(str(result.get("tmdb_key", "")))
+            self.srv_vlc.setChecked(result.get("server_vlc") is True)
             self.b_save.setEnabled(True)
             self._refresh()
             self._autoscan()
@@ -854,7 +1168,8 @@ class SetupDialog(QDialog):
             self._save_appearance()
 
         self._server_call("setup_save", saved, server=server, revision=revision,
-                          targets=self.targets, tmdb_key=self.tmdb_key.text().strip())
+                          targets=self.targets, tmdb_key=self.tmdb_key.text().strip(),
+                          server_vlc=self.srv_vlc.isChecked())
 
     def _update_appearance_restart_warning(self, *_):
         current = (

@@ -155,3 +155,21 @@ def test_smb_mount_errors_do_not_expose_credentials(monkeypatch):
     for result in (webremote.web_browse(0, ""), webremote.web_search(0, "episode")):
         assert result == {"ok": False, "error": "Could not connect to SMB source"}
         assert "fake-secret" not in str(result)
+
+
+def test_host_allowed_only_for_this_server(monkeypatch):
+    monkeypatch.setattr(webremote.socket, "gethostname", lambda: "mediabox")
+    monkeypatch.setitem(webremote.config.CFG, "web", {"allowed_hosts": ["tv.home.arpa"]})
+    for ok in ("192.168.1.5:8950", "192.168.1.5", "[fe80::1]:8950", "localhost:8950",
+               "mediabox:8950", "MediaBox.local", "mediabox.lan:8950", "tv.home.arpa", None):
+        assert webremote.host_allowed(ok), ok
+    for bad in ("evil.example", "evil.example:8950", "mediabox.attacker.com",
+                "attacker.mediabox.com", "192.168.1.5.nip.io"):
+        assert not webremote.host_allowed(bad), bad
+
+
+def test_origin_must_match_host():
+    assert webremote.origin_allowed(None, "10.0.0.2:8950")
+    assert webremote.origin_allowed("http://10.0.0.2:8950", "10.0.0.2:8950")
+    assert not webremote.origin_allowed("http://evil.example", "10.0.0.2:8950")
+    assert not webremote.origin_allowed("null", "10.0.0.2:8950")

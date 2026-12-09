@@ -189,9 +189,14 @@ class ServerSourcesDialog(QDialog):
 
         show_dialog(dialog, finished)
 
+    def _password_here(self):
+        """Share passwords are only typed on the server machine itself."""
+        client = getattr(self.controller, "client", None)
+        return getattr(client, "local", True) is not False
+
     def _add_smb(self):
         context = self._context()
-        dialog = SmbDialog(self)
+        dialog = SmbDialog(self, password_here=self._password_here())
 
         def finished(result):
             if result == QDialog.Accepted:
@@ -210,7 +215,7 @@ class ServerSourcesDialog(QDialog):
         context = self._context()
         entry = self._entries[index]
         if entry.get("kind") == "smb":
-            dialog = SmbDialog(self, source=entry)
+            dialog = SmbDialog(self, source=entry, password_here=self._password_here())
 
             def finished(result):
                 if result != QDialog.Accepted:

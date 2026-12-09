@@ -587,6 +587,14 @@ class LibraryView(QWidget):
         it = self._movie or self.show_data
         if not it or not it.get("members"):
             return
+        client = getattr(self.provider, "client", None)
+        if client is not None:
+            from .admin_pairing import ensure_admin
+            ensure_admin(self, client, lambda: self._rename_dialog(it))
+        else:
+            self._rename_dialog(it)
+
+    def _rename_dialog(self, it):
         dlg = QDialog(self)
         dlg.setWindowTitle("Rename")
         form = QFormLayout(dlg)

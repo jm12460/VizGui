@@ -7,6 +7,20 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Servers on another computer:** a desktop pairs with a server by address and
+  phone PIN, is offered it at startup, and manages its sources, targets, Library
+  names and phone pairing after entering the server's admin code once. The code
+  is shown only on the server machine (Setup → Server, with New code), and
+  phones can never administer. Share passwords can only be typed on the server
+  machine, since this traffic isn't encrypted.
+- Setup → **Server** installs the background server as a systemd user service
+  (no root) and shows its state, with Restart, Stop/Start and Remove. Custom
+  service files are never replaced or deleted without asking.
+- **Play VLC on the server machine** is now a Setup option (standalone and
+  connected) instead of the `VIZGUI_DEV_SERVER_VLC=1` environment flag, which
+  still works.
+- After repeated mid-stream failures, VizGui suggests unplugging the TV for 30
+  seconds (receivers can get stuck after an interrupted stream).
 - Connected Setup has a **Phone Remote** tab: the server's PIN (hold to
   reveal), pairing QR, and New PIN & QR (the desktop switches to the new token).
 - Library title overrides: **✎ Rename…** on a show or movie page sets a custom
@@ -28,6 +42,18 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   disk (no SMB credentials in it) and shown at once on start, and stale scans
   refresh in the background — desktop and phone update when it finishes. Only
   the very first scan, a source change, or ⟳ Rescan waits.
+
+### Security
+- The web server refuses requests from other web sites: posts must be JSON
+  from the remote's own page, and requests must name the server by IP address,
+  `localhost` or its own host name (`web.allowed_hosts` adds others). A page you
+  visit can no longer burn pairing tries or reach the server through DNS
+  rebinding.
+- Request bodies are limited to 64 KB, so nobody on the network can make the
+  server buffer huge (or hang on negative-length) requests.
+- Wrong phone PINs and admin codes no longer lock pairing until a restart: after
+  five wrong tries each further try waits longer (1 minute, doubling, up to an
+  hour), which still makes guessing hopeless.
 
 ### Fixed
 - A desktop app opened while the server was down no longer blocks the server
