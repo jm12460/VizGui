@@ -12,6 +12,7 @@ from ..qtpopups import (show_dialog, message, confirm, text_input, item_input,
 from .. import config
 from ..config import save_config
 from ..sources import smb_mount
+from ..source_management import keep_smb_credentials
 from ..chromecast import scan_cast_devices
 from .. import airplay
 from ..helpers import discovery_plan
@@ -23,11 +24,42 @@ from .. import platforms
 from ..appearance import load as load_appearance, save as save_appearance
 
 
-class SmbDialog(QDialog):
-    """Collect SMB share details; result() returns a source config entry."""
-    def __init__(self, parent=None):
+class FolderDialog(QDialog):
+    """Name + folder path (with Browse…) for adding or editing a local source."""
+    def __init__(self, parent=None, *, title="Add folder", name="", path="",
+                 placeholder="/absolute/path"):
         super().__init__(parent)
-        self.setWindowTitle("Add SMB share")
+        self.setWindowTitle(title)
+        self.resize(560, 170)
+        form = QFormLayout(self)
+        self.name = QLineEdit(name); self.name.setPlaceholderText("(defaults to the folder name)")
+        self.path = QLineEdit(path); self.path.setPlaceholderText(placeholder)
+        form.addRow("Name:", self.name)
+        row = QHBoxLayout(); row.addWidget(self.path, 1)
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(lambda: directory_input(self, self.path.setText))
+        row.addWidget(browse)
+        form.addRow("Folder:", row)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
+        form.addRow(bb)
+
+    def result_source(self):
+        path = self.path.text().strip()
+        if not path:
+            return None
+        name = self.name.text().strip() or os.path.basename(path.rstrip("/\\")) or path
+        return {"kind": "local", "name": name, "path": path}
+
+
+class SmbDialog(QDialog):
+    """Collect SMB share details; result() returns a source config entry.
+    With ``source`` (an existing entry or its public listing), pre-fills it for
+    editing; a blank password then means "keep the saved one"."""
+    def __init__(self, parent=None, source=None):
+        super().__init__(parent)
+        self.editing = source is not None
+        self.setWindowTitle("Edit SMB share" if self.editing else "Add SMB share")
         form = QFormLayout(self)
         self.server = QLineEdit(); self.server.setPlaceholderText("nas.local or 192.168.1.50")
         self.share = QLineEdit(); self.share.setPlaceholderText("media")
@@ -45,9 +77,23 @@ class SmbDialog(QDialog):
         form.addRow("Domain:", self.domain)
         form.addRow("Password:", self.password)
         form.addRow("", self.guest)
+        if self.editing:
+            smb = source.get("smb") if isinstance(source.get("smb"), dict) else source
+            self.server.setText(smb.get("server", "")); self.share.setText(smb.get("share", ""))
+            self.name.setText(source.get("name", ""))
+            self.user.setText(smb.get("user", "")); self.domain.setText(smb.get("domain", ""))
+            self.guest.setChecked(bool(smb.get("guest")))
+            # Saved credentials may be hidden (server listings never include
+            # them): blank fields keep whatever is saved.
+            for w in (self.user, self.domain, self.password):
+                w.setPlaceholderText("(unchanged — type to replace)")
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
         form.addRow(bb)
+
+    def keeps_credentials(self):
+        """Editing: blank username/domain/password fields keep the saved ones."""
+        return self.editing and not self.guest.isChecked()
 
     def result_source(self):
         server = self.server.text().strip().strip("/\\")
@@ -119,8 +165,10 @@ class SetupDialog(QDialog):
         sb = QHBoxLayout()
         b_add = QPushButton("Add folder…"); b_add.clicked.connect(self._add_source)
         b_smb = QPushButton("Add NAS/SMB share…"); b_smb.clicked.connect(self._add_smb)
+        b_eds = QPushButton("Edit…"); b_eds.clicked.connect(self._edit_source)
         b_rms = QPushButton("Remove"); b_rms.clicked.connect(self._rm_source)
-        sb.addWidget(b_add); sb.addWidget(b_smb); sb.addWidget(b_rms); sb.addStretch(1)
+        sb.addWidget(b_add); sb.addWidget(b_smb); sb.addWidget(b_eds); sb.addWidget(b_rms)
+        sb.addStretch(1)
         sv.addLayout(sb)
         hint = QLabel("A folder is any local path or already-mounted drive. "
                       "Add NAS/SMB share connects to a NAS over the network (no mounting needed).")
@@ -382,6 +430,45 @@ class SetupDialog(QDialog):
             save_share()
 
         show_dialog(dlg, accepted)
+
+    def _edit_source(self):
+        i = self.src_list.currentRow()
+        if not 0 <= i < len(self.sources):
+            message(self, "Edit source", "Select a source first.")
+            return
+        old = self.sources[i]
+
+        def replace(src):
+            if 0 <= i < len(self.sources) and self.sources[i] is old:
+                self.sources[i] = src
+                self._refresh()
+                self.src_list.setCurrentRow(i)
+
+        if old.get("kind") == "smb":
+            dlg = SmbDialog(self, source=old)
+
+            def done(result):
+                if result != QDialog.Accepted:
+                    return
+                src = dlg.result_source()
+                if not src:
+                    message(self, "SMB", "Server and share are required.")
+                    return
+                replace(keep_smb_credentials(src, old, dlg.keeps_credentials()))
+        else:
+            dlg = FolderDialog(self, title="Edit folder", name=old.get("name", ""),
+                               path=old.get("path", ""))
+
+            def done(result):
+                if result != QDialog.Accepted:
+                    return
+                src = dlg.result_source()
+                if not src or not os.path.isdir(os.path.expanduser(src["path"])):
+                    message(self, "Edit folder", "Choose an existing folder.")
+                    return
+                replace({"name": src["name"], "path": os.path.expanduser(src["path"])})
+
+        show_dialog(dlg, done)
 
     def _rm_source(self):
         i = self.src_list.currentRow()

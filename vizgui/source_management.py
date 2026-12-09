@@ -45,6 +45,19 @@ def validate_new_source(source):
     return {"name": name or share, "kind": "smb", "smb": smb}
 
 
+def keep_smb_credentials(new, old, keep):
+    """An edited SMB source keeps each saved credential (username, domain,
+    password) left blank. They are never sent to clients, so an edit form
+    cannot show them for re-entry; switching to guest clears them."""
+    if (keep and new.get("kind") == "smb" and isinstance(old, dict)
+            and old.get("kind") == "smb" and not new["smb"].get("guest")):
+        saved = old.get("smb") or {}
+        new = {**new, "smb": {**new["smb"], **{
+            k: saved.get(k, "") for k in ("user", "domain", "password")
+            if not new["smb"].get(k)}}}
+    return new
+
+
 def public_sources(sources):
     """Expose only display information; never return SMB credentials or unknown fields."""
     result = []
@@ -53,7 +66,9 @@ def public_sources(sources):
                 "kind": "smb" if source.get("kind") == "smb" else "local"}
         if item["kind"] == "smb":
             smb = source.get("smb") or {}
-            item.update(server=smb.get("server", ""), share=smb.get("share", ""))
+            item.update(server=smb.get("server", ""), share=smb.get("share", ""),
+                        guest=bool(smb.get("guest")),
+                        has_credentials=bool(smb.get("user") or smb.get("password")))
         else:
             item["path"] = source.get("path", "")
         result.append(item)

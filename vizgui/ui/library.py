@@ -5,7 +5,7 @@ Data comes from a small provider so the same widget works standalone (local
 library + artwork modules) and connected (the server's /api/library)."""
 import math
 
-from PySide6.QtCore import Qt, QSize, QTimer, Signal
+from PySide6.QtCore import QSettings, Qt, QSize, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QHBoxLayout,
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..helpers import fmt_time
+from ..library import SORTS, sort_items
 from ..qtasync import run_async
 from ..qtpopups import show_dialog
 
@@ -199,7 +200,21 @@ class LibraryView(QWidget):
         self.b_rescan = QPushButton("⟳ Rescan")
         self.b_rescan.setToolTip("Look for new files and retry missing artwork")
         self.b_rescan.clicked.connect(lambda: self.load(refresh=True))
-        top.addWidget(self.search, 1); top.addWidget(self.b_rescan)
+        self.src_filter = QComboBox()
+        self.src_filter.setToolTip("Show the library from one source or all of them")
+        self.src_filter.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.src_filter.addItem("All sources", None)
+        self.src_filter.currentIndexChanged.connect(lambda _: self._render())
+        self.sort_box = QComboBox()
+        self.sort_box.setToolTip("Sort shows and movies")
+        self.sort_box.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        for mode, label in SORTS:
+            self.sort_box.addItem(label, mode)
+        saved = QSettings("vizgui", "library").value("sort", "title")
+        self.sort_box.setCurrentIndex(max(self.sort_box.findData(saved), 0))
+        self.sort_box.currentIndexChanged.connect(self._sort_changed)
+        top.addWidget(self.search, 1); top.addWidget(self.sort_box)
+        top.addWidget(self.src_filter); top.addWidget(self.b_rescan)
         hv.addLayout(top)
         self._filter_timer = QTimer(self); self._filter_timer.setSingleShot(True)
         self._filter_timer.setInterval(150); self._filter_timer.timeout.connect(self._render)
@@ -290,6 +305,7 @@ class LibraryView(QWidget):
                     for e in result.get("errors", [])]
             self.msg.setText(" · ".join(errs))
             self.msg.setVisible(bool(errs))
+            self._set_sources(result.get("sources") or [])
             self._render()
             key = getattr(self, "_reopen_movie", None)
             self._reopen_movie = None
@@ -298,6 +314,34 @@ class LibraryView(QWidget):
                 self.open_movie(movie)
 
         run_async(lambda: self._safe(self.provider.overview, refresh), done)
+
+    def _set_sources(self, sources):
+        """Refill the source filter if the server's source list changed."""
+        names = [s.get("name", "") for s in sources]
+        current = [self.src_filter.itemText(i) for i in range(1, self.src_filter.count())]
+        if names == current:
+            return
+        keep = self.src_filter.currentData()
+        self.src_filter.blockSignals(True)
+        self.src_filter.clear()
+        label = "All sources" if len(sources) != 1 else f"Source: {names[0]}"
+        self.src_filter.addItem(label, None)
+        if len(sources) > 1:
+            for s in sources:
+                self.src_filter.addItem(s.get("name", ""), s.get("i"))
+        i = self.src_filter.findData(keep) if keep is not None else 0
+        self.src_filter.setCurrentIndex(max(i, 0))
+        self.src_filter.blockSignals(False)
+
+    def _sort_changed(self, _):
+        QSettings("vizgui", "library").setValue("sort", self.sort_box.currentData())
+        self._render()
+
+    def source_name(self, src):
+        for s in (self.data or {}).get("sources") or []:
+            if s.get("i") == src:
+                return s.get("name", "")
+        return ""
 
     @staticmethod
     def _safe(fn, *a):
@@ -319,13 +363,18 @@ class LibraryView(QWidget):
             return
         words = self.search.text().lower().split()
 
+        src = self.src_filter.currentData()
+
         def ok(it):
+            if src is not None and it.get("src") != src:
+                return False
             hay = f"{it['title']} {it.get('year') or ''}".lower()
             return all(w in hay for w in words)
 
-        cont = [] if words else self.data.get("continue", [])
-        shows = [s for s in self.data.get("shows", []) if ok(s)]
-        movies = [m for m in self.data.get("movies", []) if ok(m)]
+        cont = [] if words else [c for c in self.data.get("continue", []) if ok(c)]
+        mode = self.sort_box.currentData()
+        shows = sort_items([s for s in self.data.get("shows", []) if ok(s)], mode)
+        movies = sort_items([m for m in self.data.get("movies", []) if ok(m)], mode)
         self._fill("continue", cont)
         self._fill("shows", shows)
         self._fill("movies", movies)
@@ -438,6 +487,7 @@ class LibraryView(QWidget):
         self.d_title.setText(m["title"])
         self.d_meta.setText(" · ".join(x for x in (
             str(m["year"]) if m.get("year") else "",
+            self.source_name(m.get("src")),
             "Watched" if m.get("finished") else (f"Stopped at {fmt_time(m['pos'])}" if m.get("pos") else ""),
         ) if x))
         self.d_over.setText("")
@@ -472,6 +522,7 @@ class LibraryView(QWidget):
             self.d_meta.setText(" · ".join(x for x in (
                 str(s["year"]) if s.get("year") else "",
                 f"{n_seasons} season{'s' if n_seasons != 1 else ''}",
+                s.get("source") or self.source_name(s.get("src")),
                 f"{s['watched']}/{s['total']} watched") if x))
             self.d_over.setText(s.get("overview") or "")
             n = s.get("next")

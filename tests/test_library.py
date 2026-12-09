@@ -445,3 +445,98 @@ def test_shows_grid_always_shows_episode_count():
     assert LibraryView._tile_text(v, watching, "shows") == "KOTH\n124 episodes"
     assert LibraryView._tile_text(v, watching, "continue") == "KOTH\nS03E11"
     assert LibraryView._tile_text(v, {**watching, "state": "done", "total": 1}, "shows") == "KOTH\n1 episode"
+
+
+def test_library_rescans_when_sources_change(media, tmp_path):
+    other = tmp_path / "other"
+    touch(other, "Solo Two 2002/Solo.Two.2002.mkv")
+    srcs = [{"path": media}]
+    lib = L.Library(sources=lambda: list(srcs), resolve=lambda s: s["path"],
+                    load_history=dict, clock=lambda: 0)          # TTL never expires
+    assert "Solo Two" not in {m["title"] for m in lib.overview()["movies"]}
+    srcs.append({"path": str(other)})
+    movies = {m["title"]: m for m in lib.overview()["movies"]}
+    assert movies["Solo Two"]["src"] == 1
+
+
+def test_web_library_lists_source_names(media):
+    lib = L.Library(sources=lambda: [{"path": media}], resolve=lambda s: s["path"],
+                    load_history=dict)
+    with mock.patch.object(config, "CFG", {"sources": [{"name": "Tank", "path": media}]}), \
+         mock.patch.object(webremote, "LIBRARY", lib):
+        data = webremote.web_library()
+        assert data["sources"] == [{"i": 0, "name": "Tank"}]
+        show = webremote.web_library_show(data["shows"][0]["key"])
+        assert show["source"] == "Tank"
+
+
+def test_desktop_source_filter(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    from vizgui.ui import library as UL
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(UL, "run_async", lambda fn, done=None: None)   # no art loads
+    view = UL.LibraryView(mock.Mock())
+    show = lambda k, src: {"key": k, "kind": "show", "title": k, "year": None, "src": src,
+                           "state": "new", "total": 1, "next": None, "members": ["/" + k]}
+    view.data = {"continue": [], "movies": [], "shows": [show("a", 0), show("b", 1)],
+                 "sources": [{"i": 0, "name": "Tank"}, {"i": 1, "name": "NAS"}]}
+    view._set_sources(view.data["sources"])
+    assert [view.src_filter.itemText(i) for i in range(view.src_filter.count())] == [
+        "All sources", "Tank", "NAS"]
+    view._render()
+    assert view.sections["shows"][1].count() == 2
+    view.src_filter.setCurrentIndex(2)
+    assert view.sections["shows"][1].count() == 1
+    assert view.source_name(1) == "NAS"
+    view._set_sources([{"i": 0, "name": "Tank"}])
+    assert view.src_filter.itemText(0) == "Source: Tank" and view.src_filter.count() == 1
+    view.deleteLater(); app.processEvents()
+
+
+def test_sort_items_modes():
+    items = [{"title": "Beta", "year": 2001, "added": 30, "last_ts": 0},
+             {"title": "alpha", "year": None, "added": 10, "last_ts": 5},
+             {"title": "Gamma 2", "year": 1999, "added": 20, "last_ts": 9},
+             {"title": "Gamma 10", "year": 2001, "added": 0, "last_ts": 0}]
+    t = lambda mode: [i["title"] for i in L.sort_items(items, mode)]
+    assert t("title") == ["alpha", "Beta", "Gamma 2", "Gamma 10"]
+    assert t("title_desc") == ["Gamma 10", "Gamma 2", "Beta", "alpha"]
+    assert t("added") == ["Beta", "Gamma 2", "alpha", "Gamma 10"]
+    assert t("watched") == ["Gamma 2", "alpha", "Beta", "Gamma 10"]
+    assert t("year_desc") == ["Beta", "Gamma 10", "Gamma 2", "alpha"]   # no year last
+    assert t("year") == ["Gamma 2", "Beta", "Gamma 10", "alpha"]
+    assert t("bogus") == t("title")
+
+
+def test_overview_reports_added_dates(media):
+    newest = os.path.join(media, "TV/Arc Show/[Grp][1-3] Arc 01 [1080p].mp4")
+    os.utime(newest, (2_000_000_000, 2_000_000_000))
+    lib = L.Library(sources=lambda: [{"path": media}], resolve=lambda s: s["path"],
+                    load_history=dict)
+    data = lib.overview()
+    arc = next(s for s in data["shows"] if s["title"] == "Arc Show")
+    assert arc["added"] == 2_000_000_000
+    assert all(m["added"] > 0 for m in data["movies"])
+    assert L.sort_items(data["shows"], "added")[0]["title"] == "Arc Show"
+
+
+def test_desktop_sort_box_sorts_and_saves(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    from vizgui.ui import library as UL
+    app = QApplication.instance() or QApplication([])
+    saved = {}
+    store = mock.Mock(value=lambda k, d=None: saved.get(k, d),
+                      setValue=lambda k, v: saved.__setitem__(k, v))
+    monkeypatch.setattr(UL, "QSettings", lambda *a: store)
+    monkeypatch.setattr(UL, "run_async", lambda fn, done=None: None)
+    view = UL.LibraryView(mock.Mock())
+    show = lambda k: {"key": k, "kind": "show", "title": k, "year": None, "src": 0,
+                      "state": "new", "total": 1, "next": None, "members": ["/" + k]}
+    view.data = {"continue": [], "movies": [], "shows": [show("a"), show("b")], "sources": []}
+    view._render()
+    grid = view.sections["shows"][1]
+    assert [grid.item(i).data(UL.KEY_ROLE) for i in range(2)] == ["a", "b"]
+    view.sort_box.setCurrentIndex(view.sort_box.findData("title_desc"))
+    assert [grid.item(i).data(UL.KEY_ROLE) for i in range(2)] == ["b", "a"]
+    assert saved["sort"] == "title_desc"
+    view.deleteLater(); app.processEvents()

@@ -71,6 +71,7 @@ header .t{font-weight:800;font-size:17px}
 .lsrch{display:flex;gap:8px;margin-bottom:6px}
 .lsrch .srch{flex:1;margin:0}
 .lsrch button{flex:none;width:46px}
+.lsrch select{flex:none;max-width:30%;text-overflow:ellipsis;padding:9px 6px}
 .lsec{color:#c9ced6;font-weight:800;font-size:16px;margin:16px 2px 10px}
 .lrow{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
 .lrow .tile{flex:0 0 31%;scroll-snap-align:start}
@@ -254,7 +255,7 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
 </div>
 
 <div id="v-library" class="view">
- <div class="lsrch"><input id="lsearch" class="srch" type="search" placeholder="Search shows and movies…" oninput="renderLibrary()" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button onclick="loadLibrary(true)" title="Rescan library">⟳</button></div>
+ <div class="lsrch"><input id="lsearch" class="srch" type="search" placeholder="Search shows and movies…" oninput="renderLibrary()" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><select id="lsort" onchange="try{localStorage.setItem('libsort',this.value)}catch(e){};renderLibrary()" aria-label="Sort"><option value="title">A–Z</option><option value="title_desc">Z–A</option><option value="added">Added</option><option value="watched">Watched</option><option value="year_desc">Newest</option><option value="year">Oldest</option></select><select id="lsrc" onchange="renderLibrary()" aria-label="Source"></select><button onclick="loadLibrary(true)" title="Rescan library">⟳</button></div>
  <div id="lbody"></div>
  <div id="lmsg" class="msg"></div>
 </div>
@@ -426,7 +427,22 @@ async function loadLibrary(refresh){const seq=++libSeq;const m=$('lmsg');
  const d=await api('/api/library'+(refresh?'?refresh=1':''));if(seq!==libSeq||d.__401)return;
  if(!d.ok){m.textContent=d.error||'Could not load the library.';return;}
  LIB=d;m.textContent=(d.errors||[]).map(e=>(e.name||'Source '+(e.src+1))+': '+e.error).join(' · ');
- if(refresh)ARTS={};renderLibrary();}
+ if(refresh)ARTS={};setLibSources(d.sources||[]);renderLibrary();}
+function setLibSources(srcs){const sel=$('lsrc');const keep=sel.value;
+ const names=srcs.map(s=>s.name).join('\n');if(sel.dataset.names===names)return;sel.dataset.names=names;
+ sel.replaceChildren(opt('',srcs.length===1?'Source: '+srcs[0].name:'All sources'));
+ if(srcs.length>1)for(const s of srcs)sel.appendChild(opt(String(s.i),s.name));
+ sel.value=[...sel.options].some(o=>o.value===keep)?keep:'';}
+function sortItems(items){const m=$('lsort').value;
+ const nat=(a,b)=>a.title.localeCompare(b.title,undefined,{numeric:true,sensitivity:'base'});
+ const s=[...items].sort(nat);if(m==='title_desc')return s.reverse();
+ if(m==='added')return s.sort((a,b)=>(b.added||0)-(a.added||0));
+ if(m==='watched')return s.sort((a,b)=>(b.last_ts||0)-(a.last_ts||0));
+ if(m==='year'||m==='year_desc'){const d=m==='year_desc'?-1:1;
+  return s.sort((a,b)=>(a.year==null)-(b.year==null)||d*((a.year||0)-(b.year||0)));}
+ return s;}
+try{const v=localStorage.getItem('libsort');if(v&&[...$('lsort').options].some(o=>o.value===v))$('lsort').value=v;}catch(e){}
+function srcName(i){const s=(LIB&&LIB.sources||[]).find(s=>s.i===i);return s?s.name:'';}
 function artObserver(){if(artQ)return artQ;
  artQ=new IntersectionObserver(es=>{for(const e of es){if(!e.isIntersecting)continue;artQ.unobserve(e.target);loadArt(e.target);}},{rootMargin:'300px'});return artQ;}
 async function loadArt(box){const k=box.dataset.key;
@@ -451,11 +467,12 @@ function section(title,cls,tiles){if(!tiles.length)return null;const f=document.
  const g=document.createElement('div');g.className=cls;tiles.forEach(t=>g.appendChild(t));f.appendChild(g);return f;}
 function renderLibrary(){const body=$('lbody');body.replaceChildren();if(!LIB)return;
  const q=$('lsearch').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
- const ok=it=>q.every(w=>(it.title+' '+(it.year||'')).toLowerCase().includes(w));
+ const src=$('lsrc').value;
+ const ok=it=>(src===''||String(it.src)===src)&&q.every(w=>(it.title+' '+(it.year||'')).toLowerCase().includes(w));
  const open=it=>it.kind==='show'?openShow(it.key):openMovie(it);
- const cont=q.length?[]:LIB.continue.map(it=>tile(it,it.kind==='show'?epLabel(it.next):(it.pos?'Resume '+fmt(it.pos):''),itemPct(it),'',()=>open(it)));
- const shows=LIB.shows.filter(ok).map(s=>tile(s,s.total+(s.total===1?' episode':' episodes'),0,s.state==='done'?'✓':'',()=>openShow(s.key)));
- const movies=LIB.movies.filter(ok).map(m=>tile(m,m.year?String(m.year):'',m.finished?0:itemPct(m),m.finished?'✓':'',()=>openMovie(m)));
+ const cont=q.length?[]:LIB.continue.filter(ok).map(it=>tile(it,it.kind==='show'?epLabel(it.next):(it.pos?'Resume '+fmt(it.pos):''),itemPct(it),'',()=>open(it)));
+ const shows=sortItems(LIB.shows.filter(ok)).map(s=>tile(s,s.total+(s.total===1?' episode':' episodes'),0,s.state==='done'?'✓':'',()=>openShow(s.key)));
+ const movies=sortItems(LIB.movies.filter(ok)).map(m=>tile(m,m.year?String(m.year):'',m.finished?0:itemPct(m),m.finished?'✓':'',()=>openMovie(m)));
  for(const sec of [section('Continue watching','lrow',cont),section('Shows','lgrid',shows),section('Movies','lgrid',movies)])if(sec)body.appendChild(sec);
  if(!body.children.length)body.appendChild(msgDiv(q.length?'No matches.':'No videos found in your sources.'));}
 function playItem(path,resume,name){closeDetail();
@@ -469,7 +486,7 @@ function detailHead(it,meta,overview){const h=document.createElement('div');h.cl
  if(overview){const o=document.createElement('div');o.className='dover';o.textContent=overview;o.onclick=()=>o.classList.toggle('open');f.appendChild(o);}
  return f;}
 function actBtn(label,cls,fn){const b=document.createElement('button');b.textContent=label;if(cls)b.className=cls;b.addEventListener('click',fn);return b;}
-function openMovie(m){const d=$('dbody');d.replaceChildren(detailHead(m,[m.year,m.finished?'Watched':(m.pos?'Stopped at '+fmt(m.pos):'')].filter(Boolean).join(' · '),''));
+function openMovie(m){const d=$('dbody');d.replaceChildren(detailHead(m,[m.year,srcName(m.src),m.finished?'Watched':(m.pos?'Stopped at '+fmt(m.pos):'')].filter(Boolean).join(' · '),''));
  const a=document.createElement('div');a.className='dact';
  if(m.pos&&!m.finished){a.appendChild(actBtn('▶ Resume '+fmt(m.pos),'ac',()=>playItem(m.path,m.pos,m.title)));a.appendChild(actBtn('Start over','',()=>playItem(m.path,0,m.title)));}
  else a.appendChild(actBtn('▶ Play','ac',()=>playItem(m.path,0,m.title)));
@@ -478,7 +495,7 @@ let SHOW=null;
 async function openShow(key){const d=$('dbody');d.replaceChildren(msgDiv('Loading…'));$('detail').classList.add('on');$('detail').scrollTop=0;
  const s=await api('/api/library/show?key='+encodeURIComponent(key));
  if(!s.ok){d.replaceChildren(msgDiv(s.error||'Could not load show.'));return;}
- SHOW=s;const meta=[s.year,s.seasons.length+(s.seasons.length===1?' season':' seasons'),s.watched+'/'+s.total+' watched'].filter(Boolean).join(' · ');
+ SHOW=s;const meta=[s.year,s.seasons.length+(s.seasons.length===1?' season':' seasons'),s.source||srcName(s.src),s.watched+'/'+s.total+' watched'].filter(Boolean).join(' · ');
  d.replaceChildren(detailHead({key:s.key,title:s.title},meta,s.overview));
  const a=document.createElement('div');a.className='dact';const n=s.next;
  if(n){const label=n.pos&&!n.finished?'▶ Resume '+n.label+' · '+fmt(n.pos):(s.state==='new'?'▶ Start '+n.label:'▶ Play '+n.label);

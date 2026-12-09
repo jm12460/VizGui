@@ -92,8 +92,9 @@ time you deliberately start or restart it.
 ## Managing server sources
 
 A connected desktop running on the server computer as the same Linux user can
-open **Sources** to add an absolute server folder or SMB share, or remove a
-source. Changes apply to the running server and appear in connected clients
+open **Sources** to add an absolute server folder or SMB share, edit one, or
+remove a source. When editing an SMB share, the saved username, domain and
+password are not shown; fields left blank keep the saved values. Changes apply to the running server and appear in connected clients
 without a restart. Removing a source does not delete its files, unmount a share,
 or stop current playback. A folder path is interpreted and checked on the
 server; it is not a path on a separate desktop. The folder picker browses the

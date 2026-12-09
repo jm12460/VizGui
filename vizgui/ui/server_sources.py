@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QHBoxLayo
 
 from ..qtasync import run_async
 from ..qtpopups import confirm, directory_input, show_dialog
-from .dialogs import SmbDialog
+from .dialogs import FolderDialog, SmbDialog
 
 
 class ServerSourcesDialog(QDialog):
@@ -34,11 +34,13 @@ class ServerSourcesDialog(QDialog):
         self.add_folder.clicked.connect(self._add_folder)
         self.add_smb = QPushButton("Add SMB share…")
         self.add_smb.clicked.connect(self._add_smb)
+        self.edit = QPushButton("Edit…")
+        self.edit.clicked.connect(self._edit)
         self.remove = QPushButton("Remove")
         self.remove.clicked.connect(self._remove)
         self.reload = QPushButton("Refresh")
         self.reload.clicked.connect(self.refresh)
-        for button in (self.add_folder, self.add_smb, self.remove, self.reload):
+        for button in (self.add_folder, self.add_smb, self.edit, self.remove, self.reload):
             row.addWidget(button)
         layout.addLayout(row)
         close = QDialogButtonBox(QDialogButtonBox.Close)
@@ -64,6 +66,7 @@ class ServerSourcesDialog(QDialog):
         self.add_folder.setEnabled(ready)
         self.add_smb.setEnabled(ready)
         self.remove.setEnabled(ready and self.listing.currentRow() >= 0)
+        self.edit.setEnabled(ready and self.listing.currentRow() >= 0)
         self.reload.setEnabled(not self._busy and self.controller.connected)
 
     def _server_status(self, status):
@@ -197,6 +200,38 @@ class ServerSourcesDialog(QDialog):
                     self.status.setText("SMB server and share are required.")
                 else:
                     self._submit(context, "add", source=source)
+
+        show_dialog(dialog, finished)
+
+    def _edit(self):
+        index = self.listing.currentRow()
+        if not 0 <= index < len(self._entries):
+            return
+        context = self._context()
+        entry = self._entries[index]
+        if entry.get("kind") == "smb":
+            dialog = SmbDialog(self, source=entry)
+
+            def finished(result):
+                if result != QDialog.Accepted:
+                    return
+                source = dialog.result_source()
+                if source is None:
+                    self.status.setText("SMB server and share are required.")
+                else:
+                    self._submit(context, "edit", index=index, source=source,
+                                 keep_credentials=dialog.keeps_credentials())
+        else:
+            dialog = FolderDialog(self, title="Edit server folder", name=entry.get("name", ""),
+                                  path=entry.get("path", ""), placeholder="/absolute/path/on/server")
+
+            def finished(result):
+                if result == QDialog.Accepted:
+                    source = dialog.result_source()
+                    if source is None:
+                        self.status.setText("Enter a server folder.")
+                    else:
+                        self._submit(context, "edit", index=index, source=source)
 
         show_dialog(dialog, finished)
 

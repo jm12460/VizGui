@@ -348,7 +348,14 @@ def web_library(refresh=False):
         data[k] = [_titled(e) for e in data[k]]
     data["shows"].sort(key=lambda e: e["title"].lower())
     data["movies"].sort(key=lambda e: e["title"].lower())
+    data["sources"] = _source_names()
     return data
+
+
+def _source_names():
+    return [{"i": i, "name": s.get("name") or s.get("path")
+             or (s.get("smb") or {}).get("share") or f"Source {i + 1}"}
+            for i, s in enumerate(config.CFG.get("sources", []))]
 
 
 def web_library_show(key):
@@ -358,6 +365,9 @@ def web_library_show(key):
     if data.get("ok"):
         data["title"] = artwork.display_title(data)
         data["overview"] = artwork.meta(key).get("overview", "")
+        names = _source_names()
+        src = data.get("src")
+        data["source"] = names[src]["name"] if isinstance(src, int) and 0 <= src < len(names) else ""
     return data
 
 
