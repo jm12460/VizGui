@@ -81,14 +81,32 @@ def test_pair_lockout_after_five():
 
 
 def test_pair_success_resets_fails():
+    from copy import deepcopy
     e, _, _ = make_engine()
-    with mock.patch.object(E.config, "CFG", CFG):
+    with mock.patch.object(E.config, "CFG", deepcopy(CFG)):   # pairing changes the PIN
         e.web_pair("000000")
         r = e.web_pair("123456", "iPhone · Safari")
         from vizgui import devices
         assert r["ok"] is True and r["token"] != "tok" and devices.authorized(r["token"])
         assert [d["name"] for d in devices.listing()] == ["iPhone · Safari"]
     assert e._pair_attempts.fails == 0
+
+
+def test_pin_changes_after_each_phone_pairs(monkeypatch):
+    from copy import deepcopy
+    from vizgui import devices
+    e, _, _ = make_engine()
+    monkeypatch.setattr(E.config, "CFG", deepcopy(CFG))
+    before = devices.generation("pin")
+    assert e.web_pair("123456")["ok"] is True
+    new_pin = E.config.CFG["web"]["pin"]
+    assert new_pin != "123456" and len(new_pin) == 6
+    assert devices.generation("pin") == before + 1     # in-progress pairings revoked
+    stale = e.web_pair("123456")
+    assert stale["ok"] is False and stale["used"] is True and "already used" in stale["error"]
+    assert e._pair_attempts.fails == 0                   # a stale QR isn't a guess
+    assert e.web_pair(new_pin)["ok"] is True
+    assert len(devices.listing()) == 2
 
 
 def test_web_history_excludes_only_currently_playing_item():

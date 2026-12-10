@@ -299,7 +299,7 @@ async function pairWith(pin){
  const r=await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin})});
  const d=await r.json().catch(_=>({}));
  if(d.ok){TOKEN=d.token;localStorage.setItem('viztoken',TOKEN);$('pinmsg').textContent='';hideLogin();poll();}
- else $('pinmsg').textContent=d.locked?'Too many tries — wait '+Math.max(1,Math.ceil((d.retry_after||60)/60))+' min, or tap New PIN & QR in the app.':'Wrong PIN.';}
+ else $('pinmsg').textContent=d.locked?'Too many tries — wait '+Math.max(1,Math.ceil((d.retry_after||60)/60))+' min, or tap New PIN & QR in the app.':(d.used&&d.error)||'Wrong PIN.';}
 function key(c){cmd({kind:'key',cmd:c});}
 function tr(a){cmd({kind:'transport',action:a});}
 function setTarget(i){cmd({kind:'target',index:+i});}

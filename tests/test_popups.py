@@ -318,3 +318,37 @@ def test_show_time_resize_grip_is_disabled_again(parent, app):
     assert not dialog.isSizeGripEnabled()
     assert not any(grip.isVisible() for grip in dialog.findChildren(QSizeGrip))
     dialog.reject()
+
+
+def test_pairing_qr_refreshes_when_the_pin_changes(parent, monkeypatch):
+    from PySide6.QtWidgets import QLabel
+    from vizgui import config
+    from vizgui.ui import mainwindow
+    monkeypatch.setattr(config, "CFG", {"web": {"pin": "111111", "port": 8950}})
+    monkeypatch.setattr(mainwindow, "local_ip", lambda: "10.0.0.2")
+    host = parent
+    host._pair_dialog = None
+    mainwindow.MainWindow.show_pair_qr(host)
+    dialog = host._pair_dialog
+    text = lambda: " ".join(l.text() for l in dialog.findChildren(QLabel))
+    assert "111111" in text()
+    config.CFG["web"]["pin"] = "222222"
+    dialog._pin_timer.timeout.emit()
+    assert "222222" in text() and "111111" not in text()
+    dialog.reject()
+    assert host._pair_dialog is None and not dialog._pin_timer.isActive()
+
+
+def test_responses_forbid_framing_and_sniffing():
+    import io
+    from vizgui import webremote
+    handler = webremote._WebHandler.__new__(webremote._WebHandler)
+    handler.request_version = "HTTP/1.1"
+    handler.wfile = io.BytesIO()
+    handler._headers_buffer = []
+    handler.send_response_only(200)
+    handler.end_headers()
+    sent = handler.wfile.getvalue().decode()
+    assert "X-Frame-Options: DENY" in sent
+    assert "Content-Security-Policy: frame-ancestors 'none'" in sent
+    assert "X-Content-Type-Options: nosniff" in sent and "Referrer-Policy: no-referrer" in sent

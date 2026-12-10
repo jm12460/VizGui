@@ -45,6 +45,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   found in the last 10 minutes,** with the address, port and ID from that scan.
   Before, any paired phone could save an arbitrary address and port as a
   playback target.
+- **Security: the phone PIN changes after each phone pairs.** Phones pair over
+  plain HTTP, so someone watching the Wi-Fi could see the PIN and pair their
+  own device later. A used PIN now pairs nothing else; the QR window and Setup
+  show the new one, and a stale QR says so instead of counting as a wrong try.
+- **Security: other web sites can't frame the phone remote** (clickjacking),
+  and every response sets `nosniff` and `no-referrer`.
+- **Security: release signing key exposure.** GitHub Actions are pinned to
+  commit hashes, and the Flatpak signing key is on the build runner only for
+  the signing steps, removed before any other action runs.
 - With any ffmpeg built without libass, choosing a text subtitle now says so
   before casting, instead of the stream failing after it starts.
 

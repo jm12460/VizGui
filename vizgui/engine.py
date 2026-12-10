@@ -1229,14 +1229,39 @@ class Engine:
         """Validate a pairing PIN and give this device its own token.
         Repeated wrong PINs make the next try wait (see attempts.py)."""
         want = str(config.CFG.get("web", {}).get("pin", ""))
+        used = getattr(self, "_used_pin", None)
+        if pin and used and secrets.compare_digest(str(pin), used) and str(pin) != want:
+            # A stale QR or PIN, not a guess: say so without counting a try.
+            return {"ok": False, "used": True, "error": (
+                "That PIN was already used to pair a phone. Use the new PIN or QR "
+                "shown in Setup → Phone Remote.")}
         refused = self._pair_attempts.check(
             lambda: bool(pin and want and secrets.compare_digest(str(pin), want)))
         if refused:
             return refused
         try:
-            return {"ok": True, "token": devices.issue(name)}
+            token = devices.issue(name)
         except (OSError, ValueError, TypeError):
             return {"ok": False, "error": "Could not save the pairing"}
+        self._rotate_pin(want)
+        return {"ok": True, "token": token}
+
+    def _rotate_pin(self, used):
+        """A new PIN after each phone pairing. The phone sends the PIN over
+        plain HTTP, so someone watching the Wi-Fi may have seen it; once used
+        it pairs nothing else. Paired devices and the shared token stay."""
+        devices.revoke("pin")
+        self._used_pin = used
+        web = config.CFG.setdefault("web", {})
+        new = used
+        while new == used:
+            new = f"{secrets.randbelow(1000000):06d}"
+        web["pin"] = new
+        try:
+            save_config(config.CFG)
+        except Exception as e:
+            log.warning("save after PIN rotation failed: %s", e)
+        self._changed()
 
     def web_history(self):
         """Recent viewing, hiding only the actively playing item."""

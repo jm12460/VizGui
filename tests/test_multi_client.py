@@ -723,14 +723,22 @@ def test_each_phone_gets_its_own_removable_token(session, monkeypatch):
     from vizgui import devices
     monkeypatch.setitem(config.CFG["web"], "pin", "123456")
 
-    def pair(agent):
+    def pair(agent, pin=None):
+        pin = pin or config.CFG["web"]["pin"]
         request = urllib.request.Request(
-            f"http://127.0.0.1:{session.client().port}/api/pair", data=b'{"pin": "123456"}',
+            f"http://127.0.0.1:{session.client().port}/api/pair",
+            data=json.dumps({"pin": pin}).encode(),
             headers={"Content-Type": "application/json", "User-Agent": agent})
         with urllib.request.urlopen(request, timeout=2) as response:
-            return json.load(response)["token"]
+            result = json.load(response)
+        return result.get("token") or result
 
     first = pair("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Safari/604.1")
+    # The PIN changes after each pairing; the used one pairs nothing else.
+    assert config.CFG["web"]["pin"] != "123456"
+    reused = pair("Mozilla/5.0 (X11; Linux) Firefox/140.0", "123456")
+    assert reused["ok"] is False and reused["used"] is True
+    assert session.controller.engine._pair_attempts.fails == 0
     second = pair("Mozilla/5.0 (Linux; Android 15) Chrome/140.0 Mobile Safari/537.36")
     assert first != second
     listed = devices.listing()
