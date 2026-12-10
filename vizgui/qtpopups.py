@@ -96,6 +96,22 @@ def directory_input(parent, accepted):
                        if result == QDialog.Accepted and dialog.selectedFiles() else None)
 
 
+def save_file_input(parent, title, filename, accepted, name_filter="Text files (*.txt)"):
+    """Ask where to save ``filename`` and call ``accepted(path)``."""
+    from . import sandbox
+    dialog = QFileDialog(parent, title)
+    dialog.setAcceptMode(QFileDialog.AcceptSave)
+    dialog.setNameFilter(name_filter)
+    dialog.setDirectory(os.path.expanduser("~"))
+    dialog.selectFile(filename)
+    if not sandbox.in_flatpak():
+        # The Flatpak sees home read-only; only the portal's native picker can
+        # grant a writable location there.
+        dialog.setOption(QFileDialog.DontUseNativeDialog)
+    return show_dialog(dialog, lambda result: accepted(dialog.selectedFiles()[0])
+                       if result == QDialog.Accepted and dialog.selectedFiles() else None)
+
+
 def popup_menu(menu, position):
     # QObject parent ownership retains the menu until it hides.
     menu.aboutToHide.connect(menu.deleteLater)

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QDialog, QLabel, QPushButton, QVBoxLayout, QHBoxL
                                QMessageBox, QDialogButtonBox, QTabWidget, QWidget, QComboBox, QInputDialog)
 
 from ..qtpopups import (show_dialog, message, confirm, text_input, item_input,
-                        directory_input, dismiss_dialogs)
+                        directory_input, save_file_input, dismiss_dialogs)
 
 from .. import config
 from ..config import save_config
@@ -1432,16 +1432,47 @@ def show_diagnostics_dialog(parent, text):
     lay.addWidget(view)
     bb = QDialogButtonBox(QDialogButtonBox.Close)
     b_copy = bb.addButton("Copy", QDialogButtonBox.ActionRole)
+    b_save = bb.addButton("Save…", QDialogButtonBox.ActionRole)
+    b_save.setToolTip("Save the report as a text file, to attach or move to another computer")
+    b_logs = bb.addButton("Open logs folder", QDialogButtonBox.ActionRole)
+    b_logs.setToolTip("The full logs on this computer")
 
     def copy():
         QGuiApplication.clipboard().setText(view.toPlainText())
         b_copy.setText("Copied ✓")
 
+    def save():
+        from .. import diagnostics
+
+        def write(path):
+            try:
+                diagnostics.save_report(view.toPlainText(), path)
+            except OSError as exc:
+                message(dlg, "Diagnostics", f"Could not save the report: {exc}",
+                        QMessageBox.Warning)
+                return
+            b_save.setText("Saved ✓")
+        save_file_input(dlg, "Save diagnostics", diagnostics.default_report_name(), write)
+
     b_copy.clicked.connect(copy)
+    b_save.clicked.connect(save)
+    b_logs.clicked.connect(lambda: open_logs_folder(dlg))
     bb.rejected.connect(dlg.reject)
     lay.addWidget(bb)
     show_dialog(dlg)
     return dlg
+
+
+def open_logs_folder(parent=None):
+    """Open the log folder in the file manager; say where it is if that fails."""
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
+    from ..paths import LOG_DIR
+    os.makedirs(LOG_DIR, exist_ok=True)
+    if not QDesktopServices.openUrl(QUrl.fromLocalFile(LOG_DIR)):
+        message(parent, "Logs", f"The logs are in:\n{LOG_DIR}")
+        return False
+    return True
 
 
 def _attempt(fn):

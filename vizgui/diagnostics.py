@@ -19,7 +19,7 @@ import subprocess
 import sys
 
 from . import __version__, config, health, platforms
-from .paths import CASTER_LOG, LOG_PATH
+from .paths import CASTER_LOG, LOG_DIR, LOG_PATH
 
 SECRET_WORDS = ("token", "pin", "code", "password", "secret", "key", "hash",
                 "credential", "auth", "user", "domain", "cert")
@@ -106,11 +106,36 @@ def _tail(path, lines):
             for line in data.splitlines()[-lines:]] or ["(empty)"]
 
 
+def _install_kind():
+    try:
+        from .updates import install_kind
+        return install_kind()
+    except Exception:
+        return "unknown"
+
+
+def save_report(text, path):
+    """Write the report to ``path`` (UTF-8, OS line endings) and return it."""
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text if text.endswith("\n") else text + "\n")
+    return path
+
+
+def default_report_name():
+    import time
+    return time.strftime("vizgui-diagnostics-%Y%m%d-%H%M%S.txt")
+
+
 def _tools():
     gc = platforms.has_tool("go-chromecast", health.GC_FALLBACKS)
     lines = [f"- go-chromecast: {'found' if gc else 'missing'}"]
-    ffmpeg = _run(["ffmpeg", "-hide_banner", "-version"]) if platforms.has_tool("ffmpeg") else ""
+    ffmpeg = (_run([platforms.find_tool("ffmpeg"), "-hide_banner", "-version"])
+              if platforms.has_tool("ffmpeg") else "")
     lines.append(f"- ffmpeg: {ffmpeg or 'missing'}")
+    if ffmpeg:
+        from . import transcode
+        lines.append(f"  text subtitles: {'yes' if transcode.can_burn_text_subtitles() else 'NO (no libass)'}"
+                     f", HDR tone mapping: {'yes' if transcode.can_tonemap() else 'no'}")
     lines.append(f"- vlc: {'found' if platforms.has_vlc() else 'missing'}")
     for tool in ("playerctl", "systemctl"):
         lines.append(f"- {tool}: {'found' if platforms.has_tool(tool) else 'missing'}")
@@ -194,6 +219,8 @@ def collect(mode="standalone", cfg=None, log_lines=60, caster_lines=20):
         f"qrcode {_package('qrcode')}, cryptography {_package('cryptography')}, "
         f"pyatv {_package('pyatv')}",
         f"- {platform.platform()}",
+        f"- installed as: {_install_kind()}",
+        f"- logs: {LOG_DIR}",
     ]
     if sys.platform.startswith("linux"):
         desktop = os.environ.get("XDG_CURRENT_DESKTOP", "?")

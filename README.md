@@ -147,7 +147,8 @@ changes take effect when the server is next started; updating never restarts it.
   Server / Appearance). Auto-discovers
   your TV, seeds your media folders on first run, and shows the firewall command
   matching your firewall — no config files to edit by hand. **Copy diagnostics…**
-  gives a redacted troubleshooting report to paste into a bug report.
+  gives a redacted troubleshooting report to copy or save as a file for a bug
+  report, plus an **Open logs folder** button.
 - **Updates:** once a day VizGui asks GitHub for the latest release (no
   personal data is sent) and shows a small button when a newer one is out;
   **Update and restart** updates a git clone or pipx install in place and
@@ -218,7 +219,9 @@ go-chromecast. Install [VLC](https://www.videolan.org) too if you want to play o
 the PC itself; casting to a TV doesn't need it. The installer isn't code-signed
 yet, so Windows SmartScreen may say "Windows protected your PC": choose
 **More info → Run anyway**. Windows support is new and lightly tested; please
-report problems on the issue tracker. The background server is Linux-only.
+report problems on the issue tracker, with the report from Setup → **Copy
+diagnostics…** (the Start menu's **VizGui logs** opens the logs even if the app
+won't start). The background server is Linux-only.
 
 The installer is built by `.github/workflows/windows.yml` (PyInstaller +
 Inno Setup, files in `packaging/windows/`) whenever a version tag is pushed.
@@ -235,8 +238,8 @@ single-file `vizgui-<version>.flatpak` (`flatpak install --user <file>`), which
 doesn't update itself.
 
 The Flatpak includes VLC (without its own window controls, since VizGui is the
-interface), go-chromecast built from source, and the runtime's ffmpeg (x264,
-NVENC and VAAPI). `.github/workflows/flatpak.yml` builds and publishes it on
+interface), go-chromecast built from source, and its own ffmpeg 8.1 (libass
+for burned-in subtitles, zimg for HDR tone mapping, x264, NVENC and VAAPI). `.github/workflows/flatpak.yml` builds and publishes it on
 each release tag. To build it yourself from `packaging/flatpak/`:
 
     flatpak install --user flathub org.flatpak.Builder
@@ -282,7 +285,9 @@ vizgui/
   smartcast.py      SmartCast TV keys, status, pairing
   chromecast.py     go-chromecast wrapper + device scan
   vlc.py            VLC control — HTTP (launched) + MPRIS (manual) backends
-  transcode.py      live transcode/remux + subtitle-burn-in wrapper
+  transcode.py      live transcode/remux ffmpeg commands + subtitle burn-in
+  diagnostics.py    redacted troubleshooting report (Setup → Copy diagnostics…)
+  service.py        background server: systemd user service or Flatpak portal
   sources.py        local folders + on-demand SMB mounts
   webremote.py      phone web server + JSON API (+ remote.html)
   net.py            LAN IP / subnet detection
@@ -290,7 +295,11 @@ vizgui/
   qtasync.py        run work off the UI thread, deliver back on the main thread
   ui/               Qt GUI: theme, dpad, remote, dialogs, library, mainwindow
 ```
-Settings live in `~/.config/vizgui/config.json` (chmod 600); logs in `~/.cache/viz-gui/`.
+Settings live in `~/.config/vizgui/config.json` (chmod 600). Logs are in
+`~/.cache/viz-gui/` on Linux, `~/.var/app/io.github.jm12460.VizGui/cache/viz-gui/`
+in the Flatpak, `%LOCALAPPDATA%\vizgui\logs` on Windows and
+`~/Library/Logs/vizgui` on macOS; Setup → Copy diagnostics… → **Open logs
+folder** opens the right one.
 
 ## Tests
 ```
@@ -305,12 +314,13 @@ Coverage includes status & cast
 planning, Cast-device discovery, continue-watching + active-cast recovery, the
 media probe (audio/subtitle/chapter parsing), config, the playback targets &
 media helpers, VLC/MPRIS/Chromecast parsing, the transcode & subtitle-burn
-wrapper, web browsing, subnet detection, the platform layer, and the health
+commands, web browsing, subnet detection, the platform layer, and the health
 check.
 
 ## Roadmap & releases
-Headed toward easy, out-of-the-box install on Linux (AUR/Flatpak) and, later,
-Windows and macOS. See [ROADMAP.md](ROADMAP.md) for the plan and
+Headed toward easy, out-of-the-box install everywhere: Linux (install script,
+Flatpak repository, AUR once registration reopens), an experimental Windows
+installer, and later macOS. See [ROADMAP.md](ROADMAP.md) for the plan and
 [CHANGELOG.md](CHANGELOG.md) for what's shipped.
 
 ## License

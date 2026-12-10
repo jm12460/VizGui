@@ -45,8 +45,13 @@ Source: "..\..\dist\VizGui\*"; DestDir: "{app}"; Flags: ignoreversion recursesub
 ; Files from an older version that this one no longer ships.
 Type: filesandordirs; Name: "{app}\_internal"
 
+[Dirs]
+; Exists before the first run, so the logs shortcut always opens.
+Name: "{localappdata}\vizgui\logs"
+
 [Icons]
 Name: "{group}\VizGui"; Filename: "{app}\VizGui.exe"
+Name: "{group}\VizGui logs"; Filename: "{localappdata}\vizgui\logs"
 Name: "{group}\Uninstall VizGui"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\VizGui"; Filename: "{app}\VizGui.exe"; Tasks: desktopicon
 
