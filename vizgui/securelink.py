@@ -259,22 +259,29 @@ class PendingExchanges:
         self._lock = threading.Lock()
         self._pending = {}
 
-    def add(self, kind, expected, secret):
+    def add(self, kind, expected, secret, generation=None):
+        """``generation``: the credential generation (devices.generation) read
+        before the code was; finish refuses the exchange once it changes."""
         with self._lock:
             now = self._clock()
             self._pending = {k: v for k, v in self._pending.items() if v[2] > now}
             if len(self._pending) >= self.MAX:
                 return None
             ident = secrets.token_urlsafe(16)
-            self._pending[ident] = (kind, expected, now + self.TTL, secret)
+            self._pending[ident] = (kind, expected, now + self.TTL, secret, generation)
             return ident
 
     def take(self, ident):
+        """(kind, expected, secret) once; see ``take_with_generation``."""
+        taken = self.take_with_generation(ident)
+        return None if taken is None else taken[:3]
+
+    def take_with_generation(self, ident):
         with self._lock:
             entry = self._pending.pop(str(ident), None)
         if entry is None or entry[2] <= self._clock():
             return None
-        return entry[0], entry[1], entry[3]
+        return entry[0], entry[1], entry[3], entry[4]
 
 
 def start_secure_server(handler_class, win, port, directory, bind="0.0.0.0"):

@@ -35,6 +35,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ffmpeg has no subtitles filter or zscale, so turning on a text subtitle made
   the stream fail and HDR looked washed out. Found by a real cast from the
   Flatpak.
+- **Security: New PIN & QR and New admin code now revoke encrypted desktop
+  pairings already in progress.** Before, a pairing started with the old code
+  could still finish within its 60-second window and get a working token. Each
+  rotation now bumps a credential generation that finishing re-checks, including
+  when the rotation lands mid-pairing (the new device is removed) and when a
+  code is changed and then changed back.
+- **Security: a paired phone can add only a Cast device the server's own scan
+  found in the last 10 minutes,** with the address, port and ID from that scan.
+  Before, any paired phone could save an arbitrary address and port as a
+  playback target.
 - With any ffmpeg built without libass, choosing a text subtitle now says so
   before casting, instead of the stream failing after it starts.
 

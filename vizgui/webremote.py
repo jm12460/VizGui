@@ -241,6 +241,9 @@ class _WebHandler(BaseHTTPRequestHandler):
             kind = body.get("kind")
             if kind not in securelink.KINDS:
                 return self._json({"ok": False, "error": "bad body"}, 400)
+            # Read before the code: a rotation in between makes the exchange
+            # stale (refused), never the other way round.
+            generation = devices.generation(kind)
             found = pairing(kind)
             if found is None:
                 return self._json({"ok": False, "error": (
@@ -256,24 +259,36 @@ class _WebHandler(BaseHTTPRequestHandler):
                                                           body.get("t"))
             except ValueError:
                 return self._json({"ok": False, "error": "bad body"}, 400)
-            ident = srv.exchanges.add(kind, expected, secret)
+            ident = srv.exchanges.add(kind, expected, secret, generation)
             if ident is None:
                 return self._json({"ok": False, "error": "Too many pairings at once"}, 429)
             return self._json({"ok": True, "id": ident, **reply})
         if body.get("step") == "finish":
-            taken = srv.exchanges.take(body.get("id"))
+            taken = srv.exchanges.take_with_generation(body.get("id"))
             if taken is None or not secrets.compare_digest(
                     str(body.get("confirm", "")), taken[1]):
                 return self._json({"ok": False, "error": "Pairing failed"})
-            kind, _, secret = taken
+            kind, _, secret, generation = taken
+            revoked = {"ok": False, "error": (
+                "The pairing code changed while pairing. Pair again with the new code.")}
+            if devices.generation(kind) != generation:
+                return self._json(revoked)
+            issued = None
             if callable(secret):          # a token made for this device
                 try:
-                    secret = secret(str(body.get("name") or "Desktop"))
+                    secret = issued = secret(str(body.get("name") or "Desktop"))
                 except Exception:
                     return self._json({"ok": False, "error": "Could not save the pairing"})
             found = pairing(kind)
-            if found is not None:
-                found[2].reset()
+            # New PIN & QR or a new admin code may have run while the token was
+            # being made: then take any new device back out and refuse.
+            if (devices.generation(kind) != generation or found is None
+                    or (issued is None and not secrets.compare_digest(
+                        str(found[1]), str(secret)))):
+                if issued is not None:
+                    devices.forget_token(issued)
+                return self._json(revoked)
+            found[2].reset()
             return self._json({"ok": True, "secret": secret})
         return self._json({"ok": False, "error": "bad body"}, 400)
 

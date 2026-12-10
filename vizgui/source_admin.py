@@ -80,6 +80,8 @@ class SourceManager:
                 updated = copy.deepcopy(config.CFG)
                 updated.setdefault("web", {})
                 if action == "admin_code_new":
+                    # Pairings in progress with the old code must not finish.
+                    devices.revoke("admin")
                     updated["web"]["admin_code"] = config.new_admin_code()
                     updated["web"]["admin_token"] = secrets.token_urlsafe(32)  # un-pairs admins
                 else:

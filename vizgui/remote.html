@@ -384,7 +384,9 @@ async function scanCast(){const box=$('devs');box.replaceChildren(msgDiv('Scanni
  box.replaceChildren();
  for(const v of devs){const b=document.createElement('button');b.textContent=`📺 ${v.name} (${v.addr})`;
   b.addEventListener('click',()=>addCast(v));box.appendChild(b);}}
-async function addCast(v){await cmd({kind:'addcast',name:v.name,addr:v.addr,cast_port:v.cast_port,uuid:v.uuid});setTimeout(poll,300);closeSettings();}
+async function addCast(v){const r=await cmd({kind:'addcast',name:v.name,addr:v.addr,cast_port:v.cast_port,uuid:v.uuid});
+ if(r&&r.ok===false){$('devs').replaceChildren(msgDiv(r.error||'Could not add this TV.'));return;}
+ setTimeout(poll,300);closeSettings();}
 function pickSource(i){curSrc=+i;curSub="";closeSettings();tab('browse');}
 /* ---- browse ---- */
 async function loadSources(){const d=await api('/api/status');const s=$('source');
