@@ -17,7 +17,7 @@ from .. import health
 from ..paths import GC, CACHE, CASTER_LOG, log
 from ..chromecast import gc
 from ..transcode import (ffmpeg_command, prepare_subtitle, encoder_name, can_tonemap,
-                         subtitle_dir)
+                         can_burn_text_subtitles, subtitle_dir)
 from ..helpers import cast_plan, parse_status
 from ..vlc import (vlc_cmd, vlc_status, vlc_volume, mpris_volume, vlc_any_status,
                    vlc_playlist_path,
@@ -154,6 +154,9 @@ class CastTarget(PlaybackTarget):
             prepared=ready is not None)
         if self.live and not platforms.has_tool("ffmpeg"):
             return "ffmpeg isn't installed — can't transcode/remux this file."
+        if sub is not None and sub.get("kind") != "image" and not can_burn_text_subtitles():
+            return ("This ffmpeg can't burn in text subtitles (it was built without "
+                    "libass). Turn subtitles off, or install an ffmpeg with libass.")
         self._kill()
         self._prepared = ready[0] if ready is not None else None
         stop_started = time.monotonic()

@@ -22,6 +22,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The Flatpak uses the KDE 6.11 runtime, builds go-chromecast from source, and
   has Flathub-ready metadata with new screenshots.
 
+### Fixed
+- **Flatpak: burned-in subtitles and HDR tone mapping.** The Flatpak now builds
+  its own ffmpeg 8.1 (with libass, zimg, x264, NVENC and VAAPI); the runtime's
+  ffmpeg has no subtitles filter or zscale, so turning on a text subtitle made
+  the stream fail and HDR looked washed out. Found by a real cast from the
+  Flatpak.
+- With any ffmpeg built without libass, choosing a text subtitle now says so
+  before casting, instead of the stream failing after it starts.
+
 ## [0.6.0] - 2026-12-10
 
 Headline: **TV remote keys for Samsung, LG and Google TV** as well as Vizio, an

@@ -160,6 +160,7 @@ def test_cast_sub_forces_transcode():
          mock.patch.object(targets.media, "probe_media", return_value=media.MediaFormatProfile(video_codec="h264")), \
          mock.patch.object(targets, "ffmpeg_command", fake_ww), \
          mock.patch.object(targets, "prepare_subtitle", return_value={"kind": "text", "file": "/c/s.ass"}), \
+         mock.patch.object(targets, "can_burn_text_subtitles", return_value=True), \
          mock.patch.object(targets.platforms, "has_tool", return_value=True), \
          mock.patch.object(targets.platforms, "launch_caster",
                            return_value=mock.Mock(poll=lambda: None, pid=1, returncode=0)) as launch, \
@@ -173,6 +174,22 @@ def test_cast_sub_forces_transcode():
                                               "--", "ffmpeg"]
     assert "--command" not in argv
     assert launch.call_args.kwargs["cwd"] == targets.subtitle_dir()
+
+
+def test_text_subtitles_without_libass_fail_clearly_before_casting():
+    # Found casting from the Flatpak: an ffmpeg without libass has no
+    # "subtitles" filter, and the stream used to die after the cast started.
+    t = targets.CastTarget()
+    with mock.patch.object(targets, "gc", return_value=(True, "")) as gc, \
+         mock.patch.object(targets.media, "probe_media", return_value=media.MediaFormatProfile(video_codec="h264")), \
+         mock.patch.object(targets, "can_burn_text_subtitles", return_value=False), \
+         mock.patch.object(targets.platforms, "has_tool", return_value=True), \
+         mock.patch.object(targets.platforms, "launch_caster") as launch, \
+         mock.patch.object(targets.time, "sleep", lambda *a: None):
+        res = t.start("/m/x.mkv", ["/m/x.mkv"], False, sub={"i": 0, "kind": "text", "si": 0})
+    assert "libass" in res and "subtitles" in res
+    launch.assert_not_called()
+    assert not any(c.args[:1] == ("stop",) for c in gc.call_args_list)   # TV left alone
 
 
 def test_vlc_own_vlc_stays_http_never_mpris():

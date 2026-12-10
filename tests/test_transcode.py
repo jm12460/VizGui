@@ -201,3 +201,10 @@ def test_text_subtitle_filter_never_contains_a_full_path():
     vf = cmd[cmd.index("-vf") + 1]
     assert vf == "subtitles=vizsub.ass"
     assert transcode.subtitle_dir() == os.path.dirname(transcode._SUB_FILE)
+
+
+def test_can_burn_text_subtitles_follows_the_ffmpeg_build(monkeypatch):
+    monkeypatch.setattr(transcode, "_ffmpeg_filters", lambda: frozenset({"overlay", "scale"}))
+    assert not transcode.can_burn_text_subtitles()
+    monkeypatch.setattr(transcode, "_ffmpeg_filters", lambda: frozenset({"overlay", "subtitles"}))
+    assert transcode.can_burn_text_subtitles()

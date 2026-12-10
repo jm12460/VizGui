@@ -1,6 +1,6 @@
 # Flatpak build of VizGui: the desktop app, the headless server, VLC for
-# "This computer", and go-chromecast. ffmpeg (with x264, NVENC and VAAPI) comes
-# from the runtime. Build from the repository root:
+# "This computer", go-chromecast, and an ffmpeg with x264, NVENC, VAAPI, libass
+# and zimg for live transcoding. Build from the repository root:
 #   flatpak run org.flatpak.Builder --user --install --force-clean \
 #     build-dir packaging/flatpak/io.github.jm12460.VizGui.yml
 app-id: io.github.jm12460.VizGui
@@ -142,6 +142,48 @@ modules:
         sha256: e7cab503d1d7d5849b89d2cf0e1ee60d0ef6d012407791b644b9cfc0cc225fdf
       - type: file
         path: vlc.sh
+
+  # ── ffmpeg for live transcoding ──
+  # The runtime's ffmpeg lacks libass (burned-in subtitles) and zimg (HDR tone
+  # mapping), so VizGui gets its own. libav* are linked statically into the
+  # programs, after VLC is built, so VLC keeps using the runtime's libraries.
+  - name: x264
+    config-opts:
+      - --enable-shared
+      - --enable-pic
+      - --disable-cli
+    sources:
+      - type: git
+        url: https://code.videolan.org/videolan/x264.git
+        commit: b35605ace3ddf7c1a5d67a2eb553f034aef41d55
+
+  - name: zimg
+    sources:
+      - type: git
+        url: https://github.com/sekrit-twc/zimg.git
+        tag: release-3.0.6
+        commit: f819b14e8f39d1282400b0d9543e8ef73c1b2bbd
+
+  - name: ffmpeg
+    config-opts:
+      - --disable-shared
+      - --enable-static
+      - --enable-pic
+      - --enable-gpl
+      - --enable-version3
+      - --enable-libx264
+      - --enable-libass
+      - --enable-libzimg
+      - --enable-libdav1d
+      - --enable-vaapi
+      - --enable-nvenc
+      - --disable-ffplay
+      - --disable-doc
+      - --disable-debug
+    sources:
+      - type: archive
+        url: https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz
+        sha256: 7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3
 
   # ── go-chromecast, built from source with its vendored Go modules ──
   - name: go-chromecast
