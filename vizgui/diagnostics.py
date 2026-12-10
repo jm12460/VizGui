@@ -1,0 +1,208 @@
+"""A troubleshooting report to paste into a bug report or a message.
+
+Versions, which tools were found, a summary of the setup (kinds and counts,
+not paths or names), the background service state and the end of the logs.
+Secrets from the config (tokens, PINs, codes, passwords, share logins, API
+keys) are removed, and so are the user name, home folder, host name, e-mail
+addresses and public IP addresses. File names in the log stay, so the report is
+always shown for review before it is copied.
+"""
+import concurrent.futures
+import getpass
+import importlib.metadata
+import ipaddress
+import os
+import platform
+import re
+import socket
+import subprocess
+import sys
+
+from . import __version__, config, health, platforms
+from .paths import CASTER_LOG, LOG_PATH
+
+SECRET_WORDS = ("token", "pin", "code", "password", "secret", "key", "hash",
+                "credential", "auth", "user", "domain", "cert")
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+_IPV4 = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
+
+
+def _secret_values(node, found):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if (isinstance(value, str) and len(value) >= 4
+                    and any(w in str(key).lower() for w in SECRET_WORDS)):
+                found.add(value)
+            else:
+                _secret_values(value, found)
+    elif isinstance(node, list):
+        for value in node:
+            _secret_values(value, found)
+    return found
+
+
+def redact(text, cfg=None):
+    """Remove secrets and identifying details from ``text``."""
+    for value in sorted(_secret_values(cfg if cfg is not None else config.CFG, set()),
+                        key=len, reverse=True):
+        text = text.replace(value, "[redacted]")
+    home = os.path.expanduser("~")
+    if home and home not in ("/", "~"):
+        text = text.replace(home, "~")
+    try:
+        user = getpass.getuser()
+    except Exception:
+        user = ""
+    if len(user) >= 3:
+        text = re.sub(rf"\b{re.escape(user)}\b", "<user>", text)
+    host = socket.gethostname().split(".", 1)[0]
+    if len(host) >= 3:
+        text = re.sub(rf"\b{re.escape(host)}\b", "<host>", text, flags=re.IGNORECASE)
+    text = _EMAIL.sub("[email]", text)
+
+    def ip(match):
+        try:
+            address = ipaddress.ip_address(match.group(0))
+        except ValueError:
+            return match.group(0)
+        # LAN addresses help troubleshooting and identify nobody.
+        return match.group(0) if (address.is_private or address.is_loopback
+                                  or address.is_unspecified) else "[ip]"
+    return _IPV4.sub(ip, text)
+
+
+def _run(cmd, timeout=3):
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                             stdin=subprocess.DEVNULL)
+        return (out.stdout or out.stderr).strip().splitlines()[0] if (out.stdout or out.stderr) else ""
+    except (OSError, subprocess.SubprocessError, IndexError):
+        return ""
+
+
+def _package(name):
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        return "not installed"
+
+
+def _commit():
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if not os.path.exists(os.path.join(here, ".git")):
+        return ""
+    return _run(["git", "-C", here, "rev-parse", "--short", "HEAD"])
+
+
+def _tail(path, lines):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 256 * 1024))
+            data = f.read().decode("utf-8", "replace")
+    except OSError:
+        return ["(no log)"]
+    return [line if len(line) <= 300 else line[:300] + " …"
+            for line in data.splitlines()[-lines:]] or ["(empty)"]
+
+
+def _tools():
+    gc = platforms.has_tool("go-chromecast", health.GC_FALLBACKS)
+    lines = [f"- go-chromecast: {'found' if gc else 'missing'}"]
+    ffmpeg = _run(["ffmpeg", "-hide_banner", "-version"]) if platforms.has_tool("ffmpeg") else ""
+    lines.append(f"- ffmpeg: {ffmpeg or 'missing'}")
+    lines.append(f"- vlc: {'found' if platforms.has_vlc() else 'missing'}")
+    for tool in ("playerctl", "systemctl"):
+        lines.append(f"- {tool}: {'found' if platforms.has_tool(tool) else 'missing'}")
+    return lines
+
+
+def _source_reachable(source):
+    """'ok' / 'missing' for a local folder (bounded: a dead network mount can
+    hang), 'smb' for shares (not mounted just for a report)."""
+    if source.get("kind") == "smb":
+        return "smb share"
+    path = source.get("path", "")
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    try:
+        return "folder, found" if pool.submit(os.path.isdir, path).result(timeout=2) \
+            else "folder, NOT FOUND"
+    except concurrent.futures.TimeoutError:
+        return "folder, not responding"
+    finally:
+        pool.shutdown(wait=False)
+
+
+def _setup(cfg):
+    lines = []
+    targets = cfg.get("targets", []) or []
+    kinds = {}
+    for t in targets:
+        kinds[t.get("type", "?")] = kinds.get(t.get("type", "?"), 0) + 1
+    lines.append("- playback targets: " + (", ".join(f"{k} ×{n}" for k, n in kinds.items())
+                                           or "none"))
+    sources = cfg.get("sources", []) or []
+    lines.append(f"- media sources: {len(sources)}")
+    for i, source in enumerate(sources, 1):
+        lines.append(f"  {i}. {_source_reachable(source)}")
+    web = cfg.get("web") or {}
+    lines.append(f"- phone remote: {'on' if web.get('enabled', True) else 'off'}, "
+                 f"port {web.get('port', 8950)}, "
+                 f"{len(web.get('devices', []) or [])} paired device(s)")
+    lines.append(f"- server VLC: {'on' if (cfg.get('server') or {}).get('vlc') else 'off'}")
+    lines.append(f"- library settings: TMDB key {'set' if (cfg.get('library') or {}).get('tmdb_key') else 'not set'}, "
+                 f"{len((cfg.get('library') or {}).get('overrides', {}) or {})} renamed title(s)")
+    if cfg.get("remote_server"):
+        lines.append("- connects to a server on another computer")
+    return lines
+
+
+def _service():
+    from . import service
+    if not service.supported():
+        return ["- background service: not available here"]
+    try:
+        st = service.status()
+    except Exception as exc:
+        return [f"- background service: could not check ({exc})"]
+    if not st.get("installed"):
+        return ["- background service: not installed"]
+    return [f"- background service: installed ({'VizGui-managed' if st.get('managed') else 'custom file'}"
+            f"{', up to date' if st.get('current') else ''}), "
+            f"{st.get('active') or 'unknown'}, "
+            f"{'starts at login' if st.get('enabled') else 'manual start'}"]
+
+
+def _library():
+    try:
+        from .library import LIBRARY
+        items = LIBRARY._items
+        count = f"{len(items)} show(s)/movie(s)" if items is not None else "not scanned yet"
+        return [f"- library: {count}, {'scanning' if LIBRARY.scanning else 'idle'}"]
+    except Exception:
+        return []
+
+
+def collect(mode="standalone", cfg=None, log_lines=60, caster_lines=20):
+    """The full report (already redacted)."""
+    cfg = cfg if cfg is not None else config.CFG
+    commit = _commit()
+    lines = [
+        "## VizGui diagnostics",
+        f"- VizGui {__version__}{f' ({commit})' if commit else ''}, {mode}",
+        f"- Python {platform.python_version()}, PySide6 {_package('PySide6')}, "
+        f"qrcode {_package('qrcode')}, cryptography {_package('cryptography')}, "
+        f"pyatv {_package('pyatv')}",
+        f"- {platform.platform()}",
+    ]
+    if sys.platform.startswith("linux"):
+        desktop = os.environ.get("XDG_CURRENT_DESKTOP", "?")
+        session = os.environ.get("XDG_SESSION_TYPE", "?")
+        lines.append(f"- desktop: {desktop} ({session})")
+    lines += ["", "## Tools"] + _tools()
+    lines += ["", "## Setup"] + _setup(cfg) + _service() + _library()
+    lines += ["", f"## Recent log (last {log_lines} lines)", "```"]
+    lines += _tail(LOG_PATH, log_lines) + ["```"]
+    lines += ["", f"## Player output (last {caster_lines} lines)", "```"]
+    lines += _tail(CASTER_LOG, caster_lines) + ["```"]
+    return redact("\n".join(lines), cfg)

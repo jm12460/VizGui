@@ -53,6 +53,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   used; **Remove** signs out one device without un-pairing the rest. The pairing
   QR now carries the PIN instead of the shared key. Keys are saved as hashes.
 
+- **Copy diagnostics…** in Setup: a troubleshooting report (versions, tools
+  found, setup summary without names or paths, background service state,
+  recent log) shown for review, then copied. Secrets, user and computer names,
+  e-mail and public IP addresses are removed. Connected desktops include the
+  server's report.
+
 ### Security
 - The web server refuses requests from other web sites: posts must be JSON
   from the remote's own page, and requests must name the server by IP address,
@@ -66,6 +72,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   hour), which still makes guessing hopeless.
 
 ### Fixed
+- Running the test suite no longer writes to the real log, cache or config.
 - A source folder at a filesystem or drive root (`/`, `D:\`) no longer blocks
   the phone remote from browsing into it or casting from it.
 - A desktop app opened while the server was down no longer blocks the server
@@ -87,6 +94,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   longer keeps reporting the last "PLAYING" position.
 
 ### Changed
+- Setup's firewall command also opens the next port (8951 by default), the
+  server's encrypted port for desktops on other computers.
 - The Library's Shows grid always shows each show's episode count; next-up
   episodes appear in Continue watching and on the show page.
 

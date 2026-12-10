@@ -94,10 +94,11 @@ def lan_cidr(ip):
     return ".".join(ip.split(".")[:3]) + ".0/24"
 
 
-def firewall_allow_cmd(cidr, port):
+def firewall_allow_cmd(cidr, port, last_port=None):
     # Run from an *elevated* (Administrator) command prompt.
+    ports = f"{port}-{last_port}" if last_port else f"{port}"
     return ('netsh advfirewall firewall add rule name="vizgui phone remote" '
-            f"dir=in action=allow protocol=TCP localport={port} remoteip={cidr}")
+            f"dir=in action=allow protocol=TCP localport={ports} remoteip={cidr}")
 
 
 class _WinCasterHandle(CasterHandle):

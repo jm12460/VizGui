@@ -143,12 +143,45 @@ class SetupDialog(QDialog):
         bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         bb.accepted.connect(self._save); bb.rejected.connect(self.reject)
         self.b_save = bb.button(QDialogButtonBox.Save)
+        if not appearance_only:
+            b_diag = bb.addButton("Copy diagnostics…", QDialogButtonBox.HelpRole)
+            b_diag.setToolTip("A troubleshooting report to paste into a bug report")
+            b_diag.clicked.connect(self._show_diagnostics)
         root.addWidget(bb)
         if self.server is not None:
             self._load_server_setup()
         elif not self.appearance_only:
             self._refresh()
             self._autoscan()
+
+    def _show_diagnostics(self):
+        """Collect the report off the UI thread (and the server's, when
+        connected), show it for review, then copy."""
+        connected = self.server is not None
+        server = (self.server.snapshot or {}).get("server") if connected else None
+
+        def work():
+            from .. import diagnostics
+            text = diagnostics.collect("connected desktop" if connected else "standalone")
+            if connected:
+                try:
+                    result = self.server.client.manage_sources(server or {}, "diagnostics")
+                except Exception as exc:
+                    result = {"ok": False, "error": str(exc)}
+                if result.get("ok") is True and isinstance(result.get("report"), str):
+                    text += "\n\n# Server\n\n" + result["report"]
+                else:
+                    text += ("\n\n# Server\n\nServer report unavailable: "
+                             + str(result.get("error", "unknown error")))
+            return text
+
+        def done(text):
+            if getattr(self, "_popup_closed", False):
+                return
+            show_diagnostics_dialog(self, text if isinstance(text, str) else
+                                    "Could not collect diagnostics.")
+
+        run_async(work, done)
 
     def _add_media_tabs(self, tabs):
         """Build full Setup controls, never appearance-only controls."""
@@ -786,11 +819,16 @@ class SetupDialog(QDialog):
     def _upd_web(self):
         port = (self.web_port.text().strip() or "8950")
         self.web_url.setText(f"→  http://{local_ip()}:{port}")
-        cmd = platforms.firewall_allow_cmd(lan_cidr(), port)
+        try:
+            secure = int(port) + 1          # the server's encrypted port for desktops
+        except ValueError:
+            secure = None
+        cmd = platforms.firewall_allow_cmd(lan_cidr(), port, secure)
         if cmd:
             self.fwhint.setText("Your firewall blocks this by default. Run this once in a "
-                                "terminal to allow only your home network (changes apply when "
-                                "you restart viz-gui):")
+                                "terminal to allow only your home network (it also opens "
+                                f"port {secure}, which other computers use to reach a "
+                                "VizGui server; changes apply when you restart viz-gui):")
             self.web_cmd.setText(cmd); self.web_cmd.show()
         else:
             self.fwhint.setText("No active firewall detected — your phone should reach this "
@@ -1269,3 +1307,34 @@ class SetupDialog(QDialog):
             return
 
         self.accept()
+
+
+def show_diagnostics_dialog(parent, text):
+    """Show the report for review, with Copy."""
+    from PySide6.QtGui import QFontDatabase, QGuiApplication
+    from PySide6.QtWidgets import QPlainTextEdit
+    dlg = QDialog(parent)
+    dlg.setWindowTitle("Diagnostics")
+    dlg.resize(720, 560)
+    lay = QVBoxLayout(dlg)
+    note = QLabel("Passwords, keys, PINs, your user and computer names and public IP "
+                  "addresses are removed. File names from the log are included — "
+                  "review before sharing.")
+    note.setWordWrap(True)
+    lay.addWidget(note)
+    view = QPlainTextEdit(text)
+    view.setReadOnly(True)
+    view.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
+    lay.addWidget(view)
+    bb = QDialogButtonBox(QDialogButtonBox.Close)
+    b_copy = bb.addButton("Copy", QDialogButtonBox.ActionRole)
+
+    def copy():
+        QGuiApplication.clipboard().setText(view.toPlainText())
+        b_copy.setText("Copied ✓")
+
+    b_copy.clicked.connect(copy)
+    bb.rejected.connect(dlg.reject)
+    lay.addWidget(bb)
+    show_dialog(dlg)
+    return dlg

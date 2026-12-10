@@ -237,6 +237,14 @@ def dispatch(controller, manager, request, *, local):
     try:
         if not isinstance(request, dict):
             raise ValueError("Invalid request")
+        if request.get("action") == "diagnostics":
+            # Runs here, not on the playback thread: it can take a few seconds.
+            identity = server_identity.server_info()
+            if (request.get("server_id") != identity["id"]
+                    or request.get("instance_id") != identity["instance_id"]):
+                return {"ok": False, "error": "Server connection changed"}
+            from . import diagnostics
+            return {"ok": True, "report": diagnostics.collect("server"), "server": identity}
         source = (validate_new_source(request.get("source"))
                   if request.get("action") in ("add", "edit") else None)
         deadline = time.monotonic() + 10
