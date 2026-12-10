@@ -44,6 +44,21 @@ class AttemptLimiter:
                 return {"ok": False, "locked": True, "retry_after": wait}
             return {"ok": False, "locked": False}
 
+    def begin(self):
+        """Count one try up front (for exchanges where a try can't be judged
+        until later). Returns the refusal while waiting, otherwise None;
+        reset() after a successful try."""
+        with self._lock:
+            now = self._clock()
+            if now < self._until:
+                return {"ok": False, "locked": True,
+                        "retry_after": int(self._until - now + 0.999)}
+            self.fails += 1
+            if self.fails >= self.FREE:
+                wait = min(self.FIRST_WAIT * 2 ** (self.fails - self.FREE), self.MAX_WAIT)
+                self._until = now + wait
+            return None
+
     def reset(self):
         with self._lock:
             self.fails = 0

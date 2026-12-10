@@ -104,23 +104,39 @@ time you deliberately start or restart it.
 
 1. On the server machine, open Setup → **Phone Remote** for the PIN and
    Setup → **Server** for the admin code (hold 👁 to reveal; created the first
-   time it is shown). The server must be reachable on its port (8950 by
-   default) from the other computer, as for phones.
+   time it is shown). The other computer must be able to reach the server on
+   its port (8950 by default) **and the next one (8951)**, which is the
+   encrypted port for desktops. Open both if the server has a firewall.
 2. On the other computer, Setup → **Server** → *Connect to a server on another
-   computer…*: enter the server's address and the phone PIN. The address and
-   playback token are saved in that computer's config.
+   computer…*: enter the server's address and the phone PIN. The address,
+   playback token and the server's certificate fingerprint are saved in that
+   computer's config.
 3. Reopen VizGui and choose **Connect to Server**. The first time you open
    Setup, Sources or Rename, enter the admin code; the admin token is saved.
+
+**Encryption.** A desktop on another computer talks to the server only over
+TLS on the encrypted port. The server makes its own certificate on first start
+(`server-cert.pem` / `server-key.pem` in its config folder; needs the
+`cryptography` Python package). Pairing proves the certificate is the real
+server's without sending the PIN or admin code at all: both sides run SPAKE2
+with the code and the certificate fingerprint they see, which only succeeds if
+the codes match and nobody is in between. Someone pretending to be the server
+gets one guess per try. After that, the desktop trusts only that certificate,
+and shows "This server's identity changed" if another one answers. If you
+reinstall the server (or delete those files), Forget it on the other computer
+and connect again.
+
+Phones keep using plain HTTP on the main port, because browsers would warn
+about a certificate they don't know. Someone watching your Wi-Fi could see a
+phone's playback token and control playback or browse the library until you
+press New PIN & QR; they can't manage the server or see share passwords.
 
 **New code** (on the server machine) un-pairs every other computer. After five
 wrong admin codes (or phone PINs), each further try has to wait longer: one
 minute, doubling up to an hour; New code (or New PIN & QR) clears the wait.
-Phone tokens are refused by the admin endpoint, and the admin code itself is
-only available through the server machine's private local channel.
-
-Traffic is plain HTTP on your LAN, like the phone remote, so **share passwords
-can only be typed on the server machine**: another computer can add or edit an
-SMB share with the password left blank, then set it in VizGui on the server.
+Administration is refused on the plain port and to phone tokens, and the admin
+code itself is only available through the server machine's private local
+channel.
 
 The server only answers requests addressed to its IP address, `localhost`, or
 its own host name (also with `.local`, `.lan`, `.home`, `.home.arpa`,

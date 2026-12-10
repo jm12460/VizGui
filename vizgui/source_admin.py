@@ -21,8 +21,6 @@ from . import config, library, server_identity
 from .source_management import keep_smb_credentials, public_sources, validate_new_source
 
 MAX_REQUEST = 65536
-PASSWORD_ON_SERVER = ("Share passwords can only be entered on the server machine. "
-                      "Leave the password blank here, then set it in VizGui on the server.")
 SOCKET_NAME = "vizgui-source-admin.sock"
 SOCKET_SUFFIX_ENV = "VIZGUI_SOURCE_ADMIN_SUFFIX"
 
@@ -231,12 +229,6 @@ def dispatch(controller, manager, request, *, local):
             raise ValueError("Invalid request")
         source = (validate_new_source(request.get("source"))
                   if request.get("action") in ("add", "edit") else None)
-        if (not local and source is not None and source.get("kind") == "smb"
-                and source["smb"].get("password")):
-            # Network administration is not encrypted, so a typed password
-            # would cross the network readable. Passwords are entered on the
-            # server machine; a blank one keeps the saved password.
-            return {"ok": False, "error": PASSWORD_ON_SERVER}
         deadline = time.monotonic() + 10
         return controller.call(manager.handle, request, source, deadline, local,
                                timeout=12)

@@ -5,7 +5,7 @@ import urllib.error
 import urllib.request
 import urllib.parse
 
-from . import config
+from . import config, securelink
 
 
 WRONG_NAME = ("The server refused this address. Connect using its IP address, or add "
@@ -13,6 +13,10 @@ WRONG_NAME = ("The server refused this address. Connect using its IP address, or
 
 class ServerConnectionError(RuntimeError):
     """The VizGui server could not be reached."""
+
+
+IDENTITY_CHANGED = ("This server's identity changed (it was reinstalled, or another device "
+                    "is answering at its address). Forget it in Setup → Server and connect again.")
 
 
 class AdminPairingRequired(RuntimeError):
@@ -24,10 +28,15 @@ LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 
 class ServerClient:
     def __init__(self, host="127.0.0.1", port=None, token=None,
-                 timeout=3, session_id="default", admin_token=None):
+                 timeout=3, session_id="default", admin_token=None, cert=None,
+                 secure_port=None):
         web = config.CFG.get("web", {})
         self.host = host
         self.admin_token = admin_token     # for a server on another computer
+        # Pinned certificate fingerprint of a server on another computer: when
+        # set, everything goes over its encrypted port (securelink.py).
+        self.cert = cert or None
+        self._secure_port = int(secure_port) if secure_port else None
         self.port = int(port if port is not None else web.get("port", 8950))
         self.token = token if token is not None else web.get("token", "")
         self.timeout = timeout
@@ -38,7 +47,7 @@ class ServerClient:
         self.session_id = session_id
 
     def _request(self, path, payload=None, expected_server=None):
-        url = f"http://{self.host}:{self.port}{path}"
+        url = self._url(path)
         headers = {"X-Viz-Token": self.token}
         if expected_server:
             headers["X-Viz-Server-Id"] = expected_server["id"]
@@ -55,9 +64,7 @@ class ServerClient:
         )
 
         try:
-            with urllib.request.urlopen(
-                request, timeout=self.timeout
-            ) as response:
+            with self._open(request, self.timeout) as response:
                 return json.load(response)
         except urllib.error.HTTPError as exc:
             if exc.code == 403:
@@ -65,10 +72,33 @@ class ServerClient:
             raise ServerConnectionError(
                 f"Cannot communicate with VizGui at {self.host}:{self.port}: {exc}") from exc
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-            raise ServerConnectionError(
-                f"Cannot communicate with VizGui at "
-                f"{self.host}:{self.port}: {exc}"
-            ) from exc
+            raise self._connection_error(exc) from exc
+
+    @property
+    def secure_port(self):
+        return self._secure_port or self.port + securelink.SECURE_PORT_OFFSET
+
+    def _url(self, path, pinned=None):
+        if pinned or self.cert:
+            return f"https://{self._netloc()}:{self.secure_port}{path}"
+        return f"http://{self._netloc()}:{self.port}{path}"
+
+    def _netloc(self):
+        return f"[{self.host}]" if ":" in self.host else self.host
+
+    def _open(self, request, timeout, pinned=None):
+        pinned = pinned or self.cert
+        if pinned:
+            return securelink.opener(pinned).open(request, timeout=timeout)
+        return urllib.request.urlopen(request, timeout=timeout)
+
+    def _connection_error(self, exc):
+        reason = getattr(exc, "reason", exc)
+        if isinstance(reason, securelink.CertificateChanged) or isinstance(
+                exc, securelink.CertificateChanged):
+            return ServerConnectionError(IDENTITY_CHANGED)
+        return ServerConnectionError(
+            f"Cannot communicate with VizGui at {self.host}:{self.port}: {exc}")
 
     def server_info(self):
         return self._request("/api/server")
@@ -108,7 +138,7 @@ class ServerClient:
     @property
     def needs_admin(self):
         """True when managing this server needs its admin code first."""
-        return not self.local and not self.admin_token
+        return not self.local and not (self.admin_token and self.cert)
 
     def manage_sources(self, server, action, **payload):
         """Server administration: the private local socket on the server
@@ -116,7 +146,7 @@ class ServerClient:
         if self.local:
             from .source_admin import request
             return request(self.host, server, action, **payload)
-        if not self.admin_token:
+        if not self.admin_token or not self.cert:
             raise AdminPairingRequired("Enter this server's admin code to manage it")
         if not server or not server.get("id") or not server.get("instance_id"):
             raise RuntimeError("Connect to an updated server before managing it")
@@ -132,40 +162,63 @@ class ServerClient:
                     "The server's admin code changed; enter the new one") from exc
             raise ServerConnectionError(f"Server refused the request ({exc.code})") from exc
 
-    def pair(self, pin):
-        """Phone-remote pairing: PIN -> playback token (stored on self)."""
-        result = self._post("/api/pair", {"pin": str(pin)}, {})
-        if result.get("ok") is True and result.get("token"):
-            self.token = result["token"]
-        return result
-
-    def admin_pair(self, code):
-        """Admin code (shown on the server machine) -> admin token."""
+    def secure_pair(self, kind, code):
+        """Pair with a server on another computer over its encrypted port:
+        kind "pin" (phone PIN -> playback token) or "admin" (admin code ->
+        admin token). The code never crosses the network; on success the
+        server's certificate is pinned. Returns {"ok": True} or the refusal
+        ({"ok": False, "locked"/"retry_after"/"error"})."""
+        pinned = self.cert
+        if not pinned:
+            try:
+                pinned = securelink.peer_fingerprint(self.host, self.secure_port,
+                                                     timeout=self.timeout)
+            except (OSError, ValueError) as exc:
+                raise ServerConnectionError(
+                    f"Cannot reach the encrypted port {self.secure_port} on {self.host}. "
+                    f"Update VizGui on the server, and allow ports {self.port} and "
+                    f"{self.secure_port} through its firewall.") from exc
+        exchange = securelink.ClientExchange(kind, code, pinned)
         try:
-            result = self._post("/api/admin/pair", {"code": str(code)}, {})
+            started = self._post("/api/secure/pair", {"step": "start", **exchange.start()},
+                                 {}, timeout=max(self.timeout, 10), pinned=pinned)
+            if started.get("ok") is not True:
+                return started
+            confirm = exchange.finish(started)
+            if confirm is None:
+                return {"ok": False}        # wrong code (or not the real server)
+            done = self._post("/api/secure/pair", {"step": "finish", "id": started.get("id"),
+                                                   "confirm": confirm},
+                              {}, timeout=max(self.timeout, 10), pinned=pinned)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
-                return {"ok": False, "error": "This server is too old to be managed remotely"}
+                return {"ok": False, "error": "Update VizGui on the server to connect from "
+                        "another computer"}
             raise ServerConnectionError(f"Server refused the request ({exc.code})") from exc
-        if result.get("ok") is True and result.get("admin_token"):
-            self.admin_token = result["admin_token"]
-        return result
+        secret = done.get("secret")
+        if done.get("ok") is not True or not isinstance(secret, str) or not secret:
+            return {"ok": False}
+        self.cert = pinned
+        if kind == "pin":
+            self.token = secret
+        else:
+            self.admin_token = secret
+        return {"ok": True}
 
-    def _post(self, path, body, headers, timeout=None):
+    def _post(self, path, body, headers, timeout=None, pinned=None):
         """JSON POST; HTTP errors are raised for the caller to interpret."""
         request = urllib.request.Request(
-            f"http://{self.host}:{self.port}{path}", data=json.dumps(body).encode(),
+            self._url(path, pinned), data=json.dumps(body).encode(),
             headers={"Content-Type": "application/json", **headers})
         try:
-            with urllib.request.urlopen(request, timeout=timeout or self.timeout) as response:
+            with self._open(request, timeout or self.timeout, pinned) as response:
                 result = json.load(response)
         except urllib.error.HTTPError as exc:
             if exc.code == 403:
                 raise ServerConnectionError(WRONG_NAME) from exc
             raise
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-            raise ServerConnectionError(
-                f"Cannot communicate with VizGui at {self.host}:{self.port}: {exc}") from exc
+            raise self._connection_error(exc) from exc
         if not isinstance(result, dict):
             raise ServerConnectionError("Invalid response from the VizGui server")
         return result
@@ -196,17 +249,15 @@ class ServerClient:
 
     def art(self, key):
         """Raw poster bytes, or None when the item has no artwork."""
-        url = f"http://{self.host}:{self.port}/api/art?" + urllib.parse.urlencode({"key": key})
+        url = self._url("/api/art?" + urllib.parse.urlencode({"key": key}))
         request = urllib.request.Request(url, headers={"X-Viz-Token": self.token})
         try:
-            with urllib.request.urlopen(request, timeout=max(self.timeout, 30)) as response:
+            with self._open(request, max(self.timeout, 30)) as response:
                 return response.read()
         except urllib.error.HTTPError:
             return None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise ServerConnectionError(
-                f"Cannot communicate with VizGui at {self.host}:{self.port}: {exc}"
-            ) from exc
+            raise self._connection_error(exc) from exc
 
     def available(self):
         try:
@@ -238,19 +289,22 @@ def parse_address(text, default_port=8950):
 def saved_remote(timeout=1.5):
     """A client for the saved remote server, or None."""
     entry = config.CFG.get("remote_server")
-    if not isinstance(entry, dict) or not entry.get("host") or not entry.get("token"):
-        return None
+    if (not isinstance(entry, dict) or not entry.get("host") or not entry.get("token")
+            or not isinstance(entry.get("cert"), str) or not entry.get("cert")):
+        return None          # saved before the encrypted link: connect again
     try:
         return ServerClient(host=str(entry["host"]), port=int(entry.get("port", 8950)),
                             token=str(entry["token"]), timeout=timeout,
-                            admin_token=entry.get("admin_token") or None)
+                            admin_token=entry.get("admin_token") or None,
+                            cert=entry["cert"])
     except (TypeError, ValueError):
         return None
 
 
 def remember_remote(client):
     """Save (or update) the remote server and its tokens in this config."""
-    entry = {"host": client.host, "port": client.port, "token": client.token}
+    entry = {"host": client.host, "port": client.port, "token": client.token,
+             "cert": client.cert}
     if client.admin_token:
         entry["admin_token"] = client.admin_token
     config.CFG["remote_server"] = entry

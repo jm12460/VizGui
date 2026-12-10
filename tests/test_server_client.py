@@ -145,15 +145,21 @@ def test_saved_remote_server_round_trip(monkeypatch):
     monkeypatch.setattr(config, "save_config", saves)
     assert server_client.saved_remote() is None
     client = server_client.ServerClient(host="10.0.0.9", port=8951, token="phone",
-                                        admin_token="admin")
+                                        admin_token="admin", cert="ab" * 32)
     assert not client.local and not client.needs_admin
+    assert client._url("/api/status") == "https://10.0.0.9:8952/api/status"
     server_client.remember_remote(client)
     assert cfg["remote_server"] == {"host": "10.0.0.9", "port": 8951, "token": "phone",
-                                    "admin_token": "admin"}
+                                    "cert": "ab" * 32, "admin_token": "admin"}
     again = server_client.saved_remote()
-    assert (again.host, again.port, again.token, again.admin_token) == (
-        "10.0.0.9", 8951, "phone", "admin")
+    assert (again.host, again.port, again.token, again.admin_token, again.cert) == (
+        "10.0.0.9", 8951, "phone", "admin", "ab" * 32)
+    # Saved before the encrypted link existed: connect again.
+    cfg["remote_server"] = {"host": "10.0.0.9", "port": 8951, "token": "phone"}
+    assert server_client.saved_remote() is None
+    server_client.remember_remote(again)
     server_client.forget_remote()
-    assert "remote_server" not in cfg and saves.call_count == 2
+    assert "remote_server" not in cfg and saves.call_count == 3
     assert server_client.ServerClient(host="10.0.0.9").needs_admin
+    assert server_client.ServerClient(host="10.0.0.9", admin_token="a").needs_admin  # no pin
     assert not server_client.ServerClient().needs_admin          # server machine: socket

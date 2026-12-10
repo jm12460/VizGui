@@ -58,10 +58,9 @@ class SmbDialog(QDialog):
     """Collect SMB share details; result() returns a source config entry.
     With ``source`` (an existing entry or its public listing), pre-fills it for
     editing; a blank password then means "keep the saved one"."""
-    def __init__(self, parent=None, source=None, password_here=True):
+    def __init__(self, parent=None, source=None):
         super().__init__(parent)
         self.editing = source is not None
-        self.password_here = password_here
         self.setWindowTitle("Edit SMB share" if self.editing else "Add SMB share")
         form = QFormLayout(self)
         self.server = QLineEdit(); self.server.setPlaceholderText("nas.local or 192.168.1.50")
@@ -90,14 +89,6 @@ class SmbDialog(QDialog):
             # them): blank fields keep whatever is saved.
             for w in (self.user, self.domain, self.password):
                 w.setPlaceholderText("(unchanged — type to replace)")
-        if not password_here:
-            # The server is on another computer and the link isn't encrypted.
-            self.password.setEnabled(False)
-            self.password.setPlaceholderText("(enter on the server machine)")
-            self.guest.toggled.connect(lambda _: self.password.setEnabled(False))
-            note = QLabel("For safety, share passwords are typed only on the server machine.")
-            note.setWordWrap(True)
-            form.addRow("", note)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
         form.addRow(bb)
@@ -118,7 +109,7 @@ class SmbDialog(QDialog):
             return None
         smb = {"server": server, "share": share, "guest": self.guest.isChecked(),
                "user": self.user.text().strip(), "domain": self.domain.text().strip(),
-               "password": self.password.text() if self.password_here else ""}
+               "password": self.password.text()}
         return {"name": self.name.text().strip() or share, "kind": "smb", "smb": smb}
 
 
@@ -490,13 +481,13 @@ class SetupDialog(QDialog):
             from ..server_client import ServerClient, remember_remote
             client = ServerClient(host=host, port=port, token="")
             try:
-                result = client.pair(pin)
+                result = client.secure_pair("pin", pin)
                 if result.get("ok") is not True:
                     from ..attempts import wait_text
                     return {"ok": False, "error": (
                         f"Too many wrong PINs. Try again in {wait_text(result.get('retry_after'))}, "
                         "or make a new PIN on the server." if result.get("locked")
-                        else "That PIN is not right.")}
+                        else result.get("error") or "That PIN is not right.")}
                 if client.status().get("ok") is not True:
                     return {"ok": False, "error": "The server did not accept the pairing."}
                 remember_remote(client)

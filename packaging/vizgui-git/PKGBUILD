@@ -18,6 +18,7 @@ depends=(
     'playerctl'    # MPRIS control of a hand-opened VLC
     'gvfs-smb'     # on-demand SMB mounts
     'python-qrcode'  # phone-remote pairing QR
+    'python-cryptography'  # server certificate for the encrypted desktop link
     'go-chromecast-git'  # casting; the only AUR dep (builds from Go source)
 )
 makedepends=('git' 'python-build' 'python-installer' 'python-setuptools' 'python-wheel')

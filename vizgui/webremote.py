@@ -18,7 +18,7 @@ from .server_identity import server_info, sessions_info
 from .paths import VIDEO_GLOBS
 from .sources import source_path
 from .chromecast import scan_cast_devices
-from . import artwork
+from . import artwork, securelink
 from .library import LIBRARY
 
 with open(os.path.join(os.path.dirname(__file__), "remote.html"), encoding="utf-8") as _f:
@@ -161,8 +161,10 @@ class _WebHandler(BaseHTTPRequestHandler):
         if self._refused(post=True):
             return
         u = urllib.parse.urlparse(self.path)
-        if u.path in ("/api/admin/pair", "/api/admin"):
-            return self._admin(u.path)
+        if u.path == "/api/secure/pair":
+            return self._secure_pair()
+        if u.path == "/api/admin":
+            return self._admin()
         if u.path == "/api/pair":
             try:
                 pin = str(self._body().get("pin", ""))
@@ -219,19 +221,69 @@ class _WebHandler(BaseHTTPRequestHandler):
             self.win.web_bridge.do.emit(body.get("kind", ""), body)
         return self._json({"ok": True})
 
-    def _admin(self, path):
-        """Server administration from another computer (headless server only)."""
-        controller = self.win
-        if not callable(getattr(controller, "admin_request", None)):
-            return self._send(404, "not found", "text/plain")
+    def _json_body(self):
         try:
             body = self._body()
         except (ValueError, OSError):
+            return None
+        return body if isinstance(body, dict) else None
+
+    def _secure_pair(self):
+        """Pair a desktop over the encrypted port with the phone PIN or the
+        admin code, without the code crossing the network (securelink.py)."""
+        srv = self.server
+        pairing = getattr(self.win, "pairing_secret", None)
+        if not getattr(srv, "secure", False) or not callable(pairing):
+            return self._send(404, "not found", "text/plain")
+        body = self._json_body()
+        if body is None:
             return self._json({"ok": False, "error": "bad body"}, 400)
-        if not isinstance(body, dict):
+        if body.get("step") == "start":
+            kind = body.get("kind")
+            if kind not in securelink.KINDS:
+                return self._json({"ok": False, "error": "bad body"}, 400)
+            found = pairing(kind)
+            if found is None:
+                return self._json({"ok": False, "error": (
+                    "This server has no admin code yet. Open Setup → Server on the "
+                    "server machine to see it." if kind == "admin"
+                    else "Phone pairing is not set up on this server.")})
+            code, secret, limiter = found
+            refused = limiter.begin()
+            if refused:
+                return self._json(refused)
+            try:
+                reply, expected = securelink.server_reply(kind, code, srv.fingerprint,
+                                                          body.get("t"))
+            except ValueError:
+                return self._json({"ok": False, "error": "bad body"}, 400)
+            ident = srv.exchanges.add(kind, expected, secret)
+            if ident is None:
+                return self._json({"ok": False, "error": "Too many pairings at once"}, 429)
+            return self._json({"ok": True, "id": ident, **reply})
+        if body.get("step") == "finish":
+            taken = srv.exchanges.take(body.get("id"))
+            if taken is None or not secrets.compare_digest(
+                    str(body.get("confirm", "")), taken[1]):
+                return self._json({"ok": False, "error": "Pairing failed"})
+            kind, _, secret = taken
+            found = pairing(kind)
+            if found is not None:
+                found[2].reset()
+            return self._json({"ok": True, "secret": secret})
+        return self._json({"ok": False, "error": "bad body"}, 400)
+
+    def _admin(self):
+        """Server administration from another computer: headless server, the
+        encrypted port, and the admin token only."""
+        controller = self.win
+        if not callable(getattr(controller, "admin_request", None)):
+            return self._send(404, "not found", "text/plain")
+        if not getattr(self.server, "secure", False):
+            return self._json({"ok": False, "error": "Use the encrypted connection"}, 403)
+        body = self._json_body()
+        if body is None:
             return self._json({"ok": False, "error": "bad body"}, 400)
-        if path == "/api/admin/pair":
-            return self._json(controller.admin_pair(body.get("code", "")))
         if not controller.admin_authed(self.headers.get("X-Viz-Admin", "")):
             return self._json({"ok": False, "error": "unauthorized"}, 401)
         return self._json(controller.admin_request(body))
@@ -477,6 +529,11 @@ def web_path_ok(path):
         if root and (tgt == root or tgt.startswith(root + os.sep)):
             return True
     return False
+
+
+def start_secure_web_server(win, port, directory, bind="0.0.0.0"):
+    """The encrypted port for desktops on other computers (web port + 1)."""
+    return securelink.start_secure_server(_WebHandler, win, port, directory, bind)
 
 
 def start_web_server(win, port):

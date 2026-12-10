@@ -11,8 +11,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   phone PIN, is offered it at startup, and manages its sources, targets, Library
   names and phone pairing after entering the server's admin code once. The code
   is shown only on the server machine (Setup → Server, with New code), and
-  phones can never administer. Share passwords can only be typed on the server
-  machine, since this traffic isn't encrypted.
+  phones can never administer.
+- **Encrypted link for desktops on other computers:** the server has its own
+  certificate and a TLS port (web port + 1). Desktops pair with the PIN or admin
+  code using SPAKE2, so the code never crosses the network and an impostor in
+  the middle is detected; the certificate is then pinned. Administration only
+  works over this link, so share passwords typed on another computer are
+  encrypted. Phones keep the plain port. Adds the `cryptography` dependency.
 - Setup → **Server** installs the background server as a systemd user service
   (no root) and shows its state, with Restart, Stop/Start and Remove. Custom
   service files are never replaced or deleted without asking.

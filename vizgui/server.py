@@ -26,8 +26,8 @@ from .engine import Engine
 from .playback import TARGET_FACTORIES, TargetCapabilities, VlcTarget
 from .net import local_ip
 from .paths import log
-from .webremote import start_web_server
-from . import source_admin, platforms, server_handoff
+from .webremote import start_secure_web_server, start_web_server
+from . import source_admin, platforms, securelink, server_handoff
 
 
 DEV_SERVER_VLC_ENV = "VIZGUI_DEV_SERVER_VLC"   # older opt-in, still honored
@@ -98,6 +98,7 @@ class HeadlessController:
         # Preserve original config indexes used by phone and connected desktop clients.
         self.engine.set_target_index(remote_targets[0])
         self.httpd = None
+        self.secure_httpd = None
         self.source_admin = None
 
     def on_status(self, message):
@@ -130,21 +131,21 @@ class HeadlessController:
         return value
 
     # ---- administration from another computer (HTTP threads) ----
-    def admin_pair(self, code):
-        """Exchange the admin code (shown only on the server machine) for the
-        admin token. Repeated wrong codes make the next try wait; making a new
-        code clears the wait."""
-        digits = "".join(c for c in str(code) if c.isdigit())
+    def pairing_secret(self, kind):
+        """(code, secret, attempt limiter) for encrypted desktop pairing:
+        the phone PIN gives the playback token, the admin code (shown only on
+        the server machine) gives the admin token. None if not set up."""
         web = config.CFG.get("web") or {}
-        want = "".join(c for c in str(web.get("admin_code", "")) if c.isdigit())
-        refused = self._admin_attempts.check(
-            lambda: bool(digits and want and web.get("admin_token")
-                         and secrets.compare_digest(digits, want)))
-        if refused:
-            if refused.get("locked"):
-                log.warning("admin pairing paused after repeated wrong codes")
-            return refused
-        return {"ok": True, "admin_token": web["admin_token"]}
+        if kind == "pin":
+            code, secret, limiter = web.get("pin"), web.get("token"), self.engine._pair_attempts
+        elif kind == "admin":
+            code, secret, limiter = (web.get("admin_code"), web.get("admin_token"),
+                                     self._admin_attempts)
+        else:
+            return None
+        if not code or not secret:
+            return None
+        return str(code), str(secret), limiter
 
     def reset_admin_lockout(self):
         self._admin_attempts.reset()
@@ -248,6 +249,12 @@ class HeadlessController:
             self.source_admin = source_admin.start(self)
         except Exception:
             log.warning("Local source administration unavailable")
+        try:
+            self.secure_httpd = start_secure_web_server(
+                self, port + securelink.SECURE_PORT_OFFSET, config.CONFIG_DIR)
+        except Exception as exc:
+            # Phones still work; desktops on other computers can't pair.
+            log.warning("Encrypted desktop link unavailable: %s", exc)
         log.info("headless server listening on port %s", port)
         print(f"VizGui headless remote: http://{local_ip()}:{port}", flush=True)
         # PIN is printed for initial setup; journal access should be restricted.
@@ -279,9 +286,10 @@ class HeadlessController:
                     source_admin.close(self.source_admin)
                 except Exception:
                     log.warning("Could not close local source administration")
-            if self.httpd is not None:
-                self.httpd.shutdown()
-                self.httpd.server_close()
+            for httpd in (self.secure_httpd, self.httpd):
+                if httpd is not None:
+                    httpd.shutdown()
+                    httpd.server_close()
             self.workers.shutdown(wait=True, cancel_futures=True)
             self.engine.shutdown()
             log.info("headless server stopped")

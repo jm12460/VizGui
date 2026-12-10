@@ -1,0 +1,316 @@
+"""Encrypted link between a desktop and a VizGui server on another computer.
+
+The server has its own certificate and listens with TLS on the web port + 1.
+Browsers would warn about that certificate, so phones keep the plain port;
+desktops pin it instead.
+
+To pin the right certificate without trusting the network, a desktop pairs
+with a short code it already has (the phone PIN, or the admin code shown on the
+server machine) using SPAKE2 (RFC 9382) over the RFC 3526 2048-bit group. The
+code itself never crosses the network, and the exchange includes the
+certificate fingerprint each side sees. So it only succeeds when both sides
+know the code AND talk to the same certificate. An impostor in the middle gets
+one guess per try, and tries are limited (attempts.py). After pairing, the
+desktop trusts exactly that certificate.
+
+TLS supplies the encryption; SPAKE2 only proves who is on the other end.
+"""
+import datetime
+import hashlib
+import hmac
+import http.client
+import os
+import secrets
+import socket
+import ssl
+import tempfile
+import threading
+import time
+import urllib.request
+
+from .paths import log
+
+SECURE_PORT_OFFSET = 1
+CERT_NAME = "server-cert.pem"
+KEY_NAME = "server-key.pem"
+
+# RFC 3526 group 14: p = 2^2048 - 2^1984 - 1 + 2^64 * (floor(2^1918 pi) + 124476),
+# a safe prime; 2 generates the subgroup of prime order q = (p - 1) / 2.
+P = int(
+    "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74"
+    "020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F1437"
+    "4FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED"
+    "EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3DC2007CB8A163BF05"
+    "98DA48361C55D39A69163FA8FD24CF5F83655D23DCA3AD961C62F356208552BB"
+    "9ED529077096966D670C354E4ABC9804F1746C08CA18217C32905E462E36CE3B"
+    "E39E772C180E86039B2783A2EC07A28FB5C55DF06F4C52C9DE2BCBF695581718"
+    "3995497CEA956AE515D2261898FA051015728E5A8AACAA68FFFFFFFFFFFFFFFF", 16)
+Q = (P - 1) // 2
+G = 2
+ELEMENT_BYTES = 256
+PROTOCOL = b"VizGui-SPAKE2-MODP14-SHA256-v1"
+KINDS = ("pin", "admin")
+
+
+def _expand(label, nbytes):
+    out = b""
+    counter = 0
+    while len(out) < nbytes:
+        out += hashlib.sha512(PROTOCOL + b"|" + label + counter.to_bytes(4, "big")).digest()
+        counter += 1
+    return int.from_bytes(out[:nbytes], "big")
+
+
+def _hash_to_group(label):
+    # Squaring lands in the order-q subgroup; nobody knows its discrete log.
+    return pow(_expand(label, ELEMENT_BYTES + 64) % P, 2, P)
+
+
+M = _hash_to_group(b"M")
+N = _hash_to_group(b"N")
+
+
+def _password_scalar(kind, code):
+    digits = "".join(c for c in str(code) if c.isdigit())
+    return _expand(b"w|" + kind.encode() + b"|" + digits.encode(), ELEMENT_BYTES + 64) % Q
+
+
+def _element(value):
+    """Parse and validate a peer's group element (hex)."""
+    try:
+        v = int(value, 16)
+    except (TypeError, ValueError):
+        raise ValueError("bad element") from None
+    if not 1 < v < P - 1 or pow(v, Q, P) != 1:
+        raise ValueError("bad element")
+    return v
+
+
+def _encode(v):
+    return v.to_bytes(ELEMENT_BYTES, "big")
+
+
+def _lp(data):
+    return len(data).to_bytes(8, "little") + data
+
+
+def _confirmations(kind, fingerprint, t, s, k, w):
+    """(client confirmation, server confirmation) for this transcript."""
+    transcript = b"".join(_lp(x) for x in (
+        PROTOCOL, kind.encode(), fingerprint.encode(), _encode(t), _encode(s), _encode(k),
+        w.to_bytes(ELEMENT_BYTES, "big")))
+    ka = hashlib.sha256(transcript).digest()[16:]
+    keys = hmac.new(ka, b"ConfirmationKeys", hashlib.sha256).digest()
+    kc_client, kc_server = keys[:16], keys[16:]
+    return (hmac.new(kc_client, transcript, hashlib.sha256).hexdigest(),
+            hmac.new(kc_server, transcript, hashlib.sha256).hexdigest())
+
+
+class ClientExchange:
+    """The desktop's side: start() -> message; finish(reply) -> confirmation
+    to send back, or None if the server doesn't know the code (or isn't the
+    server whose certificate we see)."""
+    def __init__(self, kind, code, fingerprint):
+        self.kind, self.fingerprint = kind, fingerprint
+        self._w = _password_scalar(kind, code)
+        self._x = secrets.randbelow(Q - 1) + 1
+        self.t = pow(G, self._x, P) * pow(M, self._w, P) % P
+
+    def start(self):
+        return {"kind": self.kind, "t": format(self.t, "x")}
+
+    def finish(self, reply):
+        try:
+            s = _element(reply.get("s"))
+        except (ValueError, AttributeError):
+            return None
+        k = pow(s * pow(N, -self._w, P) % P, self._x, P)
+        mine, theirs = _confirmations(self.kind, self.fingerprint, self.t, s, k, self._w)
+        if not hmac.compare_digest(str(reply.get("confirm", "")), theirs):
+            return None
+        return mine
+
+
+def server_reply(kind, code, fingerprint, t_hex):
+    """The server's side of one exchange: (reply for the client, expected
+    client confirmation). Raises ValueError for a malformed message."""
+    t = _element(t_hex)
+    w = _password_scalar(kind, code)
+    y = secrets.randbelow(Q - 1) + 1
+    s = pow(G, y, P) * pow(N, w, P) % P
+    k = pow(t * pow(M, -w, P) % P, y, P)
+    client, server = _confirmations(kind, fingerprint, t, s, k, w)
+    return {"s": format(s, "x"), "confirm": server}, client
+
+
+# ── certificates ────────────────────────────────────────────────────────────
+
+def fingerprint(der):
+    return hashlib.sha256(der).hexdigest()
+
+
+def ensure_certificate(directory):
+    """The server's certificate and key paths, created on first use (key 0600).
+    Needs the `cryptography` package."""
+    cert_path = os.path.join(directory, CERT_NAME)
+    key_path = os.path.join(directory, KEY_NAME)
+    if os.path.isfile(cert_path) and os.path.isfile(key_path):
+        return cert_path, key_path
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "VizGui server")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder()
+            .subject_name(name).issuer_name(name)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=36500))
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .sign(key, hashes.SHA256()))
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    _write_private(key_path, key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption()))
+    _write_private(cert_path, cert.public_bytes(serialization.Encoding.PEM))
+    return cert_path, key_path
+
+
+def _write_private(path, data):
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=os.path.dirname(path))
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def server_context(cert_path, key_path):
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.load_cert_chain(cert_path, key_path)
+    return ctx
+
+
+def _client_context():
+    # Trust comes from the pinned fingerprint, not from a certificate authority.
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def peer_fingerprint(host, port, timeout=5):
+    """The fingerprint of whatever certificate host:port presents (unverified:
+    pairing then proves it belongs to the real server)."""
+    with socket.create_connection((host, port), timeout=timeout) as raw:
+        with _client_context().wrap_socket(raw) as tls:
+            return fingerprint(tls.getpeercert(binary_form=True))
+
+
+class CertificateChanged(ssl.SSLError):
+    """The server presented a different certificate than the paired one."""
+
+
+class PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    """urllib handler that only talks to the server with this certificate."""
+    def __init__(self, pinned):
+        super().__init__(context=_client_context())
+        self.pinned = pinned
+
+    def https_open(self, req):
+        pinned = self.pinned
+
+        class Connection(http.client.HTTPSConnection):
+            def connect(self):
+                super().connect()
+                seen = fingerprint(self.sock.getpeercert(binary_form=True))
+                if not hmac.compare_digest(seen, pinned):
+                    self.sock.close()
+                    raise CertificateChanged("server certificate changed")
+
+        return self.do_open(Connection, req, context=self._context)
+
+
+def opener(pinned):
+    return urllib.request.build_opener(PinnedHTTPSHandler(pinned))
+
+
+# ── server side: TLS listener and pending exchanges ─────────────────────────
+
+class PendingExchanges:
+    """Exchanges started but not finished. Each start counts as one try."""
+    MAX = 16
+    TTL = 60
+
+    def __init__(self, clock=time.monotonic):
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._pending = {}
+
+    def add(self, kind, expected, secret):
+        with self._lock:
+            now = self._clock()
+            self._pending = {k: v for k, v in self._pending.items() if v[2] > now}
+            if len(self._pending) >= self.MAX:
+                return None
+            ident = secrets.token_urlsafe(16)
+            self._pending[ident] = (kind, expected, now + self.TTL, secret)
+            return ident
+
+    def take(self, ident):
+        with self._lock:
+            entry = self._pending.pop(str(ident), None)
+        if entry is None or entry[2] <= self._clock():
+            return None
+        return entry[0], entry[1], entry[3]
+
+
+def start_secure_server(handler_class, win, port, directory, bind="0.0.0.0"):
+    """TLS twin of the phone web server (same handler, marked secure).
+    The TLS handshake runs on the request thread, not the accept loop."""
+    from http.server import ThreadingHTTPServer
+
+    cert_path, key_path = ensure_certificate(directory)
+    ctx = server_context(cert_path, key_path)
+    with open(cert_path, "rb") as f:
+        der = ssl.PEM_cert_to_DER_cert(f.read().decode())
+
+    class SecureServer(ThreadingHTTPServer):
+        daemon_threads = True
+
+        def finish_request(self, request, client_address):
+            request.settimeout(15)
+            try:
+                tls = ctx.wrap_socket(request, server_side=True)
+            except (ssl.SSLError, OSError):
+                return
+            try:
+                self.RequestHandlerClass(tls, client_address, self)
+            finally:
+                try:
+                    tls.close()
+                except OSError:
+                    pass
+
+    httpd = SecureServer((bind, port), handler_class)
+    httpd.win = win
+    httpd.secure = True
+    httpd.fingerprint = fingerprint(der)
+    httpd.exchanges = PendingExchanges()
+    httpd.media_lock = threading.Lock()
+    httpd.media_tickets = {}
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    log.info("encrypted desktop link on port %s", port)
+    return httpd
