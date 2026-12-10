@@ -144,6 +144,12 @@ changes take effect when the server is next started; updating never restarts it.
   your TV, seeds your media folders on first run, and shows the firewall command
   matching your firewall — no config files to edit by hand. **Copy diagnostics…**
   gives a redacted troubleshooting report to paste into a bug report.
+- **Updates:** once a day VizGui asks GitHub for the latest release (no
+  personal data is sent) and shows a small button when a newer one is out;
+  **Update and restart** updates a git clone or pipx install in place and
+  restarts (system packages: use your package manager). Turn it off in Setup →
+  Appearance, or for a headless server with `"updates": {"check": false}` in
+  `config.json`.
 
 ## Appearance and accessibility
 

@@ -779,6 +779,12 @@ class SetupDialog(QDialog):
 
         appearance_form.addRow("Interface size:", self.appearance_scale)
         appearance_form.addRow("Display backend:", self.appearance_backend)
+        from ..appearance import update_check_enabled
+        self.update_check = QCheckBox("Tell me when a new version is out")
+        self.update_check.setToolTip("Asks GitHub for the latest release once a day. "
+                                     "Nothing about you or your setup is sent.")
+        self.update_check.setChecked(update_check_enabled())
+        appearance_form.addRow("Updates:", self.update_check)
 
         note = QLabel(
             "Changes take effect the next time you open the desktop GUI. "
@@ -1299,6 +1305,8 @@ class SetupDialog(QDialog):
         )
         try:
             save_appearance(*new_appearance)
+            from ..appearance import set_update_check
+            set_update_check(self.update_check.isChecked())
         except Exception as e:
             message(
                 self, "Appearance",

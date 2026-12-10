@@ -263,6 +263,7 @@ class HeadlessController:
         if print_pin:
             print(f"Pairing PIN: {config.CFG['web']['pin']}", flush=True)
         next_tick = next_cast = next_tv = time.monotonic()
+        next_update = next_tick + 60
         try:
             while not self.stop_event.is_set():
                 now = time.monotonic()
@@ -275,6 +276,9 @@ class HeadlessController:
                 if now >= next_tv:
                     self.engine.poll_tv()
                     next_tv = now + 5
+                if now >= next_update:
+                    self.workers.submit(self._check_updates)
+                    next_update = now + 3600       # updates.latest asks at most daily
                 wait = min(next_tick, next_cast, next_tv) - time.monotonic()
                 try:
                     fn, args, response = self.events.get(timeout=max(0, min(wait, 0.5)))
@@ -295,6 +299,17 @@ class HeadlessController:
             self.workers.shutdown(wait=True, cancel_futures=True)
             self.engine.shutdown()
             log.info("headless server stopped")
+
+    def _check_updates(self):
+        """Log once per new release (worker thread). Off with
+        "updates": {"check": false} in config.json."""
+        if (config.CFG.get("updates") or {}).get("check", True) is False:
+            return
+        from . import updates
+        found = updates.latest()
+        if found and found["version"] != getattr(self, "_update_logged", None):
+            self._update_logged = found["version"]
+            log.info("VizGui %s is available: %s", found["version"], found["url"])
 
     def stop(self):
         self.stop_event.set()

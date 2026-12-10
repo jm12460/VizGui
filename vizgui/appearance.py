@@ -1,4 +1,4 @@
-"""Desktop-only display preferences.
+"""Desktop-only preferences (display, update notices).
 
 Read before QApplication starts. Never imported by the headless server.
 Preferences are separate from the shared playback configuration.
@@ -62,3 +62,24 @@ def apply_startup():
 
     if selected != "auto":
         os.environ["QT_QPA_PLATFORM"] = selected
+
+
+def update_check_enabled():
+    """Whether this desktop checks GitHub for new versions (default on)."""
+    return str(settings().value("update_check", "true")).lower() != "false"
+
+
+def set_update_check(enabled):
+    store = settings()
+    store.setValue("update_check", "true" if enabled else "false")
+    store.sync()
+
+
+def dismissed_update():
+    return str(settings().value("update_dismissed", ""))
+
+
+def dismiss_update(version):
+    store = settings()
+    store.setValue("update_dismissed", str(version))
+    store.sync()

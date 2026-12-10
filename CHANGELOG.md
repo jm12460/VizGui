@@ -59,6 +59,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   e-mail and public IP addresses are removed. Connected desktops include the
   server's report.
 
+- **Updates:** once a day VizGui asks GitHub for the latest release and, if
+  it's newer, shows a small "⬆ VizGui x.y" button. **Update and restart**
+  updates a git clone (`git pull --ff-only`, only without local changes, and
+  rolled back if the new code would not start) or a pipx install, then restarts
+  the app and the background service (unless the server is playing). System
+  packages get instructions instead. Also "What's new" and "Skip this version".
+  Nothing about you is sent; turn it off in Setup → Appearance (desktop) or with
+  `"updates": {"check": false}` (headless server, which logs one line per new
+  release).
+
 ### Security
 - The web server refuses requests from other web sites: posts must be JSON
   from the remote's own page, and requests must name the server by IP address,
