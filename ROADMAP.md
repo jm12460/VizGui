@@ -4,12 +4,14 @@ Where vizgui is headed: from a working single-user Linux app to something
 **anyone can download and use, cross-platform, with ease-of-use and
 functionality out of the box.**
 
-Current release: **v0.5.0** · Linux daily-driven, with a streaming-style
-Library, an optional headless server, connected GUI with full Setup, and
-desktop appearance scaling. `main` has **649 passing tests** (full isolated
-run: 2026-12-09), covering the Library scanner and API, reconnect,
-interrupted-playback recovery, playback-request feedback, HDR tone mapping, and
-guarded 4K compatibility fallback. The `dev` branch is `main` plus experimental
+Current release: **v0.6.0** · Linux daily-driven, with a streaming-style
+Library, an optional headless server, connected GUI with full Setup, TV remote
+keys for Vizio, Samsung, LG and Google TV, an encrypted link for desktops on
+other computers, and a Flatpak build. `main` has **800 passing tests** (full
+isolated run: 2026-12-10), covering the Library scanner and API, reconnect,
+interrupted-playback recovery, playback-request feedback, HDR tone mapping,
+guarded 4K compatibility fallback, SPAKE2 pairing, and the TV remote protocols
+(against fake TVs). The `dev` branch is `main` plus experimental
 test tooling (AirPlay queue/PSK probes, virtual receiver lab); features land on
 `main` first and are merged into `dev`, never the reverse.
 Windows/macOS backends are still untested on hardware. `install.sh` supports
@@ -83,9 +85,10 @@ Real-device validation is recorded in the
 
 ---
 
-## Next milestone — v0.6.0 (proposed)
+## Reliability milestone (v0.6.0 shipped; open items carry over to v0.7.0)
 
 Finish the reliability work carried over from v0.5.0, and round out the Library.
+v0.6.0 shipped everything checked below; the two open items remain.
 
 - [x] **Library title overrides:** rename a show/movie in the app when
       folder-name parsing (or TMDB) picks the wrong title.
@@ -191,10 +194,14 @@ The ease-of-use half. Mostly hardening what already exists.
 
 ## Phase 3 — Flatpak (any-distro reach)
 
-- [ ] Flatpak manifest bundling ffmpeg/vlc; installs on any distro.
-- [ ] **The hard part — the sandbox:** punch holes for go-chromecast's mDNS
-      discovery, gvfs SMB mounting, casting (`--share=network`, filesystem /
-      portal access). Needs real testing.
+- [x] Flatpak manifest (`packaging/flatpak/`) bundling VLC and go-chromecast,
+      with the runtime's ffmpeg (x264/NVENC/VAAPI); installs on any distro.
+- [x] **The sandbox:** network, read-only host files, gvfs for SMB, and the
+      headless server via `flatpak-spawn` + the Background portal (manual
+      autostart hint where the desktop has no such portal). Verified: VLC
+      playback and its web control, server start/stop across instances.
+- [ ] Still untested inside the sandbox: go-chromecast mDNS discovery, SMB
+      mounts, and a real cast.
 - [ ] Flathub submission once solid.
 
 **Risk:** medium — the sandbox is the first genuinely tricky bit.
@@ -215,9 +222,9 @@ Windows/macOS** — pure logic is unit-tested, hardware behavior is not.
 - [x] Platform unit tests for both backends (`test_platforms.py`).
 - [x] Replace the `qrencode` CLI with the **`qrcode` Python lib** so QR pairing
       works on Win/Mac (painted with Qt, no external binary) — done in v0.2.0.
-- [ ] **Windows transcode/remux:** `write_wrapper` emits a bash script, so only
-      direct-cast works on Windows — needs a `.bat`/host-native wrapper (macOS
-      has bash, so it's fine there).
+- [x] **Windows transcode/remux:** go-chromecast runs the ffmpeg argument list
+      directly (after `--`), no bash script, on every OS. Untested on Windows
+      hardware.
 - [ ] Verify go-chromecast stays alive on Windows without a PTY (unknown).
 
 **Risk:** medium — volume of per-OS detail, but the contract says exactly what

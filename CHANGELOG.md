@@ -6,6 +6,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-10
+
+Headline: **TV remote keys for Samsung, LG and Google TV** as well as Vizio, an
+**encrypted link** for desktops that use a server on another computer, a
+**Flatpak**, and volume keys that work with every target.
+
 ### Added
 - **Flatpak:** `packaging/flatpak/` builds VizGui with VLC, go-chromecast and
   ffmpeg included. In the Flatpak the background server starts at login through
@@ -452,7 +458,8 @@ First tagged release.
   are additive rather than rewrites.
 - Pure-logic test suite (85 tests, no GUI/network/hardware).
 
-[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/jm12460/VizGui/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/jm12460/VizGui/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/jm12460/VizGui/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/jm12460/VizGui/compare/v0.3.0...v0.4.0
