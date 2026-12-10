@@ -22,7 +22,7 @@ from ..smartcast import sc_pair_start, sc_pair_finish
 from ..net import local_ip, lan_cidr
 from ..qtasync import run_async
 from .. import platforms
-from .. import devices, service
+from .. import devices, service, tvremote
 from ..appearance import load as load_appearance, save as save_appearance
 
 
@@ -221,7 +221,9 @@ class SetupDialog(QDialog):
         tb = QHBoxLayout()
         self.b_scan = QPushButton("Scan for Cast devices"); self.b_scan.clicked.connect(self._scan)
         self.b_airplay = QPushButton("Add AirPlay…"); self.b_airplay.clicked.connect(lambda: self._scan_airplay('auto'))
-        b_pair = QPushButton("Pair SmartCast…"); b_pair.clicked.connect(self._pair)
+        b_pair = QPushButton("Pair TV remote…"); b_pair.clicked.connect(self._pair)
+        b_pair.setToolTip("Lets the remote's power, input, arrow and volume keys control the "
+                          "TV (Vizio, Google TV / Android TV, Samsung, LG)")
         b_vlc = QPushButton("Add local VLC"); b_vlc.clicked.connect(self._add_vlc)
         b_rmt = QPushButton("Remove"); b_rmt.clicked.connect(self._rm_target)
         for b in (self.b_scan, self.b_airplay, b_pair, b_vlc, b_rmt):
@@ -881,7 +883,8 @@ class SetupDialog(QDialog):
         for t in self.targets:
             kind = t.get("type", "?")
             if kind == "cast":
-                extra = "   [paired]" if t.get("auth_token") else ""
+                paired = tvremote.paired_label(t)
+                extra = f"   [TV remote: {paired}]" if paired else ""
                 self.tgt_list.addItem(f"Cast:  {t.get('name','?')}  ({t.get('addr','')}){extra}")
             elif kind == "airplay":
                 version = "AirPlay 1" if t.get('airplay_protocol') == '1' else 'AirPlay'
@@ -1145,13 +1148,104 @@ class SetupDialog(QDialog):
         except RuntimeError:
             pass   # dialog closed mid-scan
 
+    PAIR_VIZIO = "Vizio SmartCast"
+    PAIR_FORGET = "Remove the paired TV remote"
+
     def _pair(self):
+        """Pair the selected Cast target's TV so the remote keys control it."""
         i = self.tgt_list.currentRow()
         if not (0 <= i < len(self.targets)) or self.targets[i].get("type") != "cast":
-            message(self, "Pair", "Select a Cast target first (a SmartCast TV).")
+            message(self, "Pair TV remote",
+                    "Select the Cast target you play to on this TV first.")
             return
         target = self.targets[i]
+        choices = [self.PAIR_VIZIO] + list(tvremote.BRANDS.values())
+        if tvremote.paired_label(target):
+            choices.append(self.PAIR_FORGET)
 
+        def chosen(choice):
+            if not any(t is target for t in self.targets):
+                return
+            if choice == self.PAIR_FORGET:
+                self.targets[self.targets.index(target)] = tvremote.without_tv(target)
+                self._refresh()
+                return
+            if choice == self.PAIR_VIZIO:
+                self._pair_vizio(target)
+                return
+            brand = next(k for k, v in tvremote.BRANDS.items() if v == choice)
+            self._pair_brand(target, brand)
+
+        item_input(self, "Pair TV remote", "What kind of TV is it?", choices, chosen)
+
+    def _pair_brand(self, target, brand):
+        """Google TV / Samsung / LG: ask the TV's address, then pair."""
+        if brand == "androidtv":
+            from ..tvremote import androidtv
+            if not androidtv.available():
+                message(self, "Pair TV remote", androidtv.INSTALL_HINT, QMessageBox.Warning)
+                return
+            hint = ("Address of the Google TV / Android TV. For a TV with Google TV built "
+                    "in, that's the Cast address below.")
+        else:
+            hint = (f"Address of the {tvremote.BRANDS[brand]} TV itself. If you cast to a "
+                    "Chromecast plugged into it, this is the TV's address, not the "
+                    "Chromecast's (see the TV's network settings).")
+        text_input(self, "Pair TV remote", hint,
+                   lambda host: host.strip() and self._pair_brand_at(target, brand, host.strip()),
+                   text=target.get("tv_host") or target.get("addr", ""))
+
+    def _pair_brand_at(self, target, brand, host):
+        def save(fields):
+            if not any(t is target for t in self.targets):
+                return
+            clean = tvremote.without_tv(target)
+            clean.update(fields)
+            self.targets[self.targets.index(target)] = clean
+            self.tgt_status.setText(f"Paired — the remote keys now control the "
+                                    f"{tvremote.BRANDS[brand]} TV. Save to keep it.")
+            self._refresh()
+
+        def failed(error):
+            self.tgt_status.setText("")
+            message(self, "Pair TV remote", f"Pairing didn't work: {error}", QMessageBox.Warning)
+
+        if brand == "androidtv":
+            from ..tvremote import androidtv
+            self.tgt_status.setText("Connecting to the TV…")
+
+            def begin():
+                session = androidtv.PairingSession(host)
+                session.start()
+                return session
+
+            def started(result):
+                if isinstance(result, Exception):
+                    failed(result)
+                    return
+                self.tgt_status.setText("Enter the code shown on the TV.")
+
+                def code_entered(code):
+                    run_async(lambda: _attempt(lambda: result.finish(code)),
+                              lambda r: failed(r) if isinstance(r, Exception) else save(r))
+                text_input(self, "Pair TV remote", "Enter the code shown on the TV:",
+                           code_entered)
+            run_async(lambda: _attempt(begin), started)
+            return
+
+        from ..tvremote import lg, samsung
+        module = samsung if brand == "samsung" else lg
+
+        def start():
+            self.tgt_status.setText("Waiting for you to allow VizGui on the TV…")
+            run_async(lambda: _attempt(lambda: module.pair(host)),
+                      lambda r: failed(r) if isinstance(r, Exception) else save(r))
+
+        confirm(self, "Pair TV remote",
+                "Make sure the TV is on. After you click OK, the TV asks whether to allow "
+                "VizGui — choose Allow with the TV's own remote.", start)
+
+    def _pair_vizio(self, target):
         def port_selected(port):
             if not any(t is target for t in self.targets):
                 return
@@ -1170,6 +1264,8 @@ class SetupDialog(QDialog):
                 except Exception as e:
                     message(self, "Pair", "Pairing failed:\n" + str(e), QMessageBox.Warning)
                     return
+                for key in tvremote.TV_FIELDS:
+                    target.pop(key, None)        # replaces another brand's pairing
                 target["smartcast_host"] = f"{target['addr']}:{port}"
                 target["auth_token"] = token
                 message(self, "Pair", "Paired — remote control enabled for this TV.")
@@ -1346,3 +1442,11 @@ def show_diagnostics_dialog(parent, text):
     lay.addWidget(bb)
     show_dialog(dlg)
     return dlg
+
+
+def _attempt(fn):
+    """Run ``fn`` for run_async, handing back an exception instead of raising."""
+    try:
+        return fn()
+    except Exception as exc:          # shown to the user as the reason
+        return exc

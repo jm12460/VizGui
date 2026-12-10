@@ -1023,6 +1023,14 @@ class MainWindow(QMainWindow):
             if item is not None and kind not in self.engine.targets:
                 item.setEnabled(False)
         self.target_box.blockSignals(False)
+        if not self.connected_mode:
+            # A TV paired (or unpaired) in Setup works right away; only the
+            # cast/remote details change, so playback state is left alone.
+            targets = config.CFG.get("targets", [])
+            index = self.engine.target_index
+            if (0 <= index < len(targets) and targets[index].get("type") == "cast"
+                    and self.engine.target == "cast"):
+                config.set_active_cast(targets[index])
 
     def _target_changed(self, idx):
         if self.connected_mode:
@@ -1519,10 +1527,10 @@ class MainWindow(QMainWindow):
             self._sync_target_box()
             self.remote.set_target_label(
                 e.active_target_name() + " (server-owned)")
-            self.remote.set_tv_enabled(bool(config.HOST),
-                                       bool(config.HOST) or e.volume_via_target())
+            self.remote.set_tv_enabled(e.has_tv_keys(),
+                                       e.has_tv_keys() or e.volume_via_target())
             self.tv_status.setText(
-                (e._tv_text or "TV: …") if config.HOST else _no_tv_text(e))
+                (e._tv_text or "TV: …") if e.has_tv_keys() else _no_tv_text(e))
             return
         request = e._playback_request or {}
         self._sync_compatibility_reset(request)
@@ -1570,7 +1578,7 @@ class MainWindow(QMainWindow):
             self.autonext_cb.blockSignals(False)
         self._sync_target_box()
         self.remote.set_target_label(e.active_target_name())
-        on = bool(config.HOST)
+        on = e.has_tv_keys()
         # transport stays enabled; TV keys gated; volume also via Cast
         self.remote.set_tv_enabled(on, on or e.volume_via_target())
         self.tv_status.setText((e._tv_text or "TV: …") if on else _no_tv_text(e))

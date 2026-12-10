@@ -20,6 +20,7 @@ import time
 
 from . import config
 from . import devices
+from . import tvremote
 from . import cast_compatibility
 from . import history
 from . import probe
@@ -723,7 +724,15 @@ class Engine:
         remote to send them to."""
         if not self._target_has_volume():
             return False
-        return self.target != "cast" or not config.HOST
+        return self.target != "cast" or not self.has_tv_keys()
+
+    def _tv_remote(self):
+        """The paired non-Vizio TV remote for the active cast target, or None."""
+        return tvremote.active()
+
+    def has_tv_keys(self):
+        """A TV remote is paired: Vizio SmartCast, or another brand."""
+        return bool(config.HOST) or self._tv_remote() is not None
 
     def send_key(self, cmd):
         """Volume keys go to the playback target when it has its own volume
@@ -733,7 +742,23 @@ class Engine:
             self._run(lambda: target.volume(self.VOLUME_KEYS[cmd]), self._volume_done)
             return
         if not config.HOST:
-            self._status("TV remote keys need a paired TV (Setup → Playback targets).")
+            remote = self._tv_remote()
+            if remote is None:
+                self._status("TV remote keys need a paired TV (Setup → Playback targets → "
+                             "Pair TV remote).")
+                return
+
+            def press():
+                try:
+                    remote.send(cmd)
+                    return {}
+                except tvremote.PairingNeeded as exc:
+                    log.warning("key %s: %s", cmd, exc)
+                    return {"error": f"{exc}. Pair the TV again in Setup → Playback targets."}
+                except (tvremote.Unreachable, tvremote.MissingLibrary, OSError) as exc:
+                    log.warning("key %s FAILED: %s", cmd, exc)
+                    return {"error": str(exc)}
+            self._run(press, self._remote_key_sent)
             return
         def fire():
             try:
@@ -753,6 +778,10 @@ class Engine:
             self._status("Muted")
         elif res.get("volume") is not None:
             self._status(f"Volume {round(res['volume'] * 100)}%")
+
+    def _remote_key_sent(self, res):
+        if isinstance(res, dict) and res.get("error"):
+            self._status(res["error"])
 
     def _key_sent(self, res):
         if isinstance(res, dict) and "error" in res:
@@ -1164,6 +1193,11 @@ class Engine:
 
     def poll_tv(self):
         if not config.HOST:
+            remote = self._tv_remote()
+            text = remote.status_text() if remote is not None else ""
+            if text != self._tv_text:
+                self._tv_text = text
+                self._changed()
             return
         self._run(sc_status, self._tv_done)
 
@@ -1249,9 +1283,9 @@ class Engine:
             "interrupted": (self._interrupted_playback
                             if self.target == "cast" and self._receiver_idle
                             and not self._casting and not self._cast_observer() else None),
-            "tv": self._tv_text if config.HOST else "",
-            "tv_keys": bool(config.HOST),
-            "volume": bool(config.HOST) or self.volume_via_target(),
+            "tv": self._tv_text if self.has_tv_keys() else "",
+            "tv_keys": self.has_tv_keys(),
+            "volume": self.has_tv_keys() or self.volume_via_target(),
             "now": {"title": self.now_title or "", "pos": self.playback_position(),
                     "dur": self._np_dur, "state": self._np_state, "live": self.now_live},
             "chapters": self._media.get("chapters", []),

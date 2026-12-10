@@ -20,6 +20,9 @@ depends=(
     'python-cryptography'  # server certificate for the encrypted desktop link
     'go-chromecast-git'  # casting; the only AUR dep (builds from Go source)
 )
+optdepends=(
+    'python-androidtvremote2: remote keys for Google TV / Android TV'
+)
 makedepends=('python-build' 'python-installer' 'python-setuptools' 'python-wheel')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/jm12460/VizGui/archive/refs/tags/v$pkgver.tar.gz")
 # Before AUR publication, pin the tagged archive checksum with `updpkgsums`.

@@ -130,10 +130,12 @@ changes take effect when the server is next started; updating never restarts it.
 - **Continue watching:** remembers where you stopped, per file; resume from the
   desktop or phone. Works across direct cast, remux, live transcode, and VLC, and
   reconnects to an active cast if the app restarts. All local.
-- **SmartCast remote:** power, input, a volume rocker, D-pad, menu/back/home +
-  media transport, all in one panel. Pairs with a SmartCast TV. Volume and mute
-  also work without a paired TV: they control VLC when playing in VLC, or the
-  Cast device itself (Chromecast, Google TV, other brands' Cast TVs).
+- **TV remote:** power, input, a volume rocker, D-pad, menu/back/home + media
+  transport, all in one panel. Pair the TV in Setup → Playback targets → **Pair
+  TV remote…**: Vizio SmartCast, Google TV / Android TV (needs the optional
+  `androidtvremote2` package: `python-androidtvremote2` on the AUR), Samsung, or
+  LG. Volume and mute also work without a paired TV: they control VLC when
+  playing in VLC, or the Cast device itself.
 - **Phone remote:** a mobile web page with a persistent now-playing/transport bar
   over Remote and Browse tabs, a Continue-watching view, and a settings sheet
   (auto-next, Cast rescan, source). Paired by QR scan or a PIN; each phone

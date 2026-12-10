@@ -168,6 +168,10 @@ def test_pairing_stages_wait_for_acceptance_and_remain_local_until_save(setup, m
     monkeypatch.setattr(module, "sc_pair_finish", finish)
     setup.tgt_list.setCurrentRow(0)
     setup._pair()
+    brand = setup._popup_dialogs[-1]
+    assert_nonmodal(brand)
+    assert brand.textValue() == "Vizio SmartCast"          # first choice
+    brand.accept()
     port = setup._popup_dialogs[-1]
     assert_nonmodal(port)
     start.assert_not_called()

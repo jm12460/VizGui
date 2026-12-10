@@ -147,11 +147,13 @@ TV_IP = None           # Cast device IP (go-chromecast)
 CAST_PORT = "8009"
 HOST = None            # SmartCast host:port (or None)
 TOK = None             # SmartCast pairing token (or None)
+ACTIVE_CAST = {}       # the active cast target (its paired TV remote, if any)
 
 
 def set_active_cast(t):
     """Point the shared cast/SmartCast state at target dict ``t``."""
-    global TV_IP, CAST_PORT, HOST, TOK
+    global TV_IP, CAST_PORT, HOST, TOK, ACTIVE_CAST
+    ACTIVE_CAST = dict(t or {})
     TV_IP = t.get("addr")
     CAST_PORT = t.get("cast_port") or "8009"
     HOST = t.get("smartcast_host")

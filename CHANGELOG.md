@@ -75,6 +75,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Chromecast, Google TV or Cast-enabled TV). The phone hides TV keys that have
   no paired TV to go to instead of showing buttons that do nothing.
 
+- **TV remote keys for Google TV / Android TV, Samsung and LG**, not just Vizio:
+  Setup → Playback targets → **Pair TV remote…** asks the TV brand, then pairs
+  (a code shown on the TV for Google TV; "Allow" on the TV for Samsung and
+  LG). Power, input, arrows, OK, Back/Home/Menu/Exit, Info and volume then
+  control that TV from the desktop and phone remotes, and Power wakes a Samsung
+  or LG TV from standby (Wake-on-LAN). Samsung and LG need nothing extra; Google
+  TV needs the optional `androidtvremote2` package. Pairing details travel with
+  the target, so pairing on a connected desktop works for the server.
+
 ### Security
 - The web server refuses requests from other web sites: posts must be JSON
   from the remote's own page, and requests must name the server by IP address,
