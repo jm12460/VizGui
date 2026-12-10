@@ -4,8 +4,11 @@ grids, and a show page with seasons, episodes and next-up.
 Data comes from a small provider so the same widget works standalone (local
 library + artwork modules) and connected (the server's /api/library)."""
 import math
+from collections import OrderedDict
 
-from PySide6.QtCore import QSettings, Qt, QSize, QTimer, Signal
+from PySide6.QtCore import (
+    QAbstractListModel, QModelIndex, QSettings, Qt, QSize, QTimer, Signal,
+)
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QHBoxLayout,
@@ -23,6 +26,8 @@ POSTER = QSize(132, 198)
 KEY_ROLE = Qt.UserRole
 DATA_ROLE = Qt.UserRole + 1
 SCAN_POLL_MS = 3000    # while the library rescans in the background
+TILE_CACHE = 600       # decorated tiles kept; a few screens' worth
+ART_QUEUE = 120        # pending poster fetches; older ones (scrolled past) drop
 
 
 class LocalProvider:
@@ -99,6 +104,14 @@ def _placeholder(title):
     return pm
 
 
+def _fit_poster(pm):
+    """Crop and scale artwork to tile size once, so big posters aren't kept."""
+    scaled = pm.scaled(POSTER, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+    x = (scaled.width() - POSTER.width()) // 2
+    y = (scaled.height() - POSTER.height()) // 2
+    return scaled.copy(x, y, POSTER.width(), POSTER.height())
+
+
 def _decorate(base, pct=0.0, check=False):
     """Poster with a progress bar and/or watched badge painted on."""
     pm = QPixmap(POSTER)
@@ -106,10 +119,9 @@ def _decorate(base, pct=0.0, check=False):
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
     p.setRenderHint(QPainter.SmoothPixmapTransform)
-    scaled = base.scaled(POSTER, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-    x = (scaled.width() - POSTER.width()) // 2
-    y = (scaled.height() - POSTER.height()) // 2
-    p.drawPixmap(0, 0, scaled, x, y, POSTER.width(), POSTER.height())
+    if base.size() != POSTER:
+        base = _fit_poster(base)
+    p.drawPixmap(0, 0, base)
     if pct > 0:
         h = 5
         p.fillRect(0, POSTER.height() - h, POSTER.width(), h, QColor(0, 0, 0, 160))
@@ -132,7 +144,53 @@ def episode_label(ep):
     return ep["label"] + (f" · {title}" if title and title != ep["label"] else "")
 
 
-class PosterGrid(QListWidget):
+class PosterModel(QAbstractListModel):
+    """One section's tiles. Posters are drawn only when Qt asks for a visible
+    tile, so a library of thousands costs no more than the screen shows."""
+
+    def __init__(self, view, section, parent=None):
+        super().__init__(parent)
+        self.view = view               # LibraryView: art cache and tile text
+        self.section = section
+        self.items = []
+        self.rows = {}                 # key -> [row]
+
+    def set_items(self, items):
+        self.beginResetModel()
+        self.items = list(items)
+        self.rows = {}
+        for i, it in enumerate(self.items):
+            self.rows.setdefault(it["key"], []).append(i)
+        self.endResetModel()
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.items)
+
+    def data(self, index, role=Qt.DisplayRole):
+        if not index.isValid() or index.row() >= len(self.items):
+            return None
+        it = self.items[index.row()]
+        if role == Qt.DisplayRole:
+            return self.view._tile_text(it, self.section)
+        if role == Qt.DecorationRole:
+            return self.view._tile_icon(it, self.section)
+        if role == KEY_ROLE:
+            return it["key"]
+        if role == DATA_ROLE:
+            return it
+        if role == Qt.ToolTipRole:
+            return it["title"] + (f" ({it['year']})" if it.get("year") else "")
+        if role == Qt.TextAlignmentRole:
+            return int(Qt.AlignHCenter | Qt.AlignTop)
+        return None
+
+    def art_ready(self, key):
+        for r in self.rows.get(key, ()):
+            i = self.index(r)
+            self.dataChanged.emit(i, i, [Qt.DecorationRole])
+
+
+class PosterGrid(QListView):
     """Icon-mode list that grows to fit its rows (grid) or scrolls sideways
     (row), so several can stack inside one scroll area."""
 
@@ -148,7 +206,7 @@ class PosterGrid(QListWidget):
         self.setUniformItemSizes(True)
         self.setWordWrap(False)              # two fixed lines: title + subtitle
         self.setTextElideMode(Qt.ElideRight)
-        self.setSelectionMode(QListWidget.SingleSelection)
+        self.setSelectionMode(QListView.SingleSelection)
         self.setFrameShape(QFrame.NoFrame)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         if row:
@@ -159,6 +217,9 @@ class PosterGrid(QListWidget):
         else:
             self.setWrapping(True)
             self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
+    def count(self):
+        return self.model().rowCount() if self.model() else 0
 
     def fit(self):
         if self.row:
@@ -184,10 +245,10 @@ class LibraryView(QWidget):
         self.show_data = None
         self._seq = 0
         self._show_seq = 0
-        self._art = {}            # key -> QPixmap (or None when missing)
-        self._art_waiting = {}    # key -> [(item, pct, check)]
-        self._art_queue = []
-        self._art_busy = 0
+        self._art = {}            # key -> tile-sized QPixmap (or None when missing)
+        self._art_queue = []      # newest last: what is on screen now goes first
+        self._art_busy = set()   # keys being fetched
+        self._tiles = OrderedDict()   # (key, pct, check, has_art) -> QPixmap, LRU
 
         root = QVBoxLayout(self); root.setContentsMargins(0, 0, 0, 0)
         self.stack = QStackedWidget(); root.addWidget(self.stack)
@@ -232,8 +293,9 @@ class LibraryView(QWidget):
                                  ("movies", "Movies", False)):
             lbl = QLabel(title); lbl.setObjectName("title")
             grid = PosterGrid(row=row)
-            grid.itemActivated.connect(self._activated)
-            grid.itemClicked.connect(self._activated)
+            grid.setModel(PosterModel(self, name, grid))
+            grid.activated.connect(self._activated)
+            grid.clicked.connect(self._activated)
             self.body.addWidget(lbl); self.body.addWidget(grid)
             self.sections[name] = (lbl, grid)
         self.body.addStretch(1)
@@ -289,6 +351,7 @@ class LibraryView(QWidget):
         seq = self._seq
         if refresh:
             self._art.clear()
+            self._tiles.clear()
         if self.data is None or refresh:
             self.msg.setText("Rescanning…" if refresh else "Loading library…")
         self.b_rescan.setEnabled(False)
@@ -407,51 +470,57 @@ class LibraryView(QWidget):
 
     def _fill(self, section, items):
         lbl, grid = self.sections[section]
-        grid.clear()
-        for it in items:
-            pct = self._progress(it) if section == "continue" or it["kind"] == "movie" else 0.0
-            check = (it.get("state") == "done") if it["kind"] == "show" else bool(it.get("finished"))
-            w = QListWidgetItem(self._tile_text(it, section))
-            w.setData(KEY_ROLE, it["key"]); w.setData(DATA_ROLE, it)
-            w.setToolTip(it["title"] + (f" ({it['year']})" if it.get("year") else ""))
-            w.setTextAlignment(Qt.AlignHCenter | Qt.AlignTop)
-            self._set_icon(w, it, pct, check)
-            grid.addItem(w)
+        grid.model().set_items(items)
         lbl.setVisible(bool(items)); grid.setVisible(bool(items))
         grid.fit()
 
     # ── artwork ──
-    def _set_icon(self, w, it, pct, check):
+    def _tile_icon(self, it, section):
+        """The decorated poster for a tile Qt is about to paint."""
+        pct = self._progress(it) if section == "continue" or it["kind"] == "movie" else 0.0
+        check = (it.get("state") == "done") if it["kind"] == "show" else bool(it.get("finished"))
         key = it["key"]
-        base = self._art.get(key)
-        w.setIcon(_decorate(base or _placeholder(it["title"]), pct, check))
         if key not in self._art:
-            self._art_waiting.setdefault(key, []).append((w, it, pct, check))
-            if key not in self._art_queue:
-                self._art_queue.append(key)
-            self._pump_art()
+            self._want_art(key)
+        base = self._art.get(key)
+        tile = (key, round(pct, 3), check, base is not None)
+        pm = self._tiles.get(tile)
+        if pm is None:
+            pm = _decorate(base or _placeholder(it["title"]), pct, check)
+            self._tiles[tile] = pm
+            if len(self._tiles) > TILE_CACHE:
+                self._tiles.popitem(last=False)
+        else:
+            self._tiles.move_to_end(tile)
+        return pm
+
+    def _want_art(self, key):
+        if key in self._art_busy:
+            return
+        if key in self._art_queue:
+            self._art_queue.remove(key)
+        self._art_queue.append(key)
+        del self._art_queue[:-ART_QUEUE]
+        self._pump_art()
 
     def _pump_art(self):
-        while self._art_busy < 3 and self._art_queue:
-            key = self._art_queue.pop(0)
-            self._art_busy += 1
+        while len(self._art_busy) < 3 and self._art_queue:
+            key = self._art_queue.pop()
+            self._art_busy.add(key)
 
             def done(data, key=key):
-                self._art_busy -= 1
+                self._art_busy.discard(key)
                 pm = None
                 if isinstance(data, (bytes, bytearray)) and data:
                     pm = QPixmap(); pm.loadFromData(bytes(data))
-                    if pm.isNull():
-                        pm = None
+                    pm = None if pm.isNull() else _fit_poster(pm)
                 self._art[key] = pm
-                for w, it, pct, check in self._art_waiting.pop(key, []):
-                    try:
-                        if pm is not None:
-                            w.setIcon(_decorate(pm, pct, check))
-                    except RuntimeError:          # item was cleared meanwhile
-                        pass
-                if self.show_data and self.show_data.get("key") == key and pm is not None:
-                    self.d_poster.setPixmap(_decorate(pm))
+                if pm is not None:
+                    for _lbl, grid in self.sections.values():
+                        grid.model().art_ready(key)
+                    if self.show_data and self.show_data.get("key") == key \
+                            or self._movie and self._movie.get("key") == key:
+                        self.d_poster.setPixmap(_decorate(pm))
                 self._pump_art()
 
             run_async(lambda key=key: self._safe_art(key), done)
@@ -464,9 +533,8 @@ class LibraryView(QWidget):
 
     def _poster_for(self, key, title):
         pm = self._art.get(key)
-        if key not in self._art and key not in self._art_queue:
-            self._art_waiting.setdefault(key, [])
-            self._art_queue.append(key); self._pump_art()
+        if key not in self._art:
+            self._want_art(key)
         return _decorate(pm or _placeholder(title))
 
     # ── navigation ──
@@ -650,6 +718,7 @@ class LibraryView(QWidget):
 
     def _renamed(self, it, new_title):
         self._art.pop(it["key"], None)
+        self._tiles.clear()
         self.status.emit(f"Renamed to {new_title}" if new_title else "Title reset")
         self.load()
         if it is self.show_data:
