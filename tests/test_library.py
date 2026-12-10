@@ -598,9 +598,9 @@ def test_desktop_sort_box_sorts_and_saves(monkeypatch):
     view.data = {"continue": [], "movies": [], "shows": [show("a"), show("b")], "sources": []}
     view._render()
     grid = view.sections["shows"][1]
-    assert [grid.item(i).data(UL.KEY_ROLE) for i in range(2)] == ["a", "b"]
+    assert [grid.model().index(i).data(UL.KEY_ROLE) for i in range(2)] == ["a", "b"]
     view.sort_box.setCurrentIndex(view.sort_box.findData("title_desc"))
-    assert [grid.item(i).data(UL.KEY_ROLE) for i in range(2)] == ["b", "a"]
+    assert [grid.model().index(i).data(UL.KEY_ROLE) for i in range(2)] == ["b", "a"]
     assert saved["sort"] == "title_desc"
     view.deleteLater(); app.processEvents()
 
@@ -636,4 +636,45 @@ def test_library_view_reloads_after_background_scan(monkeypatch):
     stale = timers.pop(0)[1]
     stale()
     assert len(calls) == 5
+    view.deleteLater(); app.processEvents()
+
+
+def test_big_library_grid_only_draws_and_fetches_what_is_on_screen(monkeypatch):
+    from PySide6.QtGui import QColor, QPixmap
+    from PySide6.QtWidgets import QApplication
+    from vizgui.ui import library as UL
+    app = QApplication.instance() or QApplication([])
+    fetches = []
+    monkeypatch.setattr(UL, "run_async", lambda fn, done=None: fetches.append((fn, done)))
+    view = UL.LibraryView(mock.Mock())
+    view.resize(1000, 700); view.show()
+    movies = [{"key": f"m{i}", "kind": "movie", "title": f"Movie {i}", "year": 2000,
+               "src": 0, "pos": 0, "dur": 0, "finished": False, "added": i, "last_ts": 0}
+              for i in range(5000)]
+    view.data = {"continue": [], "shows": [], "movies": movies, "sources": []}
+    view._render(); app.processEvents()
+    grid = view.sections["movies"][1]
+    assert grid.count() == 5000
+    asked = len(fetches) + len(view._art_queue)
+    assert 0 < asked < 200                        # the visible tiles, not all 5000
+    assert len(view._tiles) < 200
+    # A poster arriving is cropped to tile size and repaints its tile.
+    from PySide6.QtCore import QBuffer, QByteArray
+    art = QPixmap(600, 900); art.fill(QColor("red"))
+    buf = QByteArray(); b = QBuffer(buf); b.open(QBuffer.WriteOnly); art.save(b, "PNG")
+    asked_for = []
+    view.provider.art.side_effect = lambda k: asked_for.append(k) or bytes(buf)
+    changed = []
+    grid.model().dataChanged.connect(lambda a, *_: changed.append(a.data(UL.KEY_ROLE)))
+    fn, done = fetches[0]
+    done(fn())
+    key = asked_for[0]
+    assert view._art[key].size() == UL.POSTER and changed == [key]
+    # Scrolling far past thousands of tiles keeps the queue bounded.
+    for i in range(1000):
+        view._want_art(f"x{i}")
+    assert len(view._art_queue) <= UL.ART_QUEUE
+    # Searching re-renders without rebuilding thousands of widgets.
+    view.search.setText("movie 49"); view._render()
+    assert grid.count() == sum("49" in str(i) for i in range(5000))
     view.deleteLater(); app.processEvents()

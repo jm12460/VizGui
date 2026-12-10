@@ -119,6 +119,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   longer keeps reporting the last "PLAYING" position.
 
 ### Changed
+- **Faster Library for big collections:** the poster grids only draw and fetch
+  artwork for the tiles on screen, so searching, sorting and refreshing stay
+  instant with thousands of titles (about 1.3 s → 0.03 s with 7,500), a
+  connected desktop no longer asks the server for every poster at once, and
+  posters are kept at tile size instead of full size.
 - Setup's firewall command also opens the next port (8951 by default), the
   server's encrypted port for desktops on other computers.
 - The Library's Shows grid always shows each show's episode count; next-up
