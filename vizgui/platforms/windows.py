@@ -128,10 +128,11 @@ class _WinCasterHandle(CasterHandle):
                 "Could not terminate caster process %s", p.pid, exc_info=True)
 
 
-def launch_caster(args, env=None, log_path=None):
+def launch_caster(args, env=None, log_path=None, cwd=None):
     out = open(log_path, "wb") if log_path else subprocess.DEVNULL
     try:
         p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env,
+                             cwd=cwd,
                              creationflags=_CREATE_NO_WINDOW | _CREATE_NEW_PROCESS_GROUP)
     finally:
         if log_path:

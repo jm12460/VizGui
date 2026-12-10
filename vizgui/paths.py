@@ -18,7 +18,6 @@ LOG_DIR = platforms.log_dir()
 os.makedirs(LOG_DIR, exist_ok=True)
 LOG_PATH = os.path.join(LOG_DIR, "viz-gui.log")
 CASTER_LOG = os.path.join(LOG_DIR, "caster.log")   # go-chromecast / VLC's own output
-WRAPPER = os.path.join(LOG_DIR, "transcode.sh")    # live-transcode helper (space-free path)
 
 logging.basicConfig(
     filename=LOG_PATH, level=logging.INFO,

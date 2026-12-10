@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+import shlex
 import shutil
 import subprocess
 import types
@@ -19,12 +20,10 @@ SDR_TAGS = "-color_primaries bt709 -color_trc bt709 -colorspace bt709"
 
 
 def _wrapper(tmp_path, hw=None, tonemap_ok=True, **kw):
-    wp = tmp_path / "transcode.sh"
-    with mock.patch.object(transcode, "WRAPPER", str(wp)), \
-         mock.patch.object(transcode.platforms, "hw_encode_args", return_value=hw), \
+    with mock.patch.object(transcode.platforms, "hw_encode_args", return_value=hw), \
+         mock.patch.object(transcode.platforms, "find_tool", return_value="ffmpeg"), \
          mock.patch.object(transcode, "can_tonemap", return_value=tonemap_ok):
-        transcode.write_wrapper("/m/Movie (2160p).mkv", **kw)
-    return wp.read_text()
+        return shlex.join(transcode.ffmpeg_command("/m/Movie (2160p).mkv", **kw))
 
 
 # ---- detection ----
@@ -196,7 +195,7 @@ def test_hdr_text_subtitles_burn_after_tone_mapping(tmp_path):
     t = _wrapper(tmp_path, hw=VAAPI, hdr="smpte2084", max_height=1080, audio=1,
                  sub={"kind": "text", "file": "/c/vizsub.ass"})
     assert "-map 0:v:0 -map 0:a:1 -vf " + FIT + ",zscale=" in t
-    assert "format=yuv420p,subtitles=/c/vizsub.ass,format=nv12,hwupload" in t
+    assert "format=yuv420p,subtitles=vizsub.ass,format=nv12,hwupload" in t
     assert t.count("-vf") == 1
 
 
@@ -227,7 +226,7 @@ def _start(path, vcodec, info, **kw):
     def fake_ww(path, copy_video=False, start=0, audio=None, sub=None, max_height=None,
                 hdr=None):
         seen.update(copy_video=copy_video, hdr=hdr)
-        return "/tmp/w.sh"
+        return ["ffmpeg"]
 
     source = media.MediaFormatProfile(
         video_codec=vcodec,
@@ -239,7 +238,7 @@ def _start(path, vcodec, info, **kw):
     with mock.patch.object(targets, "gc", return_value=(True, "")), \
          mock.patch.object(targets.media, "probe_media", probe), \
          mock.patch.object(targets.prepared, "prepare", return_value=None), \
-         mock.patch.object(targets, "write_wrapper", fake_ww), \
+         mock.patch.object(targets, "ffmpeg_command", fake_ww), \
          mock.patch.object(targets, "can_tonemap", return_value=True), \
          mock.patch.object(targets.platforms, "has_tool", return_value=True), \
          mock.patch.object(targets.platforms, "launch_caster",
@@ -273,7 +272,7 @@ def test_cast_remux_uses_one_source_probe_without_hdr_conversion():
 # ---- real ffmpeg ----
 
 def _ffmpeg_ready():
-    if not all(shutil.which(t) for t in ("ffmpeg", "ffprobe", "bash")):
+    if not all(shutil.which(t) for t in ("ffmpeg", "ffprobe")):
         return False
     enc = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"],
                          capture_output=True, text=True).stdout
@@ -307,12 +306,11 @@ def test_real_hdr10_transcode_restores_sdr_color(tmp_path):
     assert media.video_info(str(src))["hdr"] == "smpte2084"
 
     def transcode_to(name, **kw):
-        wp, out = tmp_path / f"{name}.sh", tmp_path / f"{name}.mp4"
-        with mock.patch.object(transcode, "WRAPPER", str(wp)), \
-             mock.patch.object(transcode.platforms, "hw_encode_args", return_value=None):
-            transcode.write_wrapper(str(src), **kw)
+        out = tmp_path / f"{name}.mp4"
+        with mock.patch.object(transcode.platforms, "hw_encode_args", return_value=None):
+            command = transcode.ffmpeg_command(str(src), **kw)
         with open(out, "wb") as f:
-            subprocess.run(["bash", str(wp)], stdout=f, check=True, timeout=120)
+            subprocess.run(command, stdout=f, check=True, timeout=120)
         return out
 
     mapped = transcode_to("mapped", hdr="smpte2084")

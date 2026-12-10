@@ -17,7 +17,7 @@ def playback(tmp_path, monkeypatch, request):
     monkeypatch.setattr(history, "CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(history, "HISTORY_PATH", str(tmp_path / "history.json"))
     monkeypatch.setattr(history, "CURRENT_PATH", str(tmp_path / "current.json"))
-    monkeypatch.setattr(transcode, "WRAPPER", str(tmp_path / "transcode.sh"))
+    monkeypatch.setattr(transcode, "_SUB_FILE", str(tmp_path / "vizsub.ass"))
     monkeypatch.setattr(engine.config, "CFG", {"auto_next": False})
     source_profile = media.MediaFormatProfile(
         video_codec="hevc" if plan == "transcode" else "h264")
@@ -84,8 +84,9 @@ def test_restart_recovers_source_and_absolute_position_once(playback):
     if playback.plan == "direct":
         assert argv[argv.index("--start-time") + 1] == "720"
     else:
-        text = Path(argv[-1]).read_text()
-        assert "-ss 720 -i" in text
+        command = argv[argv.index("--") + 1:]     # run by go-chromecast as-is
+        text = " ".join(command)
+        assert "-ss 720 -i" in text and command[-1] == "pipe:1"
         assert ("-c:v copy" in text) == (playback.plan == "remux")
     # Repeated receiver polls must not enqueue another reattachment.
     fresh.engine._poll_done(state)

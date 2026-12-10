@@ -237,9 +237,10 @@ Differences from a normal install:
 process launching, subnet/firewall, hardware encoder, VLC location) lives behind
 `vizgui/platforms/` behind a single contract, with `linux.py`, `windows.py`, and
 `macos.py` backends. **Windows and macOS backends exist but are experimental and
-untested on real hardware** — macOS should be close to complete; on Windows,
-casting of H.264 mp4 works, but live remux/transcode (currently a bash wrapper)
-still needs a Windows-native equivalent.
+untested on real hardware** — macOS should be close to complete. Live
+remux/transcode hands go-chromecast the ffmpeg command directly (no shell
+script), so it works the same on Windows, with NVENC, Quick Sync or AMF when
+ffmpeg has them.
 
 ## Module layout
 ```

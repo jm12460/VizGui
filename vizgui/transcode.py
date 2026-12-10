@@ -1,11 +1,13 @@
-"""The live-transcode wrapper script go-chromecast runs. The video encoder is
-chosen by the platform layer (hardware if available, else software libx264)."""
+"""The live-transcode ffmpeg command go-chromecast runs (as a plain argument
+list, so it works the same on every OS and file names need no quoting). The
+video encoder is chosen by the platform layer (hardware if available, else
+software libx264)."""
 import os
 import shlex
 import subprocess
 
 from . import platforms
-from .paths import WRAPPER, log
+from .paths import LOG_DIR, log
 
 
 def encoder_name():
@@ -18,7 +20,10 @@ def encoder_name():
     return args[args.index("-c:v") + 1] if "-c:v" in args[:-1] else "hw"
 
 
-_SUB_FILE = os.path.join(os.path.dirname(WRAPPER), "vizsub.ass")   # safe burn path
+# Text subtitles are burned from this file. ffmpeg is started in its folder and
+# given only the bare name, since a full path (C:\\…, quotes, colons) would need
+# filter-graph escaping.
+_SUB_FILE = os.path.join(LOG_DIR, "vizsub.ass")
 
 _FIT_1080 = "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2"
 _SDR_TAGS = " -color_primaries bt709 -color_trc bt709 -colorspace bt709"
@@ -57,7 +62,7 @@ def prepare_subtitle(media_path, sub):
     """Make a subtitle ready to burn. Image subs (PGS/VOBSUB) are composited by
     stream index and need no prep. Text subs are extracted (embedded) or converted
     (external) to a safe-named .ass so the burn filter never has to escape a path.
-    -> descriptor for write_wrapper ({kind:'image',si} / {kind:'text',file}), or None."""
+    -> descriptor for ffmpeg_command ({kind:'image',si} / {kind:'text',file}), or None."""
     if not sub:
         return None
     if sub.get("kind") == "image" and sub.get("si") is not None:
@@ -86,14 +91,13 @@ def prepare_subtitle(media_path, sub):
 
 
 def _mid_args(audio, sub, upload="", max_height=None, tonemap=None):
-    """ffmpeg maps + video filters for a chosen audio track and/or subtitle.
-    ``upload`` (e.g. VAAPI's format=nv12,hwupload) must run last, after any
-    burn-in, so it ends whichever filter chain is used.
+    """ffmpeg maps + video filters (a list) for a chosen audio track and/or
+    subtitle. ``upload`` (e.g. VAAPI's format=nv12,hwupload) must run last,
+    after any burn-in, so it ends whichever filter chain is used.
 
     SDR: burn-in, then the 1080p scale. HDR (``tonemap`` = PQ/HLG transfer): scale
     first, then tone-map, then burn in, so the costly linear-light conversion
-    works on a quarter of the pixels and subtitles are drawn on SDR frames.
-    [..] are quoted because bash would glob them."""
+    works on a quarter of the pixels and subtitles are drawn on SDR frames."""
     fit = _FIT_1080 if max_height == 1080 else ""
     if tonemap:
         pre = [f for f in (fit, _tonemap_filter(tonemap)) if f]
@@ -114,24 +118,20 @@ def _mid_args(audio, sub, upload="", max_height=None, tonemap=None):
             graph += f"overlay{tail}[vo]"
         else:
             graph = f"[0:v:0][0:s:{si}]overlay{tail}[vo]"
-        return f" -filter_complex {shlex.quote(graph)} -map {shlex.quote('[vo]')} -map 0:a:{a}"
+        return ["-filter_complex", graph, "-map", "[vo]", "-map", f"0:a:{a}"]
+    maps = ["-map", "0:v:0", "-map", f"0:a:{int(audio)}"] if audio is not None else []
     if sub:                                   # text subtitle burned via -vf
-        chain = pre + ["subtitles=" + sub["file"]] + post
-        vf = f" -vf {shlex.quote(','.join(chain))}"
-        return (f" -map 0:v:0 -map 0:a:{int(audio)}{vf}") if audio is not None else vf
+        chain = pre + ["subtitles=" + os.path.basename(sub["file"])] + post
+        return maps + ["-vf", ",".join(chain)]
     chain = pre + post
-    vf = f" -vf {shlex.quote(','.join(chain))}" if chain else ""
-    if audio is not None:
-        return f" -map 0:v:0 -map 0:a:{int(audio)}{vf}"
-    return vf
+    return maps + (["-vf", ",".join(chain)] if chain else [])
 
 
-def write_wrapper(path, copy_video=False, start=0, audio=None, sub=None, max_height=None,
-                  hdr=None):
-    """Write the helper go-chromecast runs for live streaming. The source path is
-    embedded (shell-quoted, so spaces/+/() are safe) and the helper streams the
-    video + stereo AAC as fragmented mp4 to stdout. Returns the script path
-    (space-free, under the cache dir, since go-chromecast splits --command on spaces).
+def ffmpeg_command(path, copy_video=False, start=0, audio=None, sub=None, max_height=None,
+                   hdr=None):
+    """The ffmpeg argument list go-chromecast runs for live streaming: the
+    video + stereo AAC as fragmented mp4 on stdout. Run it in
+    ``subtitle_dir()`` when a text subtitle is burned in.
 
     copy_video=True: the video is already H.264, so just repackage it (``-c:v copy``)
     - a near-free live REMUX (no re-encode) for H.264 in a container go-chromecast
@@ -142,39 +142,38 @@ def write_wrapper(path, copy_video=False, start=0, audio=None, sub=None, max_hei
     tone-maps to SDR BT.709 when ffmpeg can, since Cast H.264 is SDR."""
     if sub:
         copy_video = False          # burning a subtitle requires re-encoding the video
-    q = shlex.quote(os.path.abspath(path))
-    ss = f"-ss {int(start)} " if start else ""   # input seek, for resume
+    seek = ["-ss", str(int(start))] if start else []   # input seek, for resume
+    src = ["-i", os.path.abspath(path)]
     upload = ""
     if copy_video:
-        vin, venc = f"{ss}-i {q}", "-c:v copy"
+        vin, venc = seek + src, ["-c:v", "copy"]
     else:
         hw = platforms.hw_encode_args()
         if hw:
-            vin = f"{hw[0]} {ss}-i {q}" if hw[0] else f"{ss}-i {q}"
-            venc = hw[1]
+            vin = shlex.split(hw[0]) + seek + src
+            venc = shlex.split(hw[1])
             upload = hw[2] if len(hw) > 2 else ""
         else:
             # -pix_fmt yuv420p: libx264 otherwise keeps a 10-bit source's depth
             # and emits High 10 H.264, which Cast receivers can't decode.
-            vin = f"{ss}-i {q}"
+            vin = seek + src
             venc = ("-c:v libx264 -pix_fmt yuv420p -preset veryfast -tune zerolatency "
-                    "-crf 23 -maxrate 10M -bufsize 20M -g 48 -bf 0")
+                    "-crf 23 -maxrate 10M -bufsize 20M -g 48 -bf 0").split()
     tonemap = None
     if hdr and not copy_video:
         if can_tonemap():
             tonemap = hdr
-            venc += _SDR_TAGS
+            venc += _SDR_TAGS.split()
             log.info("tone-mapping %s HDR to SDR BT.709", hdr)
         else:
             log.warning("HDR (%s) source, but this ffmpeg lacks the zscale filter; "
                         "colors will look washed out", hdr)
     mid = _mid_args(audio, sub, upload, max_height, tonemap)
-    text = ("#!/usr/bin/env bash\n"
-            "exec ffmpeg " + vin + mid + " " + venc +
-            " -c:a aac -ac 2 -b:a 192k"
-            " -movflags frag_keyframe+empty_moov+default_base_moof"
-            " -f mp4 -loglevel error pipe:1\n")
-    with open(WRAPPER, "w") as f:
-        f.write(text)
-    os.chmod(WRAPPER, 0o755)
-    return WRAPPER
+    return ([platforms.find_tool("ffmpeg") or "ffmpeg"] + vin + mid + venc +
+            ["-c:a", "aac", "-ac", "2", "-b:a", "192k",
+             "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+             "-f", "mp4", "-loglevel", "error", "pipe:1"])
+
+
+def subtitle_dir():
+    return os.path.dirname(_SUB_FILE)
