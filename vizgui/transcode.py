@@ -50,6 +50,12 @@ def can_tonemap():
     return "zscale" in filters and "tonemap" in filters
 
 
+def can_burn_text_subtitles():
+    """True if ffmpeg can draw text subtitles (the subtitles filter needs ffmpeg
+    built with libass). Image subtitles (PGS/VOBSUB) only need overlay."""
+    return "subtitles" in _ffmpeg_filters()
+
+
 def _tonemap_filter(transfer):
     """HDR (PQ or HLG, BT.2020) -> 8-bit SDR BT.709 via linear light. Without this,
     HDR re-encoded to H.264 keeps PQ/HLG values and looks washed out on the TV."""
