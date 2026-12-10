@@ -58,6 +58,7 @@ def qr_pixmap(data, box=8, border=3):
     return QPixmap.fromImage(img)
 
 
+UPDATE_CHECK_DELAY_MS = 8000     # after startup settles
 HANDOFF_POLL_MS = 3000   # check for a VizGui server waiting for our port
 
 class MainWindow(QMainWindow):
@@ -127,6 +128,11 @@ class MainWindow(QMainWindow):
         hdr.addWidget(self.source_label); hdr.addWidget(self.source_box)
         hdr.addWidget(self.b_continue)
         hdr.addWidget(self.b_sources)
+        self.b_update = QPushButton()
+        self.b_update.setVisible(False)
+        self.b_update.clicked.connect(self._show_update)
+        self._update_info = None
+        hdr.addWidget(self.b_update)
         hdr.addWidget(self.b_setup)
         bl.addLayout(hdr)
         files_page = QWidget(); fl = QVBoxLayout(files_page); fl.setContentsMargins(0, 0, 0, 0)
@@ -328,6 +334,7 @@ class MainWindow(QMainWindow):
                 self._handoff_timer.timeout.connect(self._check_server_handoff)
                 self._handoff_timer.start(HANDOFF_POLL_MS)
         self.statusBar().showMessage("Ready", 3000)
+        QTimer.singleShot(UPDATE_CHECK_DELAY_MS, self._check_updates)
 
     def _start_observer(self, client):
         from ..remote_controller import RemoteController
@@ -774,6 +781,116 @@ class MainWindow(QMainWindow):
     # ---- status surface + startup health ----
     def _status(self, msg, timeout=6000):
         self.statusBar().showMessage(msg, timeout)
+
+    def _check_updates(self):
+        """Once a day (see updates.py): show a small notice for a newer release."""
+        from ..appearance import update_check_enabled, dismissed_update
+        if not update_check_enabled():
+            return
+        from .. import updates
+
+        def done(found):
+            if (not isinstance(found, dict) or found.get("version") == dismissed_update()
+                    or getattr(self, "_popup_closed", False)):
+                return
+            self._update_info = found
+            self.b_update.setText(f"⬆ VizGui {found['version']}")
+            self.b_update.setToolTip("A new version is available")
+            self.b_update.setVisible(True)
+
+        run_async(updates.latest, done)
+
+    def _show_update(self):
+        info = self._update_info
+        if not info:
+            return
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from .. import __version__, updates
+        from ..appearance import dismiss_update
+        box = QMessageBox(QMessageBox.Information, "Update available",
+                          f"VizGui {info['version']} is available (you have {__version__}).",
+                          QMessageBox.NoButton, self)
+        b_update = None
+        if updates.can_update_itself():
+            box.setInformativeText("Update now? VizGui restarts when it's done.")
+            b_update = box.addButton("Update and restart", QMessageBox.AcceptRole)
+        else:
+            box.setInformativeText(updates.how_to_update())
+        b_notes = box.addButton("What's new", QMessageBox.HelpRole)
+        b_skip = box.addButton("Skip this version", QMessageBox.DestructiveRole)
+        box.addButton(QMessageBox.Close)
+
+        def finished(_):
+            clicked = box.clickedButton()
+            if b_update is not None and clicked is b_update:
+                self._start_update()
+            elif clicked is b_notes:
+                QDesktopServices.openUrl(QUrl(info["url"]))
+            elif clicked is b_skip:
+                dismiss_update(info["version"])
+                self.b_update.setVisible(False)
+
+        show_dialog(box, finished)
+
+    def _playing_here(self):
+        """Standalone and playing: restarting this app would stop it."""
+        return (not self.connected_mode and self.observer_controller is None
+                and bool(getattr(self.engine, "_now_path", None)))
+
+    def _start_update(self):
+        if self._playing_here():
+            confirm(self, "Update and restart",
+                    "Restarting VizGui stops what's playing. Update now?",
+                    self._run_update)
+        else:
+            self._run_update()
+
+    def _run_update(self):
+        from .. import updates
+        self.b_update.setEnabled(False)
+        self.b_update.setText("Updating…")
+
+        def work():
+            result = updates.apply_update()
+            if result.get("ok") and result.get("changed"):
+                result["server"] = _restart_server_if_idle()
+            return result
+
+        def done(result):
+            if getattr(self, "_popup_closed", False):
+                return
+            if not isinstance(result, dict) or not result.get("ok"):
+                self.b_update.setEnabled(True)
+                self.b_update.setText(f"⬆ VizGui {self._update_info['version']}")
+                message(self, "Update", (result or {}).get("message", "The update failed."),
+                        QMessageBox.Warning)
+                return
+            if not result.get("changed"):
+                self.b_update.setVisible(False)
+                message(self, "Update", result.get("message", "Already up to date."))
+                return
+            note = result.get("server") or ""
+            self._status("Updated — restarting VizGui…" + (f"  {note}" if note else ""), 0)
+            if note:
+                log.info("update: %s", note)
+            self._restart_app()
+
+        run_async(work, done)
+
+    def _restart_app(self):
+        """Start a fresh copy once this one has fully exited (so the phone
+        remote's port is free), then close."""
+        import atexit
+        import subprocess
+        from PySide6.QtWidgets import QApplication
+        from .. import updates
+        argv, cwd = updates.relaunch_command()
+        atexit.register(lambda: subprocess.Popen(argv, cwd=cwd, start_new_session=True))
+        self.close()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
 
     def _health_check(self):
         miss = health.missing(config.CFG)
@@ -1540,3 +1657,25 @@ class MainWindow(QMainWindow):
             self.target_box.blockSignals(True)
             self.target_box.setCurrentIndex(self.engine.target_index)
             self.target_box.blockSignals(False)
+
+
+def _restart_server_if_idle():
+    """After an update: restart the background service so it runs the new
+    code, unless it's playing something. Returns a note for the user, or ""."""
+    from .. import service
+    from ..server_client import ServerClient
+    try:
+        if not service.supported() or service.status().get("active") != "active":
+            return ""
+        try:
+            status = ServerClient(timeout=2).connection_status()
+            state = ((status or {}).get("now") or {}).get("state", "")
+        except Exception:
+            state = ""
+        if str(state).upper() in ("PLAYING", "PAUSED", "BUFFERING"):
+            return ("The background server is playing, so it keeps the old version "
+                    "until it restarts (Setup → Server → Restart).")
+        ok, detail = service.control("restart")
+        return "" if ok else f"Could not restart the background server: {detail}"
+    except Exception as exc:
+        return f"Could not restart the background server: {exc}"

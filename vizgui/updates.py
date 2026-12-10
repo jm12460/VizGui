@@ -1,0 +1,202 @@
+"""Daily check for a newer VizGui release on GitHub.
+
+One unauthenticated request for the latest release's public details, at most
+once a day; nothing about the user is sent beyond a "VizGui/<version>"
+User-Agent. Desktops can turn it off in Setup → Appearance; a headless server
+with "updates": {"check": false} in config.json. The last answer is kept in
+the cache folder so restarts don't ask again.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+from . import __version__
+from .paths import LOG_DIR, log
+
+RELEASES_URL = "https://api.github.com/repos/jm12460/VizGui/releases/latest"
+RELEASES_PAGE = "https://github.com/jm12460/VizGui/releases"
+STATE_PATH = os.path.join(LOG_DIR, "update-check.json")
+INTERVAL = 24 * 3600
+
+
+def parse_version(text):
+    """'v0.6.0' -> (0, 6, 0); None for anything else (pre-releases included)."""
+    match = re.fullmatch(r"v?(\d+)\.(\d+)(?:\.(\d+))?", str(text or "").strip())
+    if not match:
+        return None
+    return tuple(int(part or 0) for part in match.groups())
+
+
+def _load(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save(path, data):
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".update-", dir=os.path.dirname(path))
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def _fetch(timeout=6):
+    request = urllib.request.Request(RELEASES_URL, headers={
+        "User-Agent": f"VizGui/{__version__}", "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        data = json.load(response)
+    if not isinstance(data, dict) or data.get("draft") or data.get("prerelease"):
+        return None
+    url = data.get("html_url")
+    if not isinstance(url, str) or not url.startswith("https://github.com/"):
+        url = RELEASES_PAGE
+    return {"version": str(data.get("tag_name", "")).lstrip("v"), "url": url}
+
+
+def latest(fetch=None, now=None, path=None, current=__version__):
+    """The newer release as {"version", "url"}, or None. Asks GitHub at most
+    once per INTERVAL; network errors just mean "no news"."""
+    path = path or STATE_PATH
+    now = time.time() if now is None else now
+    state = _load(path)
+    checked = state.get("checked")
+    if not isinstance(checked, (int, float)) or not 0 <= now - checked < INTERVAL:
+        try:
+            found = (fetch or _fetch)()
+        except Exception as exc:              # offline, rate-limited, …
+            log.info("update check failed: %s", exc)
+            found = None
+            # Retry in an hour rather than a day.
+            state["checked"] = now - INTERVAL + 3600
+        else:
+            state["checked"] = now
+            if found is not None:
+                state["latest"] = found
+        _save(path, state)
+    found = state.get("latest")
+    if not isinstance(found, dict):
+        return None
+    mine, theirs = parse_version(current), parse_version(found.get("version"))
+    if mine is None or theirs is None or theirs <= mine:
+        return None
+    return {"version": str(found["version"]), "url": str(found.get("url") or RELEASES_PAGE)}
+
+
+def _package_root(module_file=None):
+    """The folder that contains the vizgui package."""
+    return os.path.dirname(os.path.dirname(os.path.abspath(module_file or __file__)))
+
+
+def install_kind(module_file=None):
+    """"git" (a clone), "pipx", "package" (system package) or "other"."""
+    here = _package_root(module_file)
+    if os.path.exists(os.path.join(here, ".git")):
+        return "git"
+    if "pipx" in sys.prefix.split(os.sep):
+        return "pipx"
+    if here.startswith(("/usr/", "/opt/")):
+        return "package"
+    return "other"
+
+
+def can_update_itself(module_file=None):
+    return install_kind(module_file) in ("git", "pipx")
+
+
+def how_to_update(module_file=None):
+    """One line on how to update this installation by hand."""
+    kind = install_kind(module_file)
+    if kind == "git":
+        return f"Run `git pull` in {_package_root(module_file)}, then restart VizGui."
+    if kind == "pipx":
+        return "Run `pipx upgrade vizgui`, then restart VizGui."
+    if kind == "package":
+        return "Update it with your package manager (on Arch: the vizgui AUR package)."
+    return "Download it from the release page."
+
+
+def _git(here, *args, run=subprocess.run, timeout=30):
+    return run(["git", "-C", here, *args], capture_output=True, text=True,
+               timeout=timeout, stdin=subprocess.DEVNULL)
+
+
+def _starts(here, run=subprocess.run):
+    """The updated code imports (catches e.g. a new dependency not installed)."""
+    out = run([sys.executable, "-c", "import vizgui.app, vizgui.server"], cwd=here,
+              capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    if out.returncode == 0:
+        return None
+    lines = (out.stderr or out.stdout or "").strip().splitlines()
+    return lines[-1] if lines else "it would not start"
+
+
+def apply_update(module_file=None, run=subprocess.run):
+    """Update this installation in place. Returns {"ok", "changed", "message"}.
+    A clone is only fast-forwarded when it has no local changes, and is put
+    back exactly as it was if the new code would not start."""
+    here = _package_root(module_file)
+    kind = install_kind(module_file)
+    try:
+        if kind == "git":
+            dirty = _git(here, "status", "--porcelain", "--untracked-files=no", run=run)
+            if dirty.returncode != 0:
+                return {"ok": False, "changed": False,
+                        "message": "Could not check the VizGui folder with git."}
+            if dirty.stdout.strip():
+                return {"ok": False, "changed": False, "message": (
+                    f"{here} has changes of its own, so it was left alone. "
+                    "Commit or undo them, then update (`git pull`).")}
+            upstream = _git(here, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}",
+                            run=run)
+            if upstream.returncode != 0:
+                return {"ok": False, "changed": False, "message": (
+                    f"{here} isn't on a branch that follows GitHub, so it was left alone.")}
+            before = _git(here, "rev-parse", "HEAD", run=run).stdout.strip()
+            pulled = _git(here, "pull", "--ff-only", "--quiet", run=run, timeout=180)
+            if pulled.returncode != 0:
+                detail = (pulled.stderr or pulled.stdout or "").strip().splitlines()
+                return {"ok": False, "changed": False, "message": (
+                    "Could not download the update"
+                    + (f": {detail[-1]}" if detail else "."))}
+            after = _git(here, "rev-parse", "HEAD", run=run).stdout.strip()
+            if after == before:
+                return {"ok": True, "changed": False, "message": "Already up to date."}
+            problem = _starts(here, run=run)
+            if problem:
+                _git(here, "reset", "--hard", "--quiet", before, run=run)
+                return {"ok": False, "changed": False, "message": (
+                    f"The new version would not start ({problem}), so VizGui was put "
+                    "back as it was. A new dependency may need installing; see the "
+                    "release page.")}
+            return {"ok": True, "changed": True, "message": "Updated."}
+        if kind == "pipx":
+            out = run(["pipx", "upgrade", "vizgui"], capture_output=True, text=True,
+                      timeout=600, stdin=subprocess.DEVNULL)
+            if out.returncode != 0:
+                detail = (out.stderr or out.stdout or "").strip().splitlines()
+                return {"ok": False, "changed": False, "message": (
+                    "pipx could not update VizGui" + (f": {detail[-1]}" if detail else "."))}
+            text = (out.stdout or "") + (out.stderr or "")
+            changed = "already at latest" not in text.lower()
+            return {"ok": True, "changed": changed,
+                    "message": "Updated." if changed else "Already up to date."}
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"ok": False, "changed": False, "message": f"Could not update: {exc}"}
+    return {"ok": False, "changed": False, "message": how_to_update(module_file)}
+
+
+def relaunch_command(module_file=None):
+    """(argv, cwd) to start this desktop app again after an update."""
+    return [sys.executable, "-m", "vizgui", *sys.argv[1:]], _package_root(module_file)

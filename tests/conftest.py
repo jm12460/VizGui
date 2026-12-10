@@ -47,3 +47,13 @@ def _private_config_dir(monkeypatch, tmp_path_factory):
     directory = tmp_path_factory.mktemp("config")
     monkeypatch.setattr(config, "CONFIG_DIR", str(directory))
     monkeypatch.setattr(config, "CONFIG_PATH", str(directory / "config.json"))
+
+
+@pytest.fixture(autouse=True)
+def _no_update_check(monkeypatch):
+    """No test ever asks GitHub for releases."""
+    from vizgui import updates
+
+    def offline():
+        raise OSError("network disabled in tests")
+    monkeypatch.setattr(updates, "_fetch", offline)
