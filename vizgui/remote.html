@@ -178,9 +178,9 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
 </div>
 
 <div id="v-remote" class="view on">
- <div class="card">
-  <div class="pwrow"><button class="pw power" onclick="key('power')">⏻</button><button class="pw" onclick="key('input')">Input</button></div>
-  <div class="dpad">
+ <div class="card" id="rcard">
+  <div class="pwrow" id="tvpw"><button class="pw power" onclick="key('power')">⏻</button><button class="pw" onclick="key('input')">Input</button></div>
+  <div class="dpad" id="tvpad">
    <button class="ring" onclick="key('ok')"></button>
    <button class="ar up" onclick="key('up')">▲</button>
    <button class="ar dn" onclick="key('down')">▼</button>
@@ -188,13 +188,13 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
    <button class="ar rt" onclick="key('right')">▶</button>
    <button class="ok" onclick="key('ok')">OK</button>
   </div>
-  <div class="grid">
+  <div class="grid" id="tvgrid">
    <button onclick="key('back')">Back</button><button onclick="key('home')">Home</button>
    <button onclick="key('menu')">Menu</button><button onclick="key('exit')">Exit</button>
   </div>
-  <div class="volrow">
+  <div class="volrow" id="volrow">
    <div class="rocker"><button onclick="key('volup')">Vol +</button><button onclick="key('voldown')">Vol −</button></div>
-   <div class="rocker"><button onclick="key('mute')">Mute</button><button onclick="key('info')">Info</button></div>
+   <div class="rocker"><button onclick="key('mute')">Mute</button><button id="tvinfo" onclick="key('info')">Info</button></div>
   </div>
  </div>
  <div id="tv" class="msg"></div>
@@ -360,7 +360,12 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  }else if(d.receiver_unreachable){
   tm.textContent='Cast receiver unreachable · last known position '+fmt(n.pos||0);
  }
- $('tv').textContent=d.tv||'';
+ $('tv').textContent=d.tv||(d.tv_keys===false&&d.volume?'Volume keys control the Cast device.':'');
+ /* Vizio-only keys are hidden without a SmartCast TV; volume can still go
+    through the Cast device. Older servers send neither flag: show all. */
+ ['tvpw','tvpad','tvgrid','tvinfo'].forEach(i=>{$(i).style.display=d.tv_keys===false?'none':'';});
+ $('volrow').style.display=d.volume===false?'none':'';
+ $('rcard').style.display=(d.tv_keys===false&&d.volume===false)?'none':'';
  anState=!!d.auto_next;const an=$('anbtn');an.textContent='Auto-next: '+(anState?'on':'off');an.classList.toggle('ac',anState);
  lastSources=JSON.stringify(d.sources||[]);
  CHAPTERS=d.chapters||[];$('chbtn').style.display=(CAPS.chapters!==false&&CHAPTERS.length)?'':'none';

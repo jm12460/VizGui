@@ -85,6 +85,11 @@ class PlaybackTarget:
     def status(self):
         return {"idle": True, "busy": False}
 
+    def volume(self, action):
+        """Receiver volume: "up", "down" or "mute" (toggle). Returns
+        {"volume": 0..1, "muted": bool}, or None when this target can't."""
+        return None
+
 
 class UnavailableTarget(PlaybackTarget):
     """Safe placeholder for an unregistered configured target type."""

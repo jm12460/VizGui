@@ -29,7 +29,7 @@ from .helpers import fmt_time
 from .paths import VIDEO_GLOBS, log
 from .smartcast import sc_key, sc_status, KEYS
 from .webremote import web_path_ok
-from .playback import (TARGET_FACTORIES, CastTarget, VlcTarget,
+from .playback import (TARGET_FACTORIES, CastTarget, VlcTarget, PlaybackTarget,
                        TargetCapabilities, UnavailableTarget)
 from .playback import media
 
@@ -711,8 +711,30 @@ class Engine:
             return
         self._run(fn, lambda _: self.poll_cast())
 
+    VOLUME_KEYS = {"volup": "up", "voldown": "down", "mute": "mute"}
+
+    def _target_has_volume(self):
+        volume = getattr(self.active, "volume", None)
+        return callable(volume) and getattr(volume, "__func__", None) is not PlaybackTarget.volume
+
+    def volume_via_target(self):
+        """Volume keys drive the playback target itself: always for VLC (it
+        plays here, not on the TV), and for a Cast device when there's no TV
+        remote to send them to."""
+        if not self._target_has_volume():
+            return False
+        return self.target != "cast" or not config.HOST
+
     def send_key(self, cmd):
-        """Send a SmartCast remote key to the TV (off-thread)."""
+        """Volume keys go to the playback target when it has its own volume
+        (see volume_via_target); everything else is a TV remote key."""
+        if cmd in self.VOLUME_KEYS and self.volume_via_target():
+            target = self.active
+            self._run(lambda: target.volume(self.VOLUME_KEYS[cmd]), self._volume_done)
+            return
+        if not config.HOST:
+            self._status("TV remote keys need a paired TV (Setup → Playback targets).")
+            return
         def fire():
             try:
                 r = sc_key(*KEYS[cmd])
@@ -723,6 +745,14 @@ class Engine:
                 log.warning("key %s %s FAILED: %s", cmd, KEYS[cmd], e)
                 return {"error": str(e)}
         self._run(fire, self._key_sent)
+
+    def _volume_done(self, res):
+        if not isinstance(res, dict):
+            self._status(f"{self.active.name} didn't respond to the volume change.")
+        elif res.get("muted"):
+            self._status("Muted")
+        elif res.get("volume") is not None:
+            self._status(f"Volume {round(res['volume'] * 100)}%")
 
     def _key_sent(self, res):
         if isinstance(res, dict) and "error" in res:
@@ -1220,6 +1250,8 @@ class Engine:
                             if self.target == "cast" and self._receiver_idle
                             and not self._casting and not self._cast_observer() else None),
             "tv": self._tv_text if config.HOST else "",
+            "tv_keys": bool(config.HOST),
+            "volume": bool(config.HOST) or self.volume_via_target(),
             "now": {"title": self.now_title or "", "pos": self.playback_position(),
                     "dur": self._np_dur, "state": self._np_state, "live": self.now_live},
             "chapters": self._media.get("chapters", []),

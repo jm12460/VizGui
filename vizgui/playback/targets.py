@@ -6,6 +6,7 @@ methods off the UI thread and renders their normalized status.
 """
 import glob
 import os
+import re
 import socket
 import time
 import urllib.parse
@@ -17,7 +18,8 @@ from ..paths import GC, CACHE, CASTER_LOG, log
 from ..chromecast import gc
 from ..transcode import write_wrapper, prepare_subtitle, encoder_name, can_tonemap
 from ..helpers import cast_plan, parse_status
-from ..vlc import (vlc_cmd, vlc_status, vlc_any_status, vlc_playlist_path,
+from ..vlc import (vlc_cmd, vlc_status, vlc_volume, mpris_volume, vlc_any_status,
+                   vlc_playlist_path,
                    mpris_cmd, mpris_running, path_to_uri, VLC_PORT, VLC_PW)
 from . import media, prepared
 from .base import PlaybackTarget, TargetCapabilities
@@ -269,6 +271,22 @@ class CastTarget(PlaybackTarget):
     def needs_advance_on_end(self):
         return True
 
+    def volume(self, action):
+        """The Cast device's own volume: works on any Cast receiver."""
+        if action == "mute":
+            ok, out = gc("status", timeout=5)
+            muted = ok and "muted=true" in out
+            gc("unmute" if muted else "mute", timeout=5)
+        elif action in ("up", "down"):
+            gc("volume-up" if action == "up" else "volume-down", timeout=5)
+        else:
+            return None
+        ok, out = gc("status", timeout=5)
+        level = re.search(r"volume=([0-9.]+)", out or "") if ok else None
+        if level is None:
+            return {"volume": None, "muted": None}
+        return {"volume": float(level.group(1)), "muted": "muted=true" in out}
+
     def status(self):
         ok, out = gc("status", timeout=8)
         if not ok:
@@ -406,6 +424,11 @@ class VlcTarget(PlaybackTarget):
         if self.mode == "mpris":
             return mpris_cmd("position", str(int(secs)))     # absolute seconds
         return vlc_cmd(f"seek&val={int(secs)}")              # absolute seconds
+
+    def volume(self, action):
+        if action not in ("up", "down", "mute"):
+            return None
+        return mpris_volume(action) if self.mode == "mpris" else vlc_volume(action)
 
     def native_skip(self):
         return self.mode == "http"

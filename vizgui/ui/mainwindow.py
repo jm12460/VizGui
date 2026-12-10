@@ -508,7 +508,8 @@ class MainWindow(QMainWindow):
             self.autonext_cb.blockSignals(False)
 
         self.tv_status.setText(status.get("tv") or "TV status unavailable")
-        self.remote.set_tv_enabled(bool(status.get("tv")))
+        self.remote.set_tv_enabled(bool(status.get("tv")),
+                                   status.get("volume", bool(status.get("tv"))) is True)
 
         capabilities = status.get("capabilities") or {}
         self.remote.set_playback_capabilities(capabilities)
@@ -1518,10 +1519,10 @@ class MainWindow(QMainWindow):
             self._sync_target_box()
             self.remote.set_target_label(
                 e.active_target_name() + " (server-owned)")
-            self.remote.set_tv_enabled(bool(config.HOST))
+            self.remote.set_tv_enabled(bool(config.HOST),
+                                       bool(config.HOST) or e.volume_via_target())
             self.tv_status.setText(
-                (e._tv_text or "TV: …") if config.HOST
-                else "No SmartCast TV configured")
+                (e._tv_text or "TV: …") if config.HOST else _no_tv_text(e))
             return
         request = e._playback_request or {}
         self._sync_compatibility_reset(request)
@@ -1570,8 +1571,9 @@ class MainWindow(QMainWindow):
         self._sync_target_box()
         self.remote.set_target_label(e.active_target_name())
         on = bool(config.HOST)
-        self.remote.set_tv_enabled(on)          # transport stays enabled; TV keys gated
-        self.tv_status.setText((e._tv_text or "TV: …") if on else "No SmartCast TV configured")
+        # transport stays enabled; TV keys gated; volume also via Cast
+        self.remote.set_tv_enabled(on, on or e.volume_via_target())
+        self.tv_status.setText((e._tv_text or "TV: …") if on else _no_tv_text(e))
 
     def _sync_compatibility_reset(self, request):
         show = bool(request.get("state") == "playing"
@@ -1657,6 +1659,13 @@ class MainWindow(QMainWindow):
             self.target_box.blockSignals(True)
             self.target_box.setCurrentIndex(self.engine.target_index)
             self.target_box.blockSignals(False)
+
+
+def _no_tv_text(engine):
+    if not engine.volume_via_target():
+        return "No TV paired"
+    what = "the Cast device" if engine.target == "cast" else engine.active.name
+    return f"Volume keys control {what}"
 
 
 def _restart_server_if_idle():
