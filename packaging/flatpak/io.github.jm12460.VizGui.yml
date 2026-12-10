@@ -5,10 +5,12 @@
 #     build-dir packaging/flatpak/io.github.jm12460.VizGui.yml
 app-id: io.github.jm12460.VizGui
 runtime: org.kde.Platform
-runtime-version: '6.10'
+runtime-version: '6.11'
 sdk: org.kde.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.golang
 base: io.qt.PySide.BaseApp
-base-version: '6.10'
+base-version: '6.11'
 command: viz-gui
 finish-args:
   - --share=network
@@ -141,23 +143,25 @@ modules:
       - type: file
         path: vlc.sh
 
-  # ── go-chromecast (prebuilt release) ──
+  # ── go-chromecast, built from source with its vendored Go modules ──
   - name: go-chromecast
     buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/golang/bin
+      env:
+        GOFLAGS: -mod=vendor
+        CGO_ENABLED: '0'
     build-commands:
+      - go build -trimpath -ldflags "-s -w -X main.version=0.3.4 -X main.commit=408c42e
+        -X main.date=2025-04-21T23:32:59Z" -o go-chromecast .
       - install -Dm755 go-chromecast $FLATPAK_DEST/bin/go-chromecast
       - install -Dm644 LICENSE $FLATPAK_DEST/share/licenses/go-chromecast/LICENSE
     sources:
-      - type: archive
-        only-arches: [x86_64]
-        strip-components: 0
-        url: https://github.com/vishen/go-chromecast/releases/download/v0.3.4/go-chromecast_Linux_x86_64.tar.gz
-        sha256: b659f114f2a58a1705f057efd0622f034bfc32f1e720b9c75b534ab4b3b9997d
-      - type: archive
-        only-arches: [aarch64]
-        strip-components: 0
-        url: https://github.com/vishen/go-chromecast/releases/download/v0.3.4/go-chromecast_Linux_arm64.tar.gz
-        sha256: 0ba46ab32847b94a3237a021ef4d00524d2faea8b15033d2ccc4e5116d886ff2
+      - type: git
+        url: https://github.com/vishen/go-chromecast.git
+        tag: v0.3.4
+        commit: 408c42e94c13548c0a65748b150891b35b626f72
+      - go-chromecast/go-modules.yml
 
   # ── Python dependencies (PySide6 comes from the BaseApp) ──
   - python-deps.yml

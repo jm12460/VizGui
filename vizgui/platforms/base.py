@@ -7,6 +7,7 @@ then the matching platform module on top. Anything not overridden falls back her
 import os
 import shutil
 import subprocess
+import sys
 
 APP = "vizgui"
 
@@ -30,10 +31,24 @@ def log_dir():
     return _home(".cache", "viz-gui")
 
 
+def bundled_tool(name):
+    """A tool shipped inside a packaged app (the Windows installer puts ffmpeg
+    and go-chromecast in ``tools`` beside VizGui.exe), or None."""
+    if not getattr(sys, "frozen", False):
+        return None
+    folder = os.path.join(os.path.dirname(sys.executable), "tools")
+    for candidate in (name, name + ".exe"):
+        path = os.path.join(folder, candidate)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
 def find_tool(name, fallbacks=()):
-    """Locate an external executable: PATH first, then any fallback paths, else
-    the bare name (so the eventual call fails with a clear 'not found')."""
-    p = shutil.which(name)
+    """Locate an external executable: a bundled copy first, then PATH, then any
+    fallback paths, else the bare name (so the call fails with a clear
+    'not found')."""
+    p = bundled_tool(name) or shutil.which(name)
     if p:
         return p
     for f in fallbacks:
@@ -44,8 +59,9 @@ def find_tool(name, fallbacks=()):
 
 
 def has_tool(name, fallbacks=()):
-    """True if an external executable is available (on PATH or a fallback path)."""
-    if shutil.which(name):
+    """True if an external executable is available (bundled, on PATH or a
+    fallback path)."""
+    if bundled_tool(name) or shutil.which(name):
         return True
     return any(os.path.isfile(os.path.expanduser(f)) for f in fallbacks)
 

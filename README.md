@@ -210,8 +210,22 @@ pulls the `qrcode` lib for pairing and `cryptography` for the server
 certificate), or run `python -m vizgui` from a clone.
 Missing tools are reported in-app.
 
+### Windows (experimental)
+Download `VizGui-Setup-<version>.exe` from the
+[latest release](https://github.com/jm12460/VizGui/releases/latest) and run it.
+It installs for your user only (no administrator prompt) and includes ffmpeg and
+go-chromecast. Install [VLC](https://www.videolan.org) too if you want to play on
+the PC itself; casting to a TV doesn't need it. The installer isn't code-signed
+yet, so Windows SmartScreen may say "Windows protected your PC": choose
+**More info → Run anyway**. Windows support is new and lightly tested; please
+report problems on the issue tracker. The background server is Linux-only.
+
+The installer is built by `.github/workflows/windows.yml` (PyInstaller +
+Inno Setup, files in `packaging/windows/`) whenever a version tag is pushed.
+
 ### Flatpak
-`packaging/flatpak/` builds a self-contained Flatpak with VLC (without its own
+Each release has a `vizgui-<version>.flatpak` you can install with
+`flatpak install --user vizgui-<version>.flatpak`. `packaging/flatpak/` builds a self-contained Flatpak with VLC (without its own
 window controls, since VizGui is the interface), go-chromecast, and the
 runtime's ffmpeg (x264, NVENC and VAAPI). Build and install it for your user:
 

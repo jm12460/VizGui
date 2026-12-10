@@ -42,6 +42,7 @@ def main():
         return 1
 
     app.setStyleSheet(QSS)
+    _smoke_test(app)
     client = ServerClient()
     connected = client.available()
     where = "An existing VizGui server is running."
@@ -90,6 +91,29 @@ def main():
         if config.FRESH_INSTALL:
             app._main_window.open_setup()
     app.exec()
+
+
+def _smoke_test(app):
+    """VIZGUI_SMOKE_TEST=<file>: once the window is up, write what this build
+    can find there and quit. The Windows installer build runs the packaged
+    VizGui.exe this way to prove it starts and finds its bundled tools."""
+    target = os.environ.get("VIZGUI_SMOKE_TEST")
+    if not target:
+        return
+    import json
+    import sys
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+
+    def report():
+        from . import __version__, platforms
+        found = {name: platforms.find_tool(name) for name in ("ffmpeg", "ffprobe", "go-chromecast")}
+        windows = [w.windowTitle() for w in QApplication.topLevelWidgets() if w.isVisible()]
+        with open(target, "w", encoding="utf-8") as f:
+            json.dump({"version": __version__, "frozen": bool(getattr(sys, "frozen", False)),
+                       "tools": found, "windows": windows}, f, indent=2)
+        app.quit()
+    QTimer.singleShot(5000, report)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,107 @@
+name: Windows installer
+
+# Builds VizGui-Setup-<version>.exe. On a version tag it is attached to that
+# tag's GitHub release; started by hand (Actions → Windows installer → Run
+# workflow) it is kept as a downloadable build artifact for testing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  FFMPEG_URL: https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip
+  FFMPEG_SHA256: b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd
+  GC_URL: https://github.com/vishen/go-chromecast/releases/download/v0.3.4/go-chromecast_Windows_x86_64.zip
+  GC_SHA256: 95424f0c5d87cd696f4ad77c917025682bdbd90400fa611f1914b5fb26bd61db
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install VizGui and the build tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install . "androidtvremote2>=0.3,<0.4" pyinstaller==6.22.3 pillow==13.0.0
+
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          v=$(python -c "import vizgui; print(vizgui.__version__)")
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF#refs/tags/v}" != "$v" ]]; then
+            echo "Tag ${GITHUB_REF#refs/tags/} does not match vizgui.__version__ $v"; exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Icon
+        run: python -c "from PIL import Image; Image.open('packaging/vizgui-256.png').save('packaging/windows/vizgui.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+
+      - name: Build VizGui.exe
+        run: pyinstaller --noconfirm --distpath dist --workpath build packaging/windows/vizgui.spec
+
+      - name: Add ffmpeg and go-chromecast (checksums pinned)
+        shell: pwsh
+        run: |
+          function Get-Pinned($url, $sha, $out) {
+            Invoke-WebRequest -Uri $url -OutFile $out
+            $got = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
+            if ($got -ne $sha) { throw "Checksum mismatch for ${url}: $got" }
+          }
+          Get-Pinned $env:FFMPEG_URL $env:FFMPEG_SHA256 ffmpeg.zip
+          Get-Pinned $env:GC_URL $env:GC_SHA256 gc.zip
+          Expand-Archive ffmpeg.zip ffmpeg
+          Expand-Archive gc.zip gc
+          $tools = "dist/VizGui/tools"
+          New-Item -ItemType Directory -Force "$tools/licenses" | Out-Null
+          $ff = Get-ChildItem ffmpeg -Directory | Select-Object -First 1
+          Copy-Item "$($ff.FullName)/bin/ffmpeg.exe", "$($ff.FullName)/bin/ffprobe.exe" $tools
+          Copy-Item "$($ff.FullName)/LICENSE" "$tools/licenses/FFmpeg-LICENSE.txt"
+          Copy-Item gc/go-chromecast.exe $tools
+          Copy-Item gc/LICENSE "$tools/licenses/go-chromecast-LICENSE.txt"
+          Copy-Item packaging/windows/THIRD_PARTY.txt dist/VizGui/
+          & "$tools/ffmpeg.exe" -hide_banner -encoders | Select-String "libx264|h264_nvenc|h264_qsv|h264_amf"
+          & "$tools/go-chromecast.exe" --version
+
+      - name: Smoke test the packaged app
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $env:VIZGUI_SMOKE_TEST = "$PWD/smoke.json"
+          $p = Start-Process dist/VizGui/VizGui.exe -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "VizGui.exe did not quit" }
+          Get-Content smoke.json
+          $r = Get-Content smoke.json | ConvertFrom-Json
+          if (-not $r.frozen) { throw "not the packaged build" }
+          foreach ($t in "ffmpeg", "ffprobe", "go-chromecast") {
+            if (-not (Test-Path $r.tools.$t)) { throw "$t not found by the app: $($r.tools.$t)" }
+          }
+          if ($r.windows.Count -lt 1) { throw "no window opened" }
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null }
+          & $iscc "/DAppVersion=${{ steps.version.outputs.version }}" packaging/windows/vizgui.iss
+          if ($LASTEXITCODE) { throw "Inno Setup failed" }
+          Get-FileHash dist/VizGui-Setup-*.exe -Algorithm SHA256 | Format-List
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VizGui-Setup-${{ steps.version.outputs.version }}
+          path: dist/VizGui-Setup-*.exe
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/VizGui-Setup-*.exe

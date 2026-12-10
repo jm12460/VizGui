@@ -1,0 +1,9 @@
+VizGui for Windows bundles these programs, unmodified, in the "tools" folder.
+Each keeps its own license (copies in tools\licenses):
+
+- FFmpeg 9.1 "essentials" build by Gyan Doshi (https://www.gyan.dev/ffmpeg/builds/),
+  GPL v3. Source: https://github.com/FFmpeg/FFmpeg (commit 74e4393595).
+- go-chromecast v0.3.4 (https://github.com/vishen/go-chromecast), Apache 2.0.
+
+VizGui itself is MIT licensed (LICENSE). Qt / PySide6 are LGPL v3.
+VLC is not included; install it from https://www.videolan.org to play on this PC.

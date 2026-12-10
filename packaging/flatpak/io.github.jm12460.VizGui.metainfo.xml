@@ -21,12 +21,55 @@
       <li>An optional headless server so phones work without the desktop open</li>
     </ul>
   </description>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The Library with Continue watching, and the TV remote</caption>
+      <image>https://raw.githubusercontent.com/jm12460/VizGui/main/docs/screenshots/library.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A show's page with seasons and next-up</caption>
+      <image>https://raw.githubusercontent.com/jm12460/VizGui/main/docs/screenshots/show.png</image>
+    </screenshot>
+  </screenshots>
+  <branding>
+    <color type="primary" scheme_preference="light">#9db8f0</color>
+    <color type="primary" scheme_preference="dark">#1e2a44</color>
+  </branding>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <provides>
+    <binary>viz-gui</binary>
+    <binary>vizgui-server</binary>
+  </provides>
+  <keywords>
+    <keyword>cast</keyword>
+    <keyword>chromecast</keyword>
+    <keyword>google tv</keyword>
+    <keyword>media</keyword>
+    <keyword>remote</keyword>
+  </keywords>
   <launchable type="desktop-id">io.github.jm12460.VizGui.desktop</launchable>
   <url type="homepage">https://github.com/jm12460/VizGui</url>
   <url type="bugtracker">https://github.com/jm12460/VizGui/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.6.0" date="2026-12-10"/>
-    <release version="0.5.0" date="2026-12-09"/>
+    <release version="0.6.0" date="2026-12-10">
+      <description>
+        <p>TV remote keys for Samsung, LG and Google TV as well as Vizio, an encrypted
+        link for desktops that use a server on another computer, volume keys for every
+        target, and a faster Library for big collections.</p>
+      </description>
+    </release>
+    <release version="0.5.0" date="2026-12-09">
+      <description>
+        <p>A streaming-style Library with posters, per-show progress and next-up
+        episodes.</p>
+      </description>
+    </release>
   </releases>
 </component>

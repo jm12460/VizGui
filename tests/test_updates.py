@@ -227,3 +227,10 @@ def test_background_server_restarts_only_when_idle(monkeypatch, state, restarted
     note = mainwindow._restart_server_if_idle()
     assert (calls == ["restart"]) is restarted
     assert ("keeps the old version" in note) is (not restarted)
+
+
+def test_windows_installer_build_points_to_the_release_page(monkeypatch):
+    monkeypatch.setattr(updates.sys, "frozen", True, raising=False)
+    assert updates.install_kind() == "installer"
+    assert not updates.can_update_itself()
+    assert "installer" in updates.how_to_update()

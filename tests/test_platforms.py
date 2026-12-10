@@ -445,3 +445,19 @@ def test_macos_find_mount_matches_server_and_share():
         assert macos.find_mount("nas", "media") == "/Volumes/media"
         # same share name on a different server must NOT match
         assert macos.find_mount("otherbox", "media") is None
+
+
+def test_packaged_app_finds_its_bundled_tools_first(tmp_path, monkeypatch):
+    # The Windows installer puts ffmpeg/go-chromecast in "tools" beside VizGui.exe.
+    from vizgui.platforms import base
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "go-chromecast.exe").write_bytes(b"")
+    (tools / "ffmpeg").write_bytes(b"")
+    monkeypatch.setattr(base.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(base.sys, "executable", str(tmp_path / "VizGui.exe"))
+    assert base.find_tool("go-chromecast") == str(tools / "go-chromecast.exe")
+    assert base.find_tool("ffmpeg") == str(tools / "ffmpeg")
+    assert base.has_tool("go-chromecast") and not base.bundled_tool("vlc")
+    monkeypatch.setattr(base.sys, "frozen", False)
+    assert base.bundled_tool("ffmpeg") is None        # source installs never look there
