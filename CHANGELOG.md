@@ -7,6 +7,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Flatpak:** `packaging/flatpak/` builds VizGui with VLC, go-chromecast and
+  ffmpeg included. In the Flatpak the background server starts at login through
+  the desktop's Background portal instead of systemd, and stops over its local
+  socket.
 - **Servers on another computer:** a desktop pairs with a server by address and
   phone PIN, is offered it at startup, and manages its sources, targets, Library
   names and phone pairing after entering the server's admin code once. The code
@@ -97,6 +101,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   hour), which still makes guessing hopeless.
 
 ### Fixed
+- Wake-on-LAN finds a TV's MAC address from `/proc/net/arp` too, so it works
+  where `ip` isn't installed.
 - Running the test suite no longer writes to the real log, cache or config.
 - A source folder at a filesystem or drive root (`/`, `D:\`) no longer blocks
   the phone remote from browsing into it or casting from it.

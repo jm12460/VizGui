@@ -210,6 +210,28 @@ pulls the `qrcode` lib for pairing and `cryptography` for the server
 certificate), or run `python -m vizgui` from a clone.
 Missing tools are reported in-app.
 
+### Flatpak
+`packaging/flatpak/` builds a self-contained Flatpak with VLC (without its own
+window controls, since VizGui is the interface), go-chromecast, and the
+runtime's ffmpeg (x264, NVENC and VAAPI). Build and install it for your user:
+
+    flatpak install --user flathub org.flatpak.Builder
+    flatpak run org.flatpak.Builder --user --install --force-clean \
+        build-dir packaging/flatpak/io.github.jm12460.VizGui.yml
+
+Differences from a normal install:
+- Media folders are readable anywhere (read-only); SMB shares use your
+  desktop's gvfs, as usual.
+- The background server starts at login through your desktop's background-apps
+  permission (GNOME, KDE) instead of a systemd service; Setup → Server works the
+  same way. Desktops without one (Hyprland, Sway, …) still start and stop it from
+  Setup; for login, add `flatpak run --command=vizgui-server
+  io.github.jm12460.VizGui --no-print-pin` to your autostart.
+- VLC plays in its own plain video window (through XWayland on Wayland).
+- Settings live in `~/.var/app/io.github.jm12460.VizGui/`, separate from a
+  non-Flatpak install.
+- Updates come from `flatpak update`, not the in-app button.
+
 ## Platform support
 **Linux** is fully supported. OS-specific behavior (data paths, SMB mounting,
 process launching, subnet/firewall, hardware encoder, VLC location) lives behind

@@ -17,7 +17,7 @@ try:
 except ImportError:  # Windows has no local Linux peer-credential channel.
     fcntl = None
 
-from . import config, devices, library, server_identity
+from . import config, devices, library, sandbox, server_identity
 from .source_management import keep_smb_credentials, public_sources, validate_new_source
 
 MAX_REQUEST = 65536
@@ -38,7 +38,7 @@ def _socket_name():
 def socket_path():
     if fcntl is None or not hasattr(socket, "SO_PEERCRED") or not hasattr(os, "getuid"):
         raise RuntimeError("Local source administration requires Linux")
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    runtime = sandbox.runtime_dir() or f"/run/user/{os.getuid()}"
     info = os.lstat(runtime)
     if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
             or info.st_mode & 0o077):
@@ -237,6 +237,12 @@ def dispatch(controller, manager, request, *, local):
     try:
         if not isinstance(request, dict):
             raise ValueError("Invalid request")
+        if request.get("action") == "server_stop":
+            # Same-user local socket only: how a Flatpak (no systemd) stops it.
+            if not local:
+                return {"ok": False, "error": "Available only on the server machine"}
+            controller.stop()
+            return {"ok": True}
         if request.get("action") == "diagnostics":
             # Runs here, not on the playback thread: it can take a few seconds.
             identity = server_identity.server_info()
@@ -358,3 +364,40 @@ def request(host, expected_server, action, **payload):
     if not isinstance(result, dict):
         raise RuntimeError("Invalid source administration response")
     return result
+
+
+def _connect(timeout):
+    conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    conn.settimeout(timeout)
+    try:
+        conn.connect(socket_path())
+    except Exception:
+        conn.close()
+        raise
+    return conn
+
+
+def server_running():
+    """A headless server on this machine is answering its local socket."""
+    try:
+        _connect(1).close()
+        return True
+    except (OSError, RuntimeError):
+        return False
+
+
+def stop_server(wait=10.0):
+    """Ask the local headless server to exit; True once it has."""
+    try:
+        with _connect(5) as conn:
+            conn.sendall(json.dumps({"action": "server_stop"}).encode() + b"\n")
+            with conn.makefile("rb") as stream:
+                stream.readline(MAX_REQUEST + 1)
+    except (OSError, RuntimeError):
+        return not server_running()
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if not server_running():
+            return True
+        time.sleep(0.2)
+    return False

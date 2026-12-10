@@ -109,3 +109,120 @@ def test_ready_needs_phone_remote_and_a_tv():
     assert service.ready({"targets": [{"type": "cast"}]}) == (True, "")
     assert not service.ready({"targets": [{"type": "vlc"}]})[0]
     assert not service.ready({"targets": [{"type": "cast"}], "web": {"enabled": False}})[0]
+
+
+# ── Flatpak: Background portal + flatpak-spawn, faked ──
+
+REAL_SUPPORTED = service.supported      # conftest switches it off per test
+
+@pytest.fixture
+def flatpak(tmp_path, monkeypatch):
+    from vizgui import sandbox, source_admin
+    monkeypatch.setattr(sandbox, "in_flatpak", lambda: True)
+    monkeypatch.setattr(service, "supported", REAL_SUPPORTED)
+    monkeypatch.setattr(sandbox, "app_id", lambda: "io.example.VizGui")
+    monkeypatch.setattr(service.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(service.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(service.time, "sleep", lambda s: None)
+    monkeypatch.setattr(service, "PORTAL_WAIT", 0.2)
+    state = {"running": False, "spawned": [], "portal": [], "allow": True}
+    monkeypatch.setattr(source_admin, "server_running", lambda: state["running"])
+
+    def stop_server(wait=10.0):
+        state["running"] = False
+        return True
+    monkeypatch.setattr(source_admin, "stop_server", stop_server)
+    autostart = tmp_path / ".config" / "autostart" / "io.example.VizGui.desktop"
+
+    def portal(argv, **_):
+        assert argv[0] == "gdbus" and "org.freedesktop.portal.Background.RequestBackground" in argv
+        state["portal"].append(argv[-1])
+        if state["allow"]:
+            if "'autostart': <true>" in argv[-1]:
+                autostart.parent.mkdir(parents=True, exist_ok=True)
+                autostart.write_text("[Desktop Entry]\nExec=flatpak run --command=vizgui-server "
+                                     "io.example.VizGui --no-print-pin\n")
+            else:
+                autostart.unlink(missing_ok=True)
+        return subprocess.CompletedProcess(argv, 0, "(objectpath '/x',)\n", "")
+
+    class Helper:
+        killed = False
+
+        def kill(self):
+            self.killed = True
+
+        def wait(self):
+            return -9
+
+        def poll(self):
+            return -9 if self.killed else None
+
+    def popen(argv, **kw):
+        assert kw.get("start_new_session")
+        state["spawned"].append(argv)
+        state["running"] = True
+        state["helper"] = Helper()
+        return state["helper"]
+    monkeypatch.setattr(service.subprocess, "Popen", popen)
+    state["run"] = portal
+    return state
+
+
+def test_flatpak_install_asks_the_portal_and_spawns_the_server(flatpak):
+    assert service.supported()
+    assert service.status()["active"] == "inactive" and not service.status()["installed"]
+    ok, msg = service.install(run=flatpak["run"])
+    assert ok, msg
+    assert "'commandline': <['vizgui-server', '--no-print-pin']>" in flatpak["portal"][0]
+    assert flatpak["spawned"] == [["flatpak-spawn", "vizgui-server", "--no-print-pin"]]
+    assert flatpak["helper"].killed          # so the app's own sandbox can close
+    st = service.status()
+    assert st["active"] == "active" and st["enabled"] and st["managed"] and st["current"]
+    assert service.control("restart") == (True, "")
+    assert len(flatpak["spawned"]) == 2
+    ok, _ = service.uninstall(run=flatpak["run"])
+    assert ok and not flatpak["running"] and not service.status()["enabled"]
+
+
+def test_flatpak_install_reports_a_refused_portal(flatpak):
+    flatpak["allow"] = False
+    ok, msg = service.install(run=flatpak["run"])
+    assert not ok and "background" in msg.lower()
+    assert flatpak["spawned"] == []
+
+
+def test_runtime_dir_is_the_shared_app_dir_in_a_flatpak(monkeypatch):
+    from vizgui import sandbox
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+    monkeypatch.setenv("FLATPAK_ID", "io.example.VizGui")
+    monkeypatch.setattr(sandbox.os.path, "exists", lambda p: p == sandbox.INFO_FILE)
+    assert sandbox.runtime_dir() == "/run/user/1000/app/io.example.VizGui"
+    monkeypatch.setattr(sandbox.os.path, "exists", lambda p: False)
+    assert sandbox.runtime_dir() == "/run/user/1000" and sandbox.app_id() == ""
+
+
+def test_server_stop_is_local_only():
+    from vizgui import source_admin
+
+    class Controller:
+        stopped = False
+
+        def stop(self):
+            self.stopped = True
+    c = Controller()
+    assert source_admin.dispatch(c, None, {"action": "server_stop"}, local=False)["ok"] is False
+    assert not c.stopped
+    assert source_admin.dispatch(c, None, {"action": "server_stop"}, local=True) == {"ok": True}
+    assert c.stopped
+
+
+def test_flatpak_without_a_background_portal_still_starts_the_server(flatpak):
+    def no_portal(argv, **_):
+        return subprocess.CompletedProcess(argv, 1, "", "GDBus.Error:org.freedesktop.DBus."
+                                           "Error.UnknownMethod: No such interface")
+    ok, msg = service.install(run=no_portal)
+    assert ok and "autostart" in msg and service.manual_autostart_command() in msg
+    assert flatpak["running"] and len(flatpak["spawned"]) == 1
+    ok, _ = service.uninstall(run=no_portal)
+    assert ok and not flatpak["running"]

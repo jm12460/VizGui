@@ -288,7 +288,7 @@ def test_registry_caches_and_forgets(monkeypatch):
     assert tvremote.paired_label({"smartcast_host": "h", "auth_token": "a"}) == "Vizio SmartCast"
 
 
-def test_wake_on_lan_packet_and_mac_lookup(monkeypatch):
+def test_wake_on_lan_packet_and_mac_lookup(monkeypatch, tmp_path):
     sent = []
 
     class Sock:
@@ -307,8 +307,17 @@ def test_wake_on_lan_packet_and_mac_lookup(monkeypatch):
     def run(cmd, **kw):
         out = "10.0.0.9 dev wlan0 lladdr 11:22:33:44:55:66 REACHABLE\n" if cmd[0] == "ip" else ""
         return subprocess.CompletedProcess(cmd, 0, out, "")
-    assert wol.mac_for("10.0.0.9", run=run) == "11:22:33:44:55:66"
-    assert wol.mac_for("10.0.0.10", run=run) is None
+    none = str(tmp_path / "no-arp")
+    assert wol.mac_for("10.0.0.9", run=run, arp_file=none) == "11:22:33:44:55:66"
+    assert wol.mac_for("10.0.0.10", run=run, arp_file=none) is None
+    # /proc/net/arp first, so it works without `ip` (Flatpak sandbox).
+    arp = tmp_path / "arp"
+    arp.write_text("IP address       HW type     Flags       HW address            Mask     Device\n"
+                   "10.0.0.7         0x1         0x2         aa:bb:cc:00:11:22     *        eth0\n"
+                   "10.0.0.8         0x1         0x0         00:00:00:00:00:00     *        eth0\n")
+    never = lambda *a, **k: (_ for _ in ()).throw(OSError("no ip here"))
+    assert wol.mac_for("10.0.0.7", run=never, arp_file=str(arp)) == "aa:bb:cc:00:11:22"
+    assert wol.mac_for("10.0.0.8", run=never, arp_file=str(arp)) is None
 
 
 def test_websocket_over_tls_with_a_self_signed_tv_certificate(tmp_path):

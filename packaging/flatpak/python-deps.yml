@@ -1,0 +1,43 @@
+# Wheels from PyPI. cryptography and qrcode are required; androidtvremote2
+# (with protobuf and aiofiles) adds Google TV / Android TV remote keys.
+name: python-deps
+buildsystem: simple
+build-commands:
+  - pip3 install --no-index --no-deps --find-links=. --prefix=$FLATPAK_DEST *.whl
+sources:
+  - type: file
+    url: https://files.pythonhosted.org/packages/b6/ae/315bbeee126a769cbde43cf4908acb4b40408d8bf8bbf334dd7368d8dadf/pycparser-3.12-py3-none-any.whl
+    sha256: a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
+  - type: file
+    only-arches: [x86_64]
+    url: https://files.pythonhosted.org/packages/95/95/86342356ff5953b3fb06f7ef7c5bee212d45e770abc7218d451b9148313c/cffi-2.1.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+    sha256: a931079504ecc49efed7744c476a5c343a92fabf66dec2db95edb1b2fdc770e2
+  - type: file
+    only-arches: [aarch64]
+    url: https://files.pythonhosted.org/packages/37/6f/3b5ce4c3b2192d250f04908f2bfd91ef34552ec8f7716a5d4abdb8d67bb2/cffi-2.1.1-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl
+    sha256: f16c709686a78c727bbbf059f92b0bf41c6fc60deec706d2dc19f529175a6125
+  - type: file
+    only-arches: [x86_64]
+    url: https://files.pythonhosted.org/packages/fa/c2/26ca25185c0c1c42b6fbb1ec514c6fdf139be1d791c9071fd36d88987503/cryptography-51.0.1-cp311-abi3-manylinux_2_34_x86_64.whl
+    sha256: 17805e0fa1d90997b0841d4091e7f96b333af9ad5807f6dfee3ea2e630f5ed54
+  - type: file
+    only-arches: [aarch64]
+    url: https://files.pythonhosted.org/packages/d8/a3/f19ac90e40ed072adba27feaf0175302576da40773314ad5cb120781868c/cryptography-51.0.1-cp311-abi3-manylinux_2_34_aarch64.whl
+    sha256: 5aab91224c3816f77309554a2ffa0d00df12c335fee028e17d448678a2bd71c3
+  - type: file
+    url: https://files.pythonhosted.org/packages/dd/b8/d2d6d731733f51684bbf76bf34dab3b70a9148e8f2cef2bb544fccec681a/qrcode-8.2-py3-none-any.whl
+    sha256: 16e64e0716c14960108e85d853062c9e8bba5ca8252c0b4d0231b9df4060ff4f
+  - type: file
+    only-arches: [x86_64]
+    url: https://files.pythonhosted.org/packages/ab/dd/0bc7e56284e996545738a7b59fd96c41ace162f6f542aa6a9ddf6e55f670/protobuf-7.37.0-cp310-abi3-manylinux2014_x86_64.whl
+    sha256: b711b8fea9ed92527a2239b1fc22b6f70a05ef1d58ff602d4698e35f10b271c7
+  - type: file
+    only-arches: [aarch64]
+    url: https://files.pythonhosted.org/packages/0b/5b/655cc1903e7a29fa381fe8a55e759ca4efb7d533bd2b49f1b73ccd96ab99/protobuf-7.37.0-cp310-abi3-manylinux2014_aarch64.whl
+    sha256: 368db08a4a6eacc7e49aef867bda17fb7c41cf1e96acab55dd199647717a5a9c
+  - type: file
+    url: https://files.pythonhosted.org/packages/bc/8a/340a1555ae33d7354dbca4faa54948d76d89a27ceef032c8c3bc661d003e/aiofiles-25.1.0-py3-none-any.whl
+    sha256: abe311e527c862958650f9438e859c1fa7568a141b22abcd015e120e86a85695
+  - type: file
+    url: https://files.pythonhosted.org/packages/c4/21/cae0b37ddb541ba7c5013da5a93a93be2b37a532761a99550cb41f83bf1a/androidtvremote2-0.3.3-py3-none-any.whl
+    sha256: 0c953122b4f56ff84646d619fd2ab0ce488d5452497a5e8d072dca906ff4327d

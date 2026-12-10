@@ -24,9 +24,29 @@ def wake(mac, broadcast="255.255.255.255"):
     return True
 
 
-def mac_for(host, run=subprocess.run):
+def _proc_arp(host, path="/proc/net/arp"):
+    """Linux's neighbour table as a file: works where `ip` isn't installed
+    (a Flatpak sandbox, minimal containers)."""
+    try:
+        with open(path) as f:
+            for line in f.read().splitlines()[1:]:
+                cols = line.split()
+                if len(cols) >= 4 and cols[0] == host:
+                    mac = normalize(cols[3])
+                    if mac and mac not in ("ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00"):
+                        return mac
+    except OSError:
+        pass
+    return None
+
+
+def mac_for(host, run=subprocess.run, arp_file="/proc/net/arp"):
     """The MAC address of a LAN host we just talked to (from the neighbour
-    table), or None. Linux uses `ip neigh`; elsewhere `arp -a`."""
+    table), or None. Linux reads /proc/net/arp, then `ip neigh`; elsewhere
+    `arp -a`."""
+    mac = _proc_arp(host, arp_file)
+    if mac:
+        return mac
     for cmd in (["ip", "neigh", "show", host], ["arp", "-a", host], ["arp", "-a"]):
         try:
             out = run(cmd, capture_output=True, text=True, timeout=3).stdout

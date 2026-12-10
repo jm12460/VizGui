@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=VizGui
+GenericName=Media Caster
+Comment=Cast local media to a TV / Chromecast or VLC
+Exec=viz-gui
+Icon=io.github.jm12460.VizGui
+Terminal=false
+Categories=AudioVideo;Player;Video;
+Keywords=cast;chromecast;smartcast;vlc;tv;media;
+StartupNotify=true
