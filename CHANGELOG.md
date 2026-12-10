@@ -69,6 +69,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `"updates": {"check": false}` (headless server, which logs one line per new
   release).
 
+- **Volume keys for every target:** with VLC, Vol +/−/Mute control VLC itself
+  (its web interface, or MPRIS for a VLC opened by hand), even with a TV paired.
+  With a Cast device and no paired TV, they control the Cast device (any
+  Chromecast, Google TV or Cast-enabled TV). The phone hides TV keys that have
+  no paired TV to go to instead of showing buttons that do nothing.
+
 ### Security
 - The web server refuses requests from other web sites: posts must be JSON
   from the remote's own page, and requests must name the server by IP address,

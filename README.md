@@ -131,7 +131,9 @@ changes take effect when the server is next started; updating never restarts it.
   desktop or phone. Works across direct cast, remux, live transcode, and VLC, and
   reconnects to an active cast if the app restarts. All local.
 - **SmartCast remote:** power, input, a volume rocker, D-pad, menu/back/home +
-  media transport, all in one panel. Pairs with a SmartCast TV.
+  media transport, all in one panel. Pairs with a SmartCast TV. Volume and mute
+  also work without a paired TV: they control VLC when playing in VLC, or the
+  Cast device itself (Chromecast, Google TV, other brands' Cast TVs).
 - **Phone remote:** a mobile web page with a persistent now-playing/transport bar
   over Remote and Browse tabs, a Continue-watching view, and a settings sheet
   (auto-next, Cast rescan, source). Paired by QR scan or a PIN; each phone

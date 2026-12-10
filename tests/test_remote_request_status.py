@@ -163,3 +163,42 @@ retryAt1080p().then(()=>process.stdout.write(JSON.stringify(calls)))
     result = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == [{"kind": "compatibility_retry", "request_id": "request-c"}]
+
+
+@pytest.mark.parametrize("tv_keys,volume,tv_shown,vol_shown,card_shown,note", [
+    (True, True, "", "", "", ""),
+    (False, True, "none", "", "", "Volume keys control the Cast device."),
+    (False, False, "none", "none", "none", ""),
+    (None, None, "", "", "", ""),            # older server: show everything
+])
+def test_phone_hides_vizio_keys_without_smartcast(tv_keys, volume, tv_shown, vol_shown,
+                                                   card_shown, note):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is not available for the phone renderer check")
+    html = (Path(__file__).resolve().parents[1] / "vizgui/remote.html").read_text()
+    formatting = html[html.index("function fmt(s)"):html.index("function syncRecovery(d)")]
+    polling = html[html.index("async function poll(){"):html.index("function toggleAN()")]
+    status = {"ok": True, "targets": [], "sources": [], "target_index": 0,
+              "now": {"title": "", "pos": 0, "dur": 0, "state": ""}}
+    if tv_keys is not None:
+        status.update(tv_keys=tv_keys, volume=volume)
+    script = """
+const nodes={};
+function $(id){return nodes[id]||(nodes[id]={style:{},textContent:'',value:'',
+  classList:{toggle(){}},replaceChildren(){},setAttribute(){}});}
+let lastTargets=null,lastSources=null,anState=false,CHAPTERS=[],AUDIO={},SUBS={};
+let pollSeq=0;
+function syncRecovery(){}
+const I_PAUSE='',I_PLAY='';
+function opt(){return {};}
+""" + "const api=async()=>(" + json.dumps(status) + ");\n" + formatting + polling + """
+poll().then(()=>process.stdout.write(JSON.stringify({
+  tv:['tvpw','tvpad','tvgrid','tvinfo'].map(i=>$(i).style.display),
+  vol:$('volrow').style.display, card:$('rcard').style.display, note:$('tv').textContent
+}))).catch(error=>{process.stderr.write(String(error));process.exit(1);});
+"""
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    rendered = json.loads(result.stdout)
+    assert rendered == {"tv": [tv_shown] * 4, "vol": vol_shown, "card": card_shown, "note": note}

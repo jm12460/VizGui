@@ -82,6 +82,36 @@ def vlc_status():
     return d
 
 
+VLC_VOLUME_STEP = 13          # VLC's HTTP scale: 256 = 100%, so ~5%
+_premute = {}                 # level before Mute, to restore it
+
+
+def vlc_volume(action):
+    """Change a VLC we launched: "up", "down", "mute" (toggle).
+    Returns {"volume": 0..2, "muted": bool} or None if VLC didn't answer."""
+    def level(xml):
+        m = re.search(r"<volume>([0-9.]+)</volume>", xml)
+        return float(m.group(1)) if m else None
+    try:
+        if action == "mute":
+            # VLC's web interface has no mute; remember the level instead.
+            now = level(vlc_req())
+            if now:
+                _premute["http"] = now
+                vlc_req("command=volume&val=0")
+            else:
+                vlc_req(f"command=volume&val={int(_premute.pop('http', 256))}")
+        else:
+            sign = "+" if action == "up" else "-"
+            vlc_req(f"command=volume&val={sign}{VLC_VOLUME_STEP}")
+        now = level(vlc_req())
+    except Exception:
+        return None
+    if now is None:
+        return {"volume": None, "muted": None}
+    return {"volume": now / 256, "muted": now == 0}
+
+
 # ---- MPRIS (D-Bus) fallback: control ANY running VLC, incl. one opened by hand.
 #      On by default in VLC (the `dbus` module), session-bus only (not networked).
 def _pctl(*args, timeout=4):
@@ -112,6 +142,24 @@ def mpris_cmd(*args):
         return True, ""
     except Exception as e:
         return False, str(e)
+
+
+def mpris_volume(action):
+    """The same through MPRIS, for a VLC opened by hand."""
+    try:
+        if action == "mute":
+            now = float(_pctl("volume", timeout=3).stdout.strip() or 0)
+            if now > 0:
+                _premute["vlc"] = now
+                _pctl("volume", "0")
+            else:
+                _pctl("volume", str(_premute.pop("vlc", 0.5)))
+        else:
+            _pctl("volume", "0.05" + ("+" if action == "up" else "-"))
+        level = float(_pctl("volume", timeout=3).stdout.strip() or 0)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return {"volume": level, "muted": level == 0}
 
 
 def mpris_status():

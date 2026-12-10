@@ -21,11 +21,12 @@ class RemotePanel(QFrame):
         v.setContentsMargins(20, 20, 20, 18)
         v.setSpacing(12)
         self._tv = []   # TV-only widgets, disabled when no SmartCast TV is paired
+        self._vol = []  # volume keys: SmartCast TV, or the Cast receiver itself
 
-        def rkey(label, cmd):
+        def rkey(label, cmd, group=None):
             b = QPushButton(label); b.setProperty("class", "rkey")
             b.clicked.connect(partial(self.send, cmd))
-            self._tv.append(b)
+            (self._tv if group is None else group).append(b)
             return b
 
         # power + input
@@ -58,8 +59,9 @@ class RemotePanel(QFrame):
             col.addWidget(top_btn); col.addWidget(bot_btn)
             return col
         volr = QHBoxLayout(); volr.setSpacing(10)
-        volr.addLayout(rockered(rkey("Vol +", "volup"), rkey("Vol −", "voldown")), 1)
-        volr.addLayout(rockered(rkey("Mute", "mute"), rkey("Info", "info")), 1)
+        volr.addLayout(rockered(rkey("Vol +", "volup", self._vol),
+                                rkey("Vol −", "voldown", self._vol)), 1)
+        volr.addLayout(rockered(rkey("Mute", "mute", self._vol), rkey("Info", "info")), 1)
         v.addLayout(volr)
 
         # ---- media transport (always enabled - drives the cast session) ----
@@ -91,9 +93,15 @@ class RemotePanel(QFrame):
         tr.addWidget(self.b_forward)
         v.addLayout(tr)
 
-    def set_tv_enabled(self, on):
+    def set_tv_enabled(self, on, volume=None):
+        """TV keys need a SmartCast TV; volume keys also work through a Cast
+        receiver (``volume``; defaults to ``on``)."""
         for w in self._tv:
             w.setEnabled(on)
+        volume = on if volume is None else volume
+        for w in self._vol:
+            w.setEnabled(volume)
+            w.setToolTip("" if on or not volume else "Cast volume")
 
     def set_target_label(self, name):
         self.tgt_lbl.setText(f"▶ playback → {name}")

@@ -378,3 +378,78 @@ def test_early_stop_hint_forgets_old_failures_and_resets_after_a_full_item():
          mock.patch.object(E.media, "next_file", return_value=None):
         e2._poll_done({"idle": True, "busy": False})
     assert e2._early_stops == []
+
+
+def test_volume_keys_go_to_cast_without_smartcast(monkeypatch):
+    e, _, statuses = make_engine()
+    monkeypatch.setattr(E.config, "HOST", None)
+    calls = []
+    e.active.volume = lambda action: calls.append(action) or {"volume": 0.27, "muted": False}
+    assert e.volume_via_target()
+    e.send_key("volup")
+    assert calls == ["up"] and statuses[-1] == "Volume 27%"
+    e.active.volume = lambda action: {"volume": 0.27, "muted": True}
+    e.send_key("mute")
+    assert statuses[-1] == "Muted"
+    e.send_key("power")                                    # Vizio-only key
+    assert "paired TV" in statuses[-1]
+    status = e.web_status()
+    assert status["tv_keys"] is False and status["volume"] is True
+    del e.active.volume                                    # a target without volume
+    assert not e.volume_via_target() and e.web_status()["volume"] is False
+
+
+def test_smartcast_tv_keeps_tv_keys(monkeypatch):
+    e, _, _ = make_engine()
+    monkeypatch.setattr(E.config, "HOST", "10.0.0.5:7345")
+    sent = []
+    monkeypatch.setattr(E, "sc_key", lambda *k: sent.append(k) or {})
+    e.active.volume = lambda action: {"volume": 0.5, "muted": False}
+    e.send_key("volup")
+    assert sent and not e.volume_via_target()             # Cast + TV: the TV's volume
+    assert e.web_status()["tv_keys"] is True and e.web_status()["volume"] is True
+    # VLC plays on this computer: its own volume even with a TV paired.
+    vlc_calls = []
+    e.targets["vlc"].volume = lambda action: vlc_calls.append(action) or {"volume": 1.0,
+                                                                          "muted": False}
+    e.active, e.target = e.targets["vlc"], "vlc"
+    sent.clear()
+    e.send_key("voldown")
+    assert vlc_calls == ["down"] and not sent
+
+
+def test_cast_target_volume_parses_status(monkeypatch):
+    from vizgui.playback import targets
+    calls = []
+    state = {"out": "Idle (Backdrop), volume=0.22 muted=false"}
+
+    def gc(*args, timeout=15):
+        calls.append(args[0])
+        if args[0] == "volume-up":
+            state["out"] = "Idle (Backdrop), volume=0.27 muted=false"
+        if args[0] == "mute":
+            state["out"] = "Idle (Backdrop), volume=0.27 muted=true"
+        return True, state["out"]
+    monkeypatch.setattr(targets, "gc", gc)
+    cast = targets.CastTarget.__new__(targets.CastTarget)
+    assert cast.volume("up") == {"volume": 0.27, "muted": False}
+    assert cast.volume("mute") == {"volume": 0.27, "muted": True}
+    assert calls[-2] == "mute" or "mute" in calls
+    assert cast.volume("sideways") is None
+
+
+def test_desktop_panel_enables_volume_without_tv_keys():
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QApplication
+    from vizgui.ui.remote import RemotePanel
+    QApplication.instance() or QApplication([])
+    noop = lambda *a: None
+    win = SimpleNamespace(go_prev=noop, go_next=noop, _transport=noop, _t_playpause=None,
+                          _t_rewind=None, _t_stop=None, _t_forward=None, send_tv_key=noop)
+    panel = RemotePanel(win)
+    panel.set_tv_enabled(False, True)
+    assert all(w.isEnabled() for w in panel._vol) and len(panel._vol) == 3
+    assert not any(w.isEnabled() for w in panel._tv)
+    assert panel._vol[0].toolTip() == "Cast volume"
+    panel.set_tv_enabled(True)
+    assert all(w.isEnabled() for w in panel._tv + panel._vol)
