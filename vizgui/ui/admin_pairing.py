@@ -21,7 +21,7 @@ def ensure_admin(parent, client, then, cancelled=None):
 def _pair(parent, client, code, then, cancelled):
     def work():
         try:
-            return client.admin_pair(code)
+            return client.secure_pair("admin", code)
         except Exception as exc:
             return {"ok": False, "error": str(exc) or "Could not reach the server"}
 

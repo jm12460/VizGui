@@ -26,31 +26,17 @@ def test_server_machine_or_paired_computer_goes_straight_through(monkeypatch):
 
 def test_right_code_is_saved_then_continues(monkeypatch):
     client = SimpleNamespace(needs_admin=True,
-                             admin_pair=mock.Mock(return_value={"ok": True, "admin_token": "t"}))
+                             secure_pair=mock.Mock(return_value={"ok": True, "admin_token": "t"}))
     remember = mock.Mock()
     monkeypatch.setattr("vizgui.server_client.remember_remote", remember)
     assert _run(monkeypatch, client) == ["then"]
-    client.admin_pair.assert_called_once_with("1234-5678")
+    client.secure_pair.assert_called_once_with("admin", "1234-5678")
     remember.assert_called_once_with(client)
 
 
 def test_wrong_or_locked_code_explains_and_cancels(monkeypatch):
-    client = SimpleNamespace(needs_admin=True, admin_pair=lambda code: {"ok": False})
+    client = SimpleNamespace(needs_admin=True, secure_pair=lambda kind, code: {"ok": False})
     calls = _run(monkeypatch, client)
     assert calls[-1] == "cancelled" and "not right" in calls[0][1]
-    client.admin_pair = lambda code: {"ok": False, "locked": True}
+    client.secure_pair = lambda kind, code: {"ok": False, "locked": True}
     assert "Too many wrong codes" in _run(monkeypatch, client)[0][1]
-
-
-def test_share_password_is_not_typed_on_another_computer():
-    from PySide6.QtWidgets import QApplication
-    from vizgui.ui.dialogs import SmbDialog
-    QApplication.instance() or QApplication([])
-    here = SmbDialog(None)
-    here.server.setText("nas"); here.share.setText("tv"); here.password.setText("pw")
-    assert here.result_source()["smb"]["password"] == "pw"
-    remote = SmbDialog(None, password_here=False)
-    remote.server.setText("nas"); remote.share.setText("tv"); remote.password.setText("pw")
-    remote.guest.setChecked(True); remote.guest.setChecked(False)
-    assert not remote.password.isEnabled()
-    assert remote.result_source()["smb"]["password"] == ""

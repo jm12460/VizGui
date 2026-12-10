@@ -535,11 +535,60 @@ def test_local_source_admin_updates_clients_without_playback_commands(session, t
         source_admin.close(handle)
 
 
-def test_remote_administration_needs_the_admin_code(session, tmp_path, monkeypatch):
-    """A desktop on another computer manages the server over HTTP only after
-    entering the admin code shown on the server machine."""
+@pytest.fixture
+def tls(session, tmp_path, request):
+    """The encrypted desktop port, on loopback and a kernel-chosen port."""
+    httpd = webremote.start_secure_web_server(
+        session.controller, 0, str(tmp_path / "tls"), bind="127.0.0.1")
+
+    def stop():
+        httpd.shutdown()
+        httpd.server_close()
+
+    request.addfinalizer(stop)
+    return httpd
+
+
+def _remote(session, tls, **kw):
+    """A client acting like a desktop on another computer."""
+    return ServerClient(host="127.0.0.1", port=session.client().port, timeout=3,
+                        secure_port=tls.server_port, **{"token": "", **kw})
+
+
+def test_desktop_pairs_over_encrypted_port_with_the_pin(session, tls, monkeypatch):
+    from vizgui import server_client
+    monkeypatch.setattr(server_client, "LOCAL_HOSTS", ())
+    monkeypatch.setitem(config.CFG["web"], "pin", "123456")
+    remote = _remote(session, tls)
+    assert remote.secure_pair("pin", "654321") == {"ok": False}
+    assert remote.cert is None and remote.token == ""
+    assert remote.secure_pair("pin", "123456") == {"ok": True}
+    assert remote.token == TOKEN and remote.cert == tls.fingerprint
+    assert remote._url("/x").startswith("https://")
+    assert remote.connection_status()["ok"] is True          # over TLS
+    assert remote.needs_admin                                # PIN alone can't administer
+
+
+def test_pinned_certificate_refuses_an_impostor(session, tls, tmp_path):
+    other = webremote.start_secure_web_server(
+        session.controller, 0, str(tmp_path / "impostor"), bind="127.0.0.1")
+    try:
+        assert other.fingerprint != tls.fingerprint
+        remote = _remote(session, tls, token=TOKEN, cert=tls.fingerprint)
+        assert remote.connection_status()["ok"] is True
+        remote._secure_port = other.server_port               # someone else answers
+        with pytest.raises(ServerConnectionError) as err:
+            remote.connection_status()
+        assert "identity changed" in str(err.value)
+    finally:
+        other.shutdown()
+        other.server_close()
+
+
+def test_remote_administration_needs_the_admin_code(session, tls, tmp_path, monkeypatch):
+    """A desktop on another computer manages the server over the encrypted
+    port only after pairing with the admin code shown on the server machine."""
     import copy
-    import json
     import urllib.error
     from vizgui import server_client, source_admin
 
@@ -547,43 +596,54 @@ def test_remote_administration_needs_the_admin_code(session, tmp_path, monkeypat
     config_dir.mkdir()
     monkeypatch.setattr(config, "CONFIG_DIR", str(config_dir))
     monkeypatch.setattr(config, "CONFIG_PATH", str(config_dir / "config.json"))
+    monkeypatch.setitem(config.CFG["web"], "pin", "123456")
     config.save_config(copy.deepcopy(config.CFG))
     identity = session.first.connection_status()["server"]
     handle = source_admin.start(session.controller)
     try:
         monkeypatch.setattr(server_client, "LOCAL_HOSTS", ())   # act as another computer
-        remote = session.client()
+        remote = _remote(session, tls)
+        assert remote.secure_pair("pin", "123456")["ok"] is True
         assert remote.needs_admin
         with pytest.raises(server_client.AdminPairingRequired):
             remote.manage_sources(identity, "list")
         # No code exists until someone looks on the server machine.
-        assert remote.admin_pair("0000-0000")["ok"] is False
-        session.controller.reset_admin_lockout()
+        missing = remote.secure_pair("admin", "0000-0000")
+        assert missing["ok"] is False and "Setup → Server" in missing["error"]
         local = source_admin.request("127.0.0.1", identity, "admin_code_get")
         code = local["code"]
         assert local["ok"] and len(code) == 9
         assert json.loads((config_dir / "config.json").read_text())["web"]["admin_code"] == code
+        admin_token = config.CFG["web"]["admin_token"]
 
-        # Phones (playback token) cannot administer.
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{remote.port}/api/admin", data=b'{"action": "list"}',
-            headers={"X-Viz-Token": TOKEN, "Content-Type": "application/json"})
-        with pytest.raises(urllib.error.HTTPError) as denied:
+        # Administration is refused on the plain port, even with the admin token,
+        # and phones (playback token) can't administer on either port.
+        for url, headers, status in (
+                (f"http://127.0.0.1:{remote.port}/api/admin", {"X-Viz-Admin": admin_token}, 403),
+                (f"https://127.0.0.1:{tls.server_port}/api/admin", {"X-Viz-Token": TOKEN}, 401)):
+            req = urllib.request.Request(url, data=b'{"action": "list"}',
+                                         headers={"Content-Type": "application/json", **headers})
+            with pytest.raises(urllib.error.HTTPError) as denied:
+                remote._open(req, 2, pinned=tls.fingerprint) if url.startswith("https") \
+                    else urllib.request.urlopen(req, timeout=2)
+            assert denied.value.code == status
+        # Pairing only exists on the encrypted port.
+        req = urllib.request.Request(f"http://127.0.0.1:{remote.port}/api/secure/pair",
+                                     data=b'{"step": "start"}',
+                                     headers={"Content-Type": "application/json"})
+        with pytest.raises(urllib.error.HTTPError) as missing_plain:
             urllib.request.urlopen(req, timeout=2)
-        assert denied.value.code == 401
+        assert missing_plain.value.code == 404
 
-        assert remote.admin_pair(code.replace("-", ""))["ok"] is True
+        assert remote.secure_pair("admin", code.replace("-", "")) == {"ok": True}
+        assert remote.admin_token == admin_token and not remote.needs_admin
         listed = remote.manage_sources(identity, "list")
         assert listed["ok"]
-        # Passwords would cross the network unencrypted: refused, nothing saved.
-        typed = remote.manage_sources(identity, "add", revision=listed["revision"], source={
+        added = remote.manage_sources(identity, "add", revision=listed["revision"], source={
             "kind": "smb", "name": "NAS", "smb": {"server": "nas", "share": "tv",
                                                   "user": "u", "password": "hunter2"}})
-        assert typed["ok"] is False and typed["error"] == source_admin.PASSWORD_ON_SERVER
-        assert "hunter2" not in (config_dir / "config.json").read_text()
-        added = remote.manage_sources(identity, "add", revision=listed["revision"], source={
-            "kind": "smb", "name": "NAS", "smb": {"server": "nas", "share": "tv", "user": "u"}})
-        assert added["ok"] and len(added["sources"]) == len(listed["sources"]) + 1
+        assert added["ok"] and "hunter2" not in json.dumps(added)
+        assert "hunter2" not in json.dumps(remote.manage_sources(identity, "list"))
         refused = remote.manage_sources(identity, "admin_code_get")
         assert refused["ok"] is False and "server machine" in refused["error"]
 
@@ -597,16 +657,18 @@ def test_remote_administration_needs_the_admin_code(session, tmp_path, monkeypat
         source_admin.close(handle)
 
 
-def test_admin_pairing_locks_after_repeated_wrong_codes(session, monkeypatch):
+def test_admin_pairing_waits_after_repeated_wrong_codes(session, tls, monkeypatch):
     monkeypatch.setitem(config.CFG["web"], "admin_code", "1234-5678")
     monkeypatch.setitem(config.CFG["web"], "admin_token", "admin-secret")
-    client = session.client()
+    remote = _remote(session, tls)
     for _ in range(AttemptLimiter.FREE):
-        assert client.admin_pair("9999-9999")["ok"] is False
-    refused = client.admin_pair("1234-5678")
+        assert remote.secure_pair("admin", "9999-9999")["ok"] is False
+    refused = remote.secure_pair("admin", "1234-5678")
     assert refused["ok"] is False and refused["locked"] is True and refused["retry_after"] > 0
     session.controller.reset_admin_lockout()
-    assert client.admin_pair("1234 5678")["ok"] is True and client.admin_token == "admin-secret"
+    assert remote.secure_pair("admin", "1234 5678")["ok"] is True
+    assert remote.admin_token == "admin-secret"
+    assert session.controller._admin_attempts.fails == 0
 
 
 def test_web_server_refuses_other_sites_and_huge_bodies(session):

@@ -49,7 +49,9 @@ this uses a private same-user channel. A desktop on **another computer** pairs
 with the server's phone PIN (Setup → Server → Connect to a server on another
 computer…), then enters the server's **admin code** once — shown only on the
 server machine in Setup → Server — to manage sources, targets and pairing.
-Paired phones can only control playback; saved SMB passwords are never sent
+That desktop talks to the server over an encrypted port (8951 by default; open
+it along with 8950 if the server has a firewall), and the PIN and code never
+cross the network. Paired phones can only control playback; saved SMB passwords are never sent
 back to any client. See
 [server setup](docs/SERVER_SETUP.md#managing-server-sources) for details.
 
@@ -192,7 +194,8 @@ set `VIZGUI_DEST` to the existing checkout path.
 Install `python3`, `PySide6`, `ffmpeg`, `vlc`, `playerctl`, `gvfs` (SMB backend),
 plus the [`go-chromecast`](https://github.com/vishen/go-chromecast) binary on your
 `PATH`. Then `pipx install git+https://github.com/jm12460/VizGui.git` (which also
-pulls the `qrcode` lib for pairing), or run `python -m vizgui` from a clone.
+pulls the `qrcode` lib for pairing and `cryptography` for the server
+certificate), or run `python -m vizgui` from a clone.
 Missing tools are reported in-app.
 
 ## Platform support
