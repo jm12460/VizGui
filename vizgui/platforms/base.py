@@ -26,7 +26,7 @@ def cache_dir():
 
 
 def log_dir():
-    """Logs, the live-transcode wrapper, and caster output."""
+    """Logs, burned-in subtitles, and caster output."""
     return _home(".cache", "viz-gui")
 
 

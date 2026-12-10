@@ -101,6 +101,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   hour), which still makes guessing hopeless.
 
 ### Fixed
+- **Live remux/transcode on Windows:** go-chromecast now runs the ffmpeg command
+  directly instead of through a bash script, so it works without bash, and file
+  or folder names with spaces, quotes, `&` or `%` are passed through untouched
+  on every OS. Burned-in subtitles no longer depend on the path of the app's
+  data folder.
 - Wake-on-LAN finds a TV's MAC address from `/proc/net/arp` too, so it works
   where `ip` isn't installed.
 - Running the test suite no longer writes to the real log, cache or config.

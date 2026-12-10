@@ -1,4 +1,5 @@
 import os
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -9,13 +10,15 @@ import pytest
 from vizgui import transcode
 
 
+def _cmd(*a, **kw):
+    """The command go-chromecast runs, as one shell-quoted line for asserts."""
+    with mock.patch.object(transcode.platforms, "find_tool", return_value="ffmpeg"):
+        return shlex.join(transcode.ffmpeg_command(*a, **kw))
+
+
 def _wrapper_text(copy_video, hw, **kw):
-    with tempfile.TemporaryDirectory() as d:
-        wp = os.path.join(d, "transcode.sh")
-        with mock.patch.object(transcode, "WRAPPER", wp), \
-             mock.patch.object(transcode.platforms, "hw_encode_args", return_value=hw):
-            path = transcode.write_wrapper("/m/Show +1 (x).mkv", copy_video=copy_video, **kw)
-            return open(path).read()
+    with mock.patch.object(transcode.platforms, "hw_encode_args", return_value=hw):
+        return _cmd("/m/Show +1 (x).mkv", copy_video=copy_video, **kw)
 
 
 VAAPI = ("-vaapi_device /dev/dri/renderD128", "-c:v h264_vaapi -b:v 8M",
@@ -47,41 +50,29 @@ def test_wrapper_always_fragmented_mp4_stereo_aac():
 
 
 def test_wrapper_resume_adds_input_seek():
-    with tempfile.TemporaryDirectory() as d:
-        wp = os.path.join(d, "transcode.sh")
-        with mock.patch.object(transcode, "WRAPPER", wp), \
-             mock.patch.object(transcode.platforms, "hw_encode_args", return_value=None):
-            assert "-ss 600 -i" in open(transcode.write_wrapper("/m/x.mkv", False, start=600)).read()
-            assert "-ss 90 -i" in open(transcode.write_wrapper("/m/x.mkv", True, start=90)).read()
-            assert "-ss" not in open(transcode.write_wrapper("/m/x.mkv", True, start=0)).read()
+    with mock.patch.object(transcode.platforms, "hw_encode_args", return_value=None):
+        assert "-ss 600 -i" in _cmd("/m/x.mkv", False, start=600)
+        assert "-ss 90 -i" in _cmd("/m/x.mkv", True, start=90)
+        assert "-ss" not in _cmd("/m/x.mkv", True, start=0)
 
 
 def test_wrapper_audio_map():
-    with tempfile.TemporaryDirectory() as d:
-        wp = os.path.join(d, "t.sh")
-        with mock.patch.object(transcode, "WRAPPER", wp), \
-             mock.patch.object(transcode.platforms, "hw_encode_args", return_value=None):
-            assert "-map 0:v:0 -map 0:a:2" in open(transcode.write_wrapper("/m/x.mkv", True, audio=2)).read()
-            assert "-map 0:a" not in open(transcode.write_wrapper("/m/x.mkv", True)).read()
+    with mock.patch.object(transcode.platforms, "hw_encode_args", return_value=None):
+        assert "-map 0:v:0 -map 0:a:2" in _cmd("/m/x.mkv", True, audio=2)
+        assert "-map 0:a" not in _cmd("/m/x.mkv", True)
 
 
 def test_wrapper_text_sub_burns_via_vf():
-    with tempfile.TemporaryDirectory() as d:
-        wp = os.path.join(d, "t.sh")
-        with mock.patch.object(transcode, "WRAPPER", wp), \
-             mock.patch.object(transcode.platforms, "hw_encode_args", return_value=None):
-            t = open(transcode.write_wrapper("/m/x.mkv", copy_video=True,
-                                             sub={"kind": "text", "file": "/c/vizsub.ass"})).read()
-    assert "-vf subtitles=/c/vizsub.ass" in t
+    with mock.patch.object(transcode.platforms, "hw_encode_args", return_value=None):
+        t = _cmd("/m/x.mkv", copy_video=True,
+                                         sub={"kind": "text", "file": "/c/vizsub.ass"})
+    assert "-vf subtitles=vizsub.ass" in t
     assert "-c:v copy" not in t   # a subtitle forces a re-encode
 
 
 def test_wrapper_image_sub_overlays():
-    with tempfile.TemporaryDirectory() as d:
-        wp = os.path.join(d, "t.sh")
-        with mock.patch.object(transcode, "WRAPPER", wp), \
-             mock.patch.object(transcode.platforms, "hw_encode_args", return_value=None):
-            t = open(transcode.write_wrapper("/m/x.mkv", sub={"kind": "image", "si": 2})).read()
+    with mock.patch.object(transcode.platforms, "hw_encode_args", return_value=None):
+        t = _cmd("/m/x.mkv", sub={"kind": "image", "si": 2})
     assert "overlay" in t and "0:s:2" in t and "-map '[vo]'" in t
 
 
@@ -98,7 +89,7 @@ def test_wrapper_vaapi_uploads_after_decode():
 
 def test_wrapper_vaapi_upload_follows_text_sub_burn():
     t = _wrapper_text(copy_video=False, hw=VAAPI, sub={"kind": "text", "file": "/c/vizsub.ass"})
-    assert "-vf subtitles=/c/vizsub.ass,format=nv12,hwupload" in t
+    assert "-vf subtitles=vizsub.ass,format=nv12,hwupload" in t
     assert t.count("-vf") == 1
 
 
@@ -122,7 +113,7 @@ def test_1080p_compatibility_scales_before_vaapi_upload_and_after_subtitles():
     assert f'overlay,{scale},format=nv12,hwupload[vo]' in image
     text = _wrapper_text(copy_video=False, hw=None, max_height=1080,
                          sub={'kind': 'text', 'file': '/c/vizsub.ass'})
-    assert f'subtitles=/c/vizsub.ass,{scale}' in text
+    assert f'subtitles=vizsub.ass,{scale}' in text
 
 
 def test_1080p_compatibility_produces_playable_scaled_video(tmp_path):
@@ -132,14 +123,11 @@ def test_1080p_compatibility_produces_playable_scaled_video(tmp_path):
     subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
                     'color=s=1920x1082:r=1', '-frames:v', '1', '-c:v', 'libx264',
                     '-threads', '2', str(source)], capture_output=True, check=True, timeout=30)
-    wrapper = tmp_path / 'transcode.sh'
-    with mock.patch.object(transcode, 'WRAPPER', str(wrapper)), \
-         mock.patch.object(transcode.platforms, 'hw_encode_args', return_value=None):
-        transcode.write_wrapper(str(source), max_height=1080)
+    with mock.patch.object(transcode.platforms, 'hw_encode_args', return_value=None):
+        command = transcode.ffmpeg_command(str(source), max_height=1080)
     output = tmp_path / 'output.mp4'
     with output.open('wb') as f:
-        subprocess.run(['bash', str(wrapper)], stdout=f, stderr=subprocess.PIPE,
-                       check=True, timeout=30)
+        subprocess.run(command, stdout=f, stderr=subprocess.PIPE, check=True, timeout=30)
     result = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0',
                              '-show_entries', 'stream=width,height', '-of', 'csv=p=0',
                              str(output)], capture_output=True, text=True, check=True)
@@ -166,7 +154,7 @@ def test_encoder_name():
 
 
 def _has_encoders(*names):
-    if not (shutil.which("ffmpeg") and shutil.which("ffprobe") and shutil.which("bash")):
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
         return False
     out = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"],
                          capture_output=True, text=True).stdout
@@ -181,14 +169,35 @@ def test_cpu_transcode_of_10bit_hevc_outputs_8bit_h264(tmp_path):
                     "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24", "-t", "1",
                     "-c:v", "libx265", "-pix_fmt", "yuv420p10le",
                     "-x265-params", "log-level=error", str(src)], check=True, timeout=60)
-    wp = tmp_path / "transcode.sh"
-    with mock.patch.object(transcode, "WRAPPER", str(wp)), \
-         mock.patch.object(transcode.platforms, "hw_encode_args", return_value=None):
-        transcode.write_wrapper(str(src), copy_video=False)
+    with mock.patch.object(transcode.platforms, "hw_encode_args", return_value=None):
+        command = transcode.ffmpeg_command(str(src), copy_video=False)
     out = tmp_path / "out.mp4"
     with open(out, "wb") as f:
-        subprocess.run(["bash", str(wp)], stdout=f, check=True, timeout=60)
+        subprocess.run(command, stdout=f, check=True, timeout=60)
     probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
                             "-show_entries", "stream=codec_name,pix_fmt", "-of", "csv=p=0",
                             str(out)], capture_output=True, text=True, check=True).stdout
     assert probe.strip() == "h264,yuv420p"
+
+
+def test_command_is_an_argument_list_that_needs_no_shell():
+    # Spaces, quotes, &, % and a Windows drive stay one argument each: there is
+    # no script and no shell, so nothing needs quoting on any OS.
+    odd = r"C:\Users\Ann O'Neil\Videos\Tom & Jerry 100% (1).mkv"
+    with mock.patch.object(transcode.platforms, "hw_encode_args", return_value=None), \
+         mock.patch.object(transcode.platforms, "find_tool", return_value=r"C:\ffmpeg\ffmpeg.exe"):
+        cmd = transcode.ffmpeg_command(odd, copy_video=True, start=30)
+    assert cmd[0] == r"C:\ffmpeg\ffmpeg.exe"
+    assert cmd[cmd.index("-i") + 1] == os.path.abspath(odd)
+    assert cmd[cmd.index("-ss") + 1] == "30" and cmd[-1] == "pipe:1"
+
+
+def test_text_subtitle_filter_never_contains_a_full_path():
+    # A drive letter's colon or backslashes would break ffmpeg's filter syntax;
+    # ffmpeg runs in the subtitle's folder and gets the bare name.
+    with mock.patch.object(transcode.platforms, "hw_encode_args", return_value=None):
+        cmd = transcode.ffmpeg_command("/m/x.mkv", sub={"kind": "text", "file": os.path.join(
+            os.sep, "Users", "Ann O'Neil: [x]", "vizsub.ass")})
+    vf = cmd[cmd.index("-vf") + 1]
+    assert vf == "subtitles=vizsub.ass"
+    assert transcode.subtitle_dir() == os.path.dirname(transcode._SUB_FILE)

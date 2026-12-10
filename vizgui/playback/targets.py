@@ -16,7 +16,8 @@ from .. import platforms
 from .. import health
 from ..paths import GC, CACHE, CASTER_LOG, log
 from ..chromecast import gc
-from ..transcode import write_wrapper, prepare_subtitle, encoder_name, can_tonemap
+from ..transcode import (ffmpeg_command, prepare_subtitle, encoder_name, can_tonemap,
+                         subtitle_dir)
 from ..helpers import cast_plan, parse_status
 from ..vlc import (vlc_cmd, vlc_status, vlc_volume, mpris_volume, vlc_any_status,
                    vlc_playlist_path,
@@ -190,11 +191,14 @@ class CastTarget(PlaybackTarget):
                 wrapper_args["max_height"] = max_height
             if hdr:
                 wrapper_args["hdr"] = hdr
-            wrapper = write_wrapper(path, **wrapper_args)
+            command = ffmpeg_command(path, **wrapper_args)
             launch_at = time.monotonic()
+            # After "--" go-chromecast runs the list as-is (no shell, no
+            # splitting on spaces), the same on Linux, macOS and Windows.
             self.handle = platforms.launch_caster(
-                base + ["transcode", "--content-type", "video/mp4", "--command", wrapper],
-                log_path=CASTER_LOG)
+                base + ["transcode", "--content-type", "video/mp4", "--", *command],
+                log_path=CASTER_LOG,
+                cwd=subtitle_dir() if sub_desc and sub_desc.get("kind") == "text" else None)
             tone = ", HDR to SDR" if hdr and tone_mapped else ""
             what = "live remux" if plan == "remux" else f"live transcode ({encoder}{tone})"
         launched = time.monotonic()

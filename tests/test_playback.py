@@ -134,11 +134,11 @@ def test_cast_audio_forces_remux_on_direct():
 
     def fake_ww(path, copy_video=False, start=0, audio=None, sub=None):
         ww.update(copy_video=copy_video, audio=audio, sub=sub)
-        return "/tmp/w.sh"
+        return ["ffmpeg"]
 
     with mock.patch.object(targets, "gc", return_value=(True, "")), \
          mock.patch.object(targets.media, "probe_media", return_value=media.MediaFormatProfile(video_codec="h264")), \
-         mock.patch.object(targets, "write_wrapper", fake_ww), \
+         mock.patch.object(targets, "ffmpeg_command", fake_ww), \
          mock.patch.object(targets.platforms, "has_tool", return_value=True), \
          mock.patch.object(targets.platforms, "launch_caster",
                            return_value=mock.Mock(poll=lambda: None, pid=1, returncode=0)), \
@@ -154,19 +154,25 @@ def test_cast_sub_forces_transcode():
 
     def fake_ww(path, copy_video=False, start=0, audio=None, sub=None):
         ww.update(copy_video=copy_video, sub=sub)
-        return "/tmp/w.sh"
+        return ["ffmpeg"]
 
     with mock.patch.object(targets, "gc", return_value=(True, "")), \
          mock.patch.object(targets.media, "probe_media", return_value=media.MediaFormatProfile(video_codec="h264")), \
-         mock.patch.object(targets, "write_wrapper", fake_ww), \
+         mock.patch.object(targets, "ffmpeg_command", fake_ww), \
          mock.patch.object(targets, "prepare_subtitle", return_value={"kind": "text", "file": "/c/s.ass"}), \
          mock.patch.object(targets.platforms, "has_tool", return_value=True), \
          mock.patch.object(targets.platforms, "launch_caster",
-                           return_value=mock.Mock(poll=lambda: None, pid=1, returncode=0)), \
+                           return_value=mock.Mock(poll=lambda: None, pid=1, returncode=0)) as launch, \
          mock.patch.object(targets.time, "sleep", lambda *a: None):
         res = t.start("/m/x.mp4", ["/m/x.mp4"], False, sub={"i": 0, "kind": "text", "si": 0})
     assert res == "playing" and t.live is True
     assert ww.get("copy_video") is False and ww.get("sub") == {"kind": "text", "file": "/c/s.ass"}
+    # go-chromecast gets the ffmpeg command after "--", run in the subtitle's folder.
+    argv = launch.call_args.args[0]
+    assert argv[argv.index("transcode"):] == ["transcode", "--content-type", "video/mp4",
+                                              "--", "ffmpeg"]
+    assert "--command" not in argv
+    assert launch.call_args.kwargs["cwd"] == targets.subtitle_dir()
 
 
 def test_vlc_own_vlc_stays_http_never_mpris():

@@ -29,10 +29,10 @@ class _PosixCasterHandle(CasterHandle):
                     pass
 
 
-def launch_caster(args, env=None, log_path=None):
+def launch_caster(args, env=None, log_path=None, cwd=None):
     master, slave = pty.openpty()
     p = subprocess.Popen(args, stdin=slave, stdout=slave, stderr=slave,
-                         start_new_session=True, close_fds=True, env=env)
+                         start_new_session=True, close_fds=True, env=env, cwd=cwd)
     os.close(slave)
 
     def _drain():
