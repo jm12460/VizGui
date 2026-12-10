@@ -288,11 +288,14 @@ class SetupDialog(QDialog):
         self.pin_lbl.setFixedWidth(self.pin_lbl.fontMetrics().horizontalAdvance("Pairing PIN:  000000") + 12)
         self.b_eye = QPushButton("👁"); self.b_eye.setFixedWidth(40)
         self.b_eye.setToolTip("Hold to reveal the PIN")
-        self.b_eye.pressed.connect(lambda: self._refresh_server_pin(reveal=True))
+        # The PIN changes after each phone pairs: fetch it fresh while held.
+        self.b_eye.pressed.connect(lambda: (self._refresh_server_pin(reveal=True),
+                                            self._reload_server_pairing()))
         self.b_eye.released.connect(lambda: self._refresh_server_pin(reveal=False))
         self.b_srv_qr = QPushButton("Pair phone (QR)…")
         self.b_srv_qr.clicked.connect(lambda: self.win and self._pairing
-                                      and self.win.show_pair_qr(self._pairing))
+                                      and self.win.show_pair_qr(self._pairing,
+                                                                self._reload_server_pairing))
         self.b_srv_new = QPushButton("New PIN & QR")
         self.b_srv_new.setToolTip("Fresh PIN and QR — un-pairs all currently paired phones")
         self.b_srv_new.clicked.connect(self._new_server_pairing)
@@ -394,6 +397,17 @@ class SetupDialog(QDialog):
             self.srv_url.setText(f"Open  http://{pairing['host']}:{pairing['port']}  on the phone, "
                                  "or scan the QR.")
         self._refresh_server_pin()
+
+    def _reload_server_pairing(self, callback=None):
+        """Fetch the server's current PIN (it changes after each phone pairs)."""
+        def loaded(result):
+            if result.get("ok") is True and result.get("pin") and result.get("token"):
+                self._set_pairing(result)
+                if self.b_eye.isDown():
+                    self._refresh_server_pin(reveal=True)
+                if callback is not None:
+                    callback(result)
+        self._server_call("pairing_get", loaded)
 
     def _refresh_server_pin(self, reveal=False):
         pin = (self._pairing or {}).get("pin", "------") if reveal else "••••••"

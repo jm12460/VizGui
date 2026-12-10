@@ -67,9 +67,25 @@ def origin_allowed(origin, host_header):
             and parsed.netloc.lower() == (host_header or "").strip().lower())
 
 
+# On every response: no other site may frame the remote (clickjacking taps on
+# power or cast), browsers must not guess content types, and links out of the
+# page don't carry its address.
+SECURITY_HEADERS = (
+    ("X-Frame-Options", "DENY"),
+    ("Content-Security-Policy", "frame-ancestors 'none'"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+)
+
+
 class _WebHandler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
+
+    def end_headers(self):
+        for name, value in SECURITY_HEADERS:
+            self.send_header(name, value)
+        super().end_headers()
 
     def _send(self, code, body, ctype="application/json"):
         data = body.encode() if isinstance(body, str) else body

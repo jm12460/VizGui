@@ -138,8 +138,9 @@ changes take effect when the server is next started; updating never restarts it.
   playing in VLC, or the Cast device itself.
 - **Phone remote:** a mobile web page with a persistent now-playing/transport bar
   over Remote and Browse tabs, a Continue-watching view, and a settings sheet
-  (auto-next, Cast rescan, source). Paired by QR scan or a PIN; each phone
-  gets its own key and can be removed in Setup → Phone Remote → Paired devices.
+  (auto-next, Cast rescan, source). Paired by QR scan or a PIN, which
+  changes after each phone pairs (the phone remote is plain HTTP, so a PIN
+  someone overheard is already used up); each phone gets its own key and can be removed in Setup → Phone Remote → Paired devices.
 - **Media sources:** local folders, mounted drives, or SMB shares mounted on
   demand (no root, no manual mounting).
 - **Auto-play-next** through a folder, with Prev/Next skip.

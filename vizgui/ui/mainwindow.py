@@ -1409,36 +1409,58 @@ class MainWindow(QMainWindow):
         self.web_label.setText(
             f"📱 Phone remote:  http://{local_ip()}:{web.get('port', 8950)}    ·    pair in ⚙ Setup")
 
-    def show_pair_qr(self, pairing=None):
+    def show_pair_qr(self, pairing=None, reload=None):
         """Show a QR of the pairing URL for scan-to-pair (shown only while
-        open). It carries the PIN, so each phone that scans it gets its own
-        token. Falls back to typing the PIN.
-        ``pairing`` ({host, port, token, pin}) comes from a connected server;
-        standalone uses this app's own config."""
+        open). It carries the PIN, which changes after each phone pairs, so
+        the QR refreshes itself. Falls back to typing the PIN.
+        ``pairing`` ({host, port, token, pin}) comes from a connected server,
+        with ``reload(callback)`` fetching it again; standalone uses this
+        app's own config."""
+        from PySide6.QtCore import QTimer
         existing = getattr(self, "_pair_dialog", None)
         if existing is not None and existing.isVisible():
             existing.raise_()
             existing.activateWindow()
             return
-        web = pairing or config.CFG.get("web", {})
-        ip = (pairing or {}).get("host") or local_ip()
-        port = web.get("port", 8950)
-        url = f"http://{ip}:{port}/#p={web.get('pin', '')}"
-        pm = qr_pixmap(url)
         dlg = QDialog(self); dlg.setWindowTitle("Pair a phone")
         lay = QVBoxLayout(dlg)
-        head = QLabel("Scan with your phone's camera — it pairs instantly.")
+        head = QLabel("Scan with your phone's camera — it pairs instantly. "
+                      "The code changes after each phone pairs.")
         head.setWordWrap(True); lay.addWidget(head)
-        if pm is not None:
-            img = QLabel(); img.setPixmap(pm); img.setAlignment(Qt.AlignCenter)
-            lay.addWidget(img)
-        sub = QLabel(f"Or open  http://{ip}:{port}  and enter PIN  {web.get('pin', '------')}")
-        sub.setObjectName("dim"); sub.setWordWrap(True); lay.addWidget(sub)
+        img = QLabel(); img.setAlignment(Qt.AlignCenter)
+        lay.addWidget(img)
+        sub = QLabel(); sub.setObjectName("dim"); sub.setWordWrap(True); lay.addWidget(sub)
         bb = QDialogButtonBox(QDialogButtonBox.Close)
         bb.rejected.connect(dlg.reject); bb.accepted.connect(dlg.accept)
         lay.addWidget(bb)
+        shown = {"url": None}
+
+        def show(current):
+            web = current or config.CFG.get("web", {})
+            ip = (current or {}).get("host") or local_ip()
+            port = web.get("port", 8950)
+            url = f"http://{ip}:{port}/#p={web.get('pin', '')}"
+            if url == shown["url"]:
+                return
+            shown["url"] = url
+            pm = qr_pixmap(url)
+            img.setVisible(pm is not None)
+            if pm is not None:
+                img.setPixmap(pm)
+            sub.setText(f"Or open  http://{ip}:{port}  and enter PIN  {web.get('pin', '------')}")
+
+        show(pairing)
+        timer = QTimer(dlg)
+        timer.setInterval(2000)
+        if pairing is None:
+            timer.timeout.connect(lambda: show(None))
+        elif reload is not None:
+            timer.timeout.connect(lambda: reload(
+                lambda fresh: dlg.isVisible() and fresh and show(fresh)))
+        timer.start()
+        dlg._pin_timer = timer
         self._pair_dialog = dlg
-        show_dialog(dlg, lambda _: setattr(self, "_pair_dialog", None))
+        show_dialog(dlg, lambda _: (timer.stop(), setattr(self, "_pair_dialog", None)))
 
     def new_pairing(self):
         dialog = getattr(self, "_pair_dialog", None)
