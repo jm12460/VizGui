@@ -54,3 +54,25 @@ def test_unreachable_folder_does_not_hang(monkeypatch):
 
 def test_tests_never_use_the_real_log():
     assert not paths.LOG_PATH.startswith(os.path.expanduser("~/.cache/"))
+
+
+def test_report_names_install_kind_logs_and_ffmpeg_abilities(tmp_path, monkeypatch):
+    from vizgui import platforms, transcode
+    monkeypatch.setattr(diagnostics, "LOG_PATH", str(tmp_path / "none.log"))
+    monkeypatch.setattr(diagnostics, "CASTER_LOG", str(tmp_path / "none2.log"))
+    monkeypatch.setattr(platforms, "has_tool", lambda name, fallbacks=(): name == "ffmpeg")
+    monkeypatch.setattr(platforms, "find_tool", lambda name, fallbacks=(): "/bundle/ffmpeg")
+    ran = []
+    monkeypatch.setattr(diagnostics, "_run", lambda cmd, timeout=3: ran.append(cmd) or "ffmpeg version 8.1")
+    monkeypatch.setattr(transcode, "can_burn_text_subtitles", lambda: False)
+    monkeypatch.setattr(transcode, "can_tonemap", lambda: True)
+    report = diagnostics.collect("standalone", cfg=CFG)
+    assert ["/bundle/ffmpeg", "-hide_banner", "-version"] in ran
+    assert "text subtitles: NO (no libass), HDR tone mapping: yes" in report
+    assert "- installed as: " in report and "- logs: " in report
+
+
+def test_saved_report_ends_with_a_newline(tmp_path):
+    path = diagnostics.save_report("line", str(tmp_path / "r.txt"))
+    assert open(path, encoding="utf-8").read() == "line\n"
+    assert diagnostics.default_report_name().startswith("vizgui-diagnostics-")

@@ -82,6 +82,54 @@ def test_directory_picker_is_nonmodal_and_cancel_is_safe(parent):
     callback.assert_not_called()
 
 
+def test_save_picker_is_nonmodal_and_returns_the_chosen_path(parent, tmp_path):
+    callback = Mock()
+    dialog = popups.save_file_input(parent, "Save", "report.txt", callback)
+    assert_nonmodal(dialog)
+    assert dialog.acceptMode() == QFileDialog.AcceptSave
+    assert dialog.testOption(QFileDialog.DontUseNativeDialog)
+    dialog.reject()
+    callback.assert_not_called()
+    dialog = popups.save_file_input(parent, "Save", "report.txt", callback)
+    dialog.setDirectory(str(tmp_path))
+    dialog.selectFile(str(tmp_path / "report.txt"))
+    dialog.accept()
+    callback.assert_called_once_with(str(tmp_path / "report.txt"))
+
+
+def test_diagnostics_dialog_saves_and_opens_the_logs(parent, tmp_path, monkeypatch):
+    from PySide6.QtGui import QDesktopServices
+    from PySide6.QtWidgets import QPushButton
+    dialog = module.show_diagnostics_dialog(parent, "## VizGui diagnostics\nreport")
+    buttons = {b.text(): b for b in dialog.findChildren(QPushButton)}
+    assert {"Copy", "Save…", "Open logs folder"} <= set(buttons)
+
+    target = tmp_path / "out.txt"
+    monkeypatch.setattr(module, "save_file_input",
+                        lambda parent, title, name, accepted: accepted(str(target)))
+    buttons["Save…"].click()
+    assert target.read_text(encoding="utf-8") == "## VizGui diagnostics\nreport\n"
+    assert buttons["Save…"].text() == "Saved ✓"
+
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl",
+                        staticmethod(lambda url: opened.append(url.toLocalFile()) or True))
+    buttons["Open logs folder"].click()
+    from vizgui.paths import LOG_DIR
+    assert opened == [LOG_DIR]
+    dialog.reject()
+
+
+def test_open_logs_folder_says_where_they_are_if_nothing_opens(parent, monkeypatch):
+    from PySide6.QtGui import QDesktopServices
+    from vizgui.paths import LOG_DIR
+    monkeypatch.setattr(QDesktopServices, "openUrl", staticmethod(lambda url: False))
+    shown = []
+    monkeypatch.setattr(module, "message", lambda p, title, text, *a, **k: shown.append(text))
+    assert module.open_logs_folder(parent) is False
+    assert shown and LOG_DIR in shown[0]
+
+
 def test_closing_parent_cancels_pending_input(parent):
     callback = Mock()
     child = popups.text_input(parent, "Name", "Name:", callback)

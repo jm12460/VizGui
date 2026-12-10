@@ -7,14 +7,17 @@ functionality out of the box.**
 Current release: **v0.6.0** · Linux daily-driven, with a streaming-style
 Library, an optional headless server, connected GUI with full Setup, TV remote
 keys for Vizio, Samsung, LG and Google TV, an encrypted link for desktops on
-other computers, and a Flatpak build. `main` has **800 passing tests** (full
+other computers, and a Flatpak build. Since then (unreleased): a signed Flatpak
+repository on GitHub Pages, an experimental Windows installer, and a Flatpak
+with its own ffmpeg. `main` has **809 passing tests** (full
 isolated run: 2026-12-10), covering the Library scanner and API, reconnect,
 interrupted-playback recovery, playback-request feedback, HDR tone mapping,
 guarded 4K compatibility fallback, SPAKE2 pairing, and the TV remote protocols
 (against fake TVs). The `dev` branch is `main` plus experimental
 test tooling (AirPlay queue/PSK probes, virtual receiver lab); features land on
 `main` first and are merged into `dev`, never the reverse.
-Windows/macOS backends are still untested on hardware. `install.sh` supports
+The Windows installer passes a CI smoke test but is not yet tested on a real
+Windows PC; macOS is untested. `install.sh` supports
 pacman/apt/dnf; AUR recipes are ready, but publication remains blocked.
 
 Phases ship in order; each one is usable on its own. Linux first (that's what
@@ -162,7 +165,7 @@ makes manual testing untenable.
       and cuts a GitHub release (AUR & Flatpak can reference these tags).
 - [x] **`CHANGELOG.md`** (keep-a-changelog style).
 - [x] Cut tags **`v0.1.0`**, **`v0.2.0`**, **`v0.3.0`**,
-      **`v0.4.0`**, **`v0.4.1`**, and **`v0.5.0`**. The release workflow builds
+      **`v0.4.0`**, **`v0.4.1`**, **`v0.5.0`**, and **`v0.6.0`**. The release workflow builds
       sdist/wheel artifacts and creates GitHub Releases from version tags.
 - [x] Add a stable `vizgui` PKGBUILD targeting v0.5.0
       (`packaging/vizgui/`), alongside the rolling `vizgui-git`
@@ -194,15 +197,24 @@ The ease-of-use half. Mostly hardening what already exists.
 
 ## Phase 3 — Flatpak (any-distro reach)
 
-- [x] Flatpak manifest (`packaging/flatpak/`) bundling VLC and go-chromecast,
-      with the runtime's ffmpeg (x264/NVENC/VAAPI); installs on any distro.
+- [x] Flatpak manifest (`packaging/flatpak/`) bundling VLC, go-chromecast
+      (built from source) and its own ffmpeg 8.1 (libass, zimg, x264, NVENC,
+      VAAPI); installs on any distro.
 - [x] **The sandbox:** network, read-only host files, gvfs for SMB, and the
       headless server via `flatpak-spawn` + the Background portal (manual
       autostart hint where the desktop has no such portal). Verified: VLC
       playback and its web control, server start/stop across instances.
-- [ ] Still untested inside the sandbox: go-chromecast mDNS discovery, SMB
-      mounts, and a real cast.
-- [ ] Flathub submission once solid.
+- [x] **Real hardware (2026-12-10):** discovery inside the sandbox found the
+      TV; direct MP4, prepared H.264 MKV, HEVC live NVENC transcode and burned-in
+      subtitles all played on the Vizio. (The subtitle test found the runtime's
+      ffmpeg lacked libass, hence the bundled ffmpeg.)
+- [x] **Own signed repository:** `.github/workflows/flatpak.yml` builds, GPG-signs
+      and publishes to https://jm12460.github.io/VizGui/ on each release tag;
+      users install from the `.flatpakref` and update with `flatpak update`.
+- [ ] SMB shares inside the sandbox (gvfs) are still untested.
+- [ ] Flathub: not planned for now. Flathub's submission policy doesn't accept
+      AI-generated manifests or AI-opened submissions; the own repository covers
+      updates meanwhile.
 
 **Risk:** medium — the sandbox is the first genuinely tricky bit.
 
@@ -232,12 +244,18 @@ to fill. Real-hardware testing is the remaining unknown.
 
 ## Phase 5 — Windows & macOS packaging
 
-- [ ] **PyInstaller** → Windows installer/.exe and macOS .app/.dmg; bundle
-      ffmpeg, keep VLC as a declared external install.
+- [x] **Windows installer:** PyInstaller + Inno Setup per-user
+      `VizGui-Setup-<version>.exe`, built and smoke-tested by
+      `.github/workflows/windows.yml` on each tag; bundles ffmpeg and
+      go-chromecast (pinned checksums), uses an installed VLC.
+- [ ] **Windows on real hardware:** install, cast, transcode, subtitles,
+      phone remote and update notice on a real PC (checklist in progress).
+- [ ] **macOS** .app/.dmg (PyInstaller), same layout as Windows.
+- [ ] **Windows one-click updates** (download and run the new installer).
 - [ ] **macOS notarization** (Apple dev account, ~$99/yr) to avoid Gatekeeper
       blocks.
-- [ ] **Windows signing** / document the SmartScreen warning for unsigned
-      builds.
+- [ ] **Windows signing.** The SmartScreen warning for unsigned builds is
+      documented in the README.
 
 **Risk:** medium — signing/notarization is bureaucracy more than code.
 
@@ -248,7 +266,9 @@ to fill. Real-hardware testing is the remaining unknown.
 - [x] **README screenshots** — desktop + phone remote (Remote/Browse) in the
       README. *(A short demo gif is still a nice-to-have.)*
 - [ ] **`CONTRIBUTING.md`** + dev-setup notes (it's a public repo now).
-- [ ] Surface logs easily for supporting non-technical users.
+- [x] Surface logs easily for supporting non-technical users: the diagnostics
+      report can be copied or saved as a file, **Open logs folder** opens the
+      logs, and the Windows Start menu has a **VizGui logs** shortcut.
 
 ## Deferred / maybe
 

@@ -18,6 +18,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   updates through `flatpak update`. The release's single-file `.flatpak` comes
   from the same build.
 
+- **Logs within reach:** the diagnostics report (Setup → Copy diagnostics…)
+  can be saved as a text file, and **Open logs folder** opens the logs. The
+  report now names how VizGui was installed and where its logs are, checks the
+  ffmpeg VizGui actually uses (bundled or not), and says whether it can burn in
+  text subtitles and tone-map HDR. The Windows installer adds a **VizGui logs**
+  Start-menu shortcut that works even if the app won't start.
+
 ### Changed
 - The Flatpak uses the KDE 6.11 runtime, builds go-chromecast from source, and
   has Flathub-ready metadata with new screenshots.
