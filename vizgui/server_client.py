@@ -1,6 +1,7 @@
 """Authenticated, Qt-free client for the VizGui headless server."""
 
 import json
+import socket
 import urllib.error
 import urllib.request
 import urllib.parse
@@ -188,7 +189,8 @@ class ServerClient:
             if confirm is None:
                 return {"ok": False}        # wrong code (or not the real server)
             done = self._post("/api/secure/pair", {"step": "finish", "id": started.get("id"),
-                                                   "confirm": confirm},
+                                                   "confirm": confirm,
+                                                   "name": f"Desktop · {socket.gethostname()}"},
                               {}, timeout=max(self.timeout, 10), pinned=pinned)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:

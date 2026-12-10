@@ -1284,8 +1284,9 @@ class MainWindow(QMainWindow):
             f"📱 Phone remote:  http://{local_ip()}:{web.get('port', 8950)}    ·    pair in ⚙ Setup")
 
     def show_pair_qr(self, pairing=None):
-        """Show a QR of the tokenized URL for scan-to-pair (shown only while
-        open, so the token isn't left on screen). Falls back to the PIN.
+        """Show a QR of the pairing URL for scan-to-pair (shown only while
+        open). It carries the PIN, so each phone that scans it gets its own
+        token. Falls back to typing the PIN.
         ``pairing`` ({host, port, token, pin}) comes from a connected server;
         standalone uses this app's own config."""
         existing = getattr(self, "_pair_dialog", None)
@@ -1296,7 +1297,7 @@ class MainWindow(QMainWindow):
         web = pairing or config.CFG.get("web", {})
         ip = (pairing or {}).get("host") or local_ip()
         port = web.get("port", 8950)
-        url = f"http://{ip}:{port}/#t={web.get('token', '')}"
+        url = f"http://{ip}:{port}/#p={web.get('pin', '')}"
         pm = qr_pixmap(url)
         dlg = QDialog(self); dlg.setWindowTitle("Pair a phone")
         lay = QVBoxLayout(dlg)
@@ -1319,8 +1320,8 @@ class MainWindow(QMainWindow):
             dialog.reject()
         self.engine.new_pairing()
 
-    def web_pair(self, pin):
-        return self.engine.web_pair(pin)
+    def web_pair(self, pin, name="Phone"):
+        return self.engine.web_pair(pin, name)
 
     def web_history(self):
         return self.engine.web_history()

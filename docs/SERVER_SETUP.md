@@ -129,7 +129,8 @@ and connect again.
 Phones keep using plain HTTP on the main port, because browsers would warn
 about a certificate they don't know. Someone watching your Wi-Fi could see a
 phone's playback token and control playback or browse the library until you
-press New PIN & QR; they can't manage the server or see share passwords.
+remove that phone (or press New PIN & QR); they can't manage the server or see
+share passwords.
 
 **New code** (on the server machine) un-pairs every other computer. After five
 wrong admin codes (or phone PINs), each further try has to wait longer: one
@@ -190,9 +191,14 @@ the edited list to the server. Changes apply without a restart. If the
 selected receiver moves in the list it stays selected; if it is re-paired its
 new settings are applied; if it is removed, the first server-manageable target
 is selected. Setup's **Phone Remote** tab shows the server's pairing PIN
-(hold to reveal), a pairing QR, and **New PIN & QR**, which rotates the
-server's token and PIN (un-pairing phones) and switches the connected desktop
-to the new token. The phone remote port and enable switch stay in the server's
+(hold to reveal), a pairing QR, **Paired devices**, and **New PIN & QR**.
+Each phone that pairs (by PIN, or by scanning the QR, which carries the PIN)
+and each desktop on another computer gets its own key, listed with when it was
+added and last used; **Remove** signs out just that device. Only a hash of each
+key is saved. **New PIN & QR** rotates the PIN and the shared key, removes every
+paired device, and switches the connected desktop to the new key. The shared
+key is still used by the desktop app on the server machine and by phones
+paired before per-device keys. The phone remote port and enable switch stay in the server's
 `config.json`. `python -m vizgui.server --show-pin` prints the address and PIN
 without starting a server.
 

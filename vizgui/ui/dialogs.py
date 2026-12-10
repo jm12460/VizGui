@@ -22,7 +22,7 @@ from ..smartcast import sc_pair_start, sc_pair_finish
 from ..net import local_ip, lan_cidr
 from ..qtasync import run_async
 from .. import platforms
-from .. import service
+from .. import devices, service
 from ..appearance import load as load_appearance, save as save_appearance
 
 
@@ -237,7 +237,7 @@ class SetupDialog(QDialog):
         pairrow.addWidget(b_qr); pairrow.addWidget(b_new)
         wv.addLayout(pairrow)
         self._refresh_pin()
-        wv.addStretch(1)
+        self._add_devices_section(wv, remote=False)
         tabs.addTab(webw, "Phone Remote")
 
     def _add_server_web_tab(self, tabs):
@@ -267,9 +267,89 @@ class SetupDialog(QDialog):
         hint = QLabel("The phone must be on the same network as the server. The port "
                       "and enable switch are server settings in config.json.")
         hint.setObjectName("status"); hint.setWordWrap(True); wv.addWidget(hint)
-        wv.addStretch(1)
+        self._add_devices_section(wv, remote=True)
         self._set_pairing(None)
         tabs.addTab(webw, "Phone Remote")
+
+    def _add_devices_section(self, wv, remote):
+        """Paired phones and computers, each with its own key; Remove signs
+        one out without touching the others."""
+        self._devices_remote = remote
+        self._device_entries = []
+        wv.addWidget(QLabel("Paired devices"))
+        self.dev_list = QListWidget()
+        self.dev_list.setMaximumHeight(130)
+        self.dev_list.currentRowChanged.connect(self._device_buttons)
+        wv.addWidget(self.dev_list)
+        row = QHBoxLayout()
+        note = QLabel("Phones paired before this list existed share one key; "
+                      "New PIN & QR signs those out.")
+        note.setObjectName("status"); note.setWordWrap(True)
+        row.addWidget(note, 1)
+        self.b_dev_remove = QPushButton("Remove")
+        self.b_dev_remove.clicked.connect(self._remove_device)
+        b_refresh = QPushButton("Refresh")
+        b_refresh.clicked.connect(self._load_devices)
+        row.addWidget(self.b_dev_remove); row.addWidget(b_refresh)
+        wv.addLayout(row)
+        if not remote:
+            self._load_devices()        # connected: loaded once admin is confirmed
+        else:
+            self._show_devices({"ok": True, "devices": [], "loading": True})
+
+    def _load_devices(self):
+        if not hasattr(self, "dev_list"):
+            return
+        if self._devices_remote:
+            self._server_call("devices_list", self._show_devices)
+        else:
+            self._show_devices({"ok": True, "devices": devices.listing()})
+
+    def _show_devices(self, result):
+        self.dev_list.clear()
+        entries = result.get("devices") if result.get("ok") is True else None
+        self._device_entries = entries if isinstance(entries, list) else []
+        if entries is None:
+            self.dev_list.addItem("Could not load paired devices: "
+                                  + str(result.get("error", "invalid response")))
+        elif result.get("loading"):
+            self.dev_list.addItem("Loading…")
+        elif not entries:
+            self.dev_list.addItem("No devices paired yet")
+        for entry in self._device_entries:
+            icon = "💻" if entry.get("kind") == "desktop" else "📱"
+            text = f"{icon}  {entry.get('name', 'Device')}"
+            added = devices.ago(entry.get("added"))
+            if added:
+                text += f"  ·  added {added}"
+            if entry.get("last_seen"):
+                text += f"  ·  used {devices.ago(entry['last_seen'])}"
+            self.dev_list.addItem(text)
+        self._device_buttons()
+
+    def _device_buttons(self, *_):
+        row = self.dev_list.currentRow()
+        self.b_dev_remove.setEnabled(0 <= row < len(self._device_entries))
+
+    def _remove_device(self):
+        row = self.dev_list.currentRow()
+        if not 0 <= row < len(self._device_entries):
+            return
+        entry = self._device_entries[row]
+
+        def remove():
+            if self._devices_remote:
+                self._server_call("device_remove", self._show_devices, id=entry.get("id"))
+                return
+            try:
+                devices.remove(entry.get("id"))
+            except OSError as exc:
+                message(self, "Remove device", f"Could not save: {exc}", QMessageBox.Warning)
+            self._load_devices()
+
+        confirm(self, "Remove device",
+                f"Sign out {entry.get('name', 'this device')}? It will need the PIN or "
+                "QR code to pair again. Other devices stay paired.", remove)
 
     def _set_pairing(self, pairing):
         self._pairing = pairing
@@ -310,6 +390,7 @@ class SetupDialog(QDialog):
                     if dialog is not None:
                         dialog.reject()
                 self._set_pairing(result)
+                self._load_devices()
 
             self._server_call("pairing_new", done)
 
@@ -727,6 +808,7 @@ class SetupDialog(QDialog):
         def regenerate():
             self.win.new_pairing()
             self._refresh_pin()
+            self._load_devices()
 
         confirm(self, "New PIN & QR",
                 "Generate a fresh PIN and QR?\n\nThis un-pairs every phone that's "
@@ -1141,6 +1223,7 @@ class SetupDialog(QDialog):
 
         self._server_call("setup_get", loaded)
         self._load_server_pairing()
+        self._load_devices()
 
     def _save_server_setup(self):
         if self._server_context is None:
