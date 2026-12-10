@@ -13,6 +13,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   installed VLC. The packaged app looks for tools in its own `tools` folder
   first, and its update notice points to the new installer.
 
+- **Flatpak repository:** `https://jm12460.github.io/VizGui/`, built, signed
+  and published by GitHub Actions on each release, so Flatpak users get
+  updates through `flatpak update`. The release's single-file `.flatpak` comes
+  from the same build.
+
 ### Changed
 - The Flatpak uses the KDE 6.11 runtime, builds go-chromecast from source, and
   has Flathub-ready metadata with new screenshots.
