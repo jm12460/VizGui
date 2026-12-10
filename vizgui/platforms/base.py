@@ -76,7 +76,7 @@ def lan_cidr(ip):
     return ".".join(ip.split(".")[:3]) + ".0/24"
 
 
-def firewall_allow_cmd(cidr, port):
+def firewall_allow_cmd(cidr, port, last_port=None):
     """A command the user can run to allow the phone-remote port on the LAN, or
     None when we don't know this platform's firewall."""
     return None

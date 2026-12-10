@@ -24,6 +24,8 @@ def test_linux_firewall_cmd_ufw():
     with mock.patch.object(linux, "_svc_active", lambda s: s == "ufw"):
         assert linux.firewall_allow_cmd("10.0.0.0/24", 8950) == \
             "sudo ufw allow from 10.0.0.0/24 to any port 8950 proto tcp"
+        assert linux.firewall_allow_cmd("10.0.0.0/24", 8950, 8951) == \
+            "sudo ufw allow from 10.0.0.0/24 to any port 8950:8951 proto tcp"
 
 
 def test_linux_firewall_cmd_firewalld():
@@ -32,6 +34,8 @@ def test_linux_firewall_cmd_firewalld():
     assert cmd.startswith("sudo firewall-cmd --permanent --add-rich-rule=")
     assert 'source address="10.0.0.0/24"' in cmd and 'port port="8950"' in cmd
     assert cmd.endswith("&& sudo firewall-cmd --reload")
+    with mock.patch.object(linux, "_svc_active", lambda s: s == "firewalld"):
+        assert 'port port="8950-8951"' in linux.firewall_allow_cmd("10.0.0.0/24", 8950, 8951)
 
 
 def test_linux_firewall_cmd_none_when_no_firewall():
@@ -359,6 +363,7 @@ def test_windows_firewall_cmd_is_netsh():
     cmd = windows.firewall_allow_cmd("10.0.0.0/24", 8950)
     assert cmd.startswith("netsh advfirewall firewall add rule")
     assert "localport=8950" in cmd and "remoteip=10.0.0.0/24" in cmd
+    assert "localport=8950-8951" in windows.firewall_allow_cmd("10.0.0.0/24", 8950, 8951)
 
 
 def test_windows_hw_encode_prefers_nvenc():

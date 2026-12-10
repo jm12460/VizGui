@@ -118,16 +118,19 @@ def _svc_active(name):
         return False
 
 
-def firewall_allow_cmd(cidr, port):
-    """The command to open the phone-remote port for the LAN, matched to whichever
-    firewall is actually running. None when no known firewall is active (the port
-    is then already reachable)."""
+def firewall_allow_cmd(cidr, port, last_port=None):
+    """The command to open the phone-remote port (through ``last_port``, for
+    the server's encrypted port) for the LAN, matched to whichever firewall is
+    actually running. None when no known firewall is active (the port is then
+    already reachable)."""
     if _svc_active("ufw"):
-        return f"sudo ufw allow from {cidr} to any port {port} proto tcp"
+        ports = f"{port}:{last_port}" if last_port else f"{port}"
+        return f"sudo ufw allow from {cidr} to any port {ports} proto tcp"
     if _svc_active("firewalld"):
+        ports = f"{port}-{last_port}" if last_port else f"{port}"
         return ("sudo firewall-cmd --permanent --add-rich-rule="
                 f"'rule family=\"ipv4\" source address=\"{cidr}\" "
-                f"port port=\"{port}\" protocol=\"tcp\" accept' "
+                f"port port=\"{ports}\" protocol=\"tcp\" accept' "
                 "&& sudo firewall-cmd --reload")
     return None
 

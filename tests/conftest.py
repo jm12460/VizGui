@@ -1,5 +1,17 @@
 """Shared test isolation."""
+import atexit
+import os
+import shutil
+import tempfile
+
 import pytest
+
+# Before any test imports vizgui: its log, caches and config load go to a
+# throwaway folder, never the user's real ~/.cache and ~/.config.
+_ISOLATED = tempfile.mkdtemp(prefix="vizgui-tests-")
+os.environ["XDG_CACHE_HOME"] = os.path.join(_ISOLATED, "cache")
+os.environ["XDG_CONFIG_HOME"] = os.path.join(_ISOLATED, "config")
+atexit.register(shutil.rmtree, _ISOLATED, True)
 
 
 @pytest.fixture(autouse=True)

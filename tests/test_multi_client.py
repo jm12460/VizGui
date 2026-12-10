@@ -749,3 +749,19 @@ def test_each_phone_gets_its_own_removable_token(session, monkeypatch):
     assert devices.remove(listed[0]["id"]) is False
     session.controller.call(session.controller.engine.new_pairing)
     assert not status(second) and devices.listing() == []
+
+
+def test_server_diagnostics_over_admin_channel(session, monkeypatch):
+    from vizgui import source_admin
+    monkeypatch.setitem(config.CFG["web"], "pin", "482913")
+    identity = session.first.connection_status()["server"]
+    handle = source_admin.start(session.controller)
+    try:
+        result = source_admin.request("127.0.0.1", identity, "diagnostics")
+        assert result["ok"] is True and "## VizGui diagnostics" in result["report"]
+        assert "server" in result["report"].splitlines()[1]
+        assert TOKEN not in result["report"] and "482913" not in result["report"]
+        stale = {**identity, "instance_id": "old"}
+        assert source_admin.request("127.0.0.1", stale, "diagnostics")["ok"] is False
+    finally:
+        source_admin.close(handle)

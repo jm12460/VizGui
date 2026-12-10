@@ -140,9 +140,10 @@ changes take effect when the server is next started; updating never restarts it.
   demand (no root, no manual mounting).
 - **Auto-play-next** through a folder, with Prev/Next skip.
 - **Setup wizard:** tabbed (Sources / Playback targets / Phone Remote / Library /
-  Appearance). Auto-discovers
+  Server / Appearance). Auto-discovers
   your TV, seeds your media folders on first run, and shows the firewall command
-  matching your firewall — no config files to edit by hand.
+  matching your firewall — no config files to edit by hand. **Copy diagnostics…**
+  gives a redacted troubleshooting report to paste into a bug report.
 
 ## Appearance and accessibility
 
