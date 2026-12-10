@@ -21,6 +21,9 @@ depends=(
     'python-cryptography'  # server certificate for the encrypted desktop link
     'go-chromecast-git'  # casting; the only AUR dep (builds from Go source)
 )
+optdepends=(
+    'python-androidtvremote2: remote keys for Google TV / Android TV'
+)
 makedepends=('git' 'python-build' 'python-installer' 'python-setuptools' 'python-wheel')
 provides=('vizgui')
 conflicts=('vizgui')

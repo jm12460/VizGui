@@ -27,6 +27,7 @@ dependencies = ["PySide6>=6.5", "qrcode>=7", "cryptography>=3.1"]
 [project.optional-dependencies]
 dev = ["pytest>=7"]
 airplay = ["pyatv>=0.18,<0.19", "srptools>=1.0.1,<2"]
+googletv = ["androidtvremote2>=0.3,<0.4"]
 
 [project.urls]
 Homepage = "https://github.com/jm12460/VizGui"
