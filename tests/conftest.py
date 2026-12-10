@@ -26,3 +26,12 @@ def _private_runtime_dir(monkeypatch):
     monkeypatch.setenv("XDG_RUNTIME_DIR", run)
     yield
     shutil.rmtree(run, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _private_config_dir(monkeypatch, tmp_path_factory):
+    """config.save_config never writes the real config.json from a test."""
+    from vizgui import config
+    directory = tmp_path_factory.mktemp("config")
+    monkeypatch.setattr(config, "CONFIG_DIR", str(directory))
+    monkeypatch.setattr(config, "CONFIG_PATH", str(directory / "config.json"))

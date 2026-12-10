@@ -84,8 +84,11 @@ def test_pair_success_resets_fails():
     e, _, _ = make_engine()
     with mock.patch.object(E.config, "CFG", CFG):
         e.web_pair("000000")
-        r = e.web_pair("123456")
-    assert r == {"ok": True, "token": "tok"} and e._pair_attempts.fails == 0
+        r = e.web_pair("123456", "iPhone · Safari")
+        from vizgui import devices
+        assert r["ok"] is True and r["token"] != "tok" and devices.authorized(r["token"])
+        assert [d["name"] for d in devices.listing()] == ["iPhone · Safari"]
+    assert e._pair_attempts.fails == 0
 
 
 def test_web_history_excludes_only_currently_playing_item():

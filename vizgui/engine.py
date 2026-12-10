@@ -19,6 +19,7 @@ import secrets
 import time
 
 from . import config
+from . import devices
 from . import cast_compatibility
 from . import history
 from . import probe
@@ -1151,21 +1152,25 @@ class Engine:
         w = config.CFG.setdefault("web", {})
         w["token"] = secrets.token_urlsafe(24)
         w["pin"] = f"{secrets.randbelow(1000000):06d}"
+        devices.forget_all(config.CFG)
         self._pair_attempts.reset()
         try:
             save_config(config.CFG)
         except Exception:
             pass
 
-    def web_pair(self, pin):
-        """Validate a pairing PIN (HTTP thread) and hand back the auth token.
+    def web_pair(self, pin, name="Phone"):
+        """Validate a pairing PIN and give this device its own token.
         Repeated wrong PINs make the next try wait (see attempts.py)."""
         want = str(config.CFG.get("web", {}).get("pin", ""))
         refused = self._pair_attempts.check(
             lambda: bool(pin and want and secrets.compare_digest(str(pin), want)))
         if refused:
             return refused
-        return {"ok": True, "token": config.CFG["web"]["token"]}
+        try:
+            return {"ok": True, "token": devices.issue(name)}
+        except (OSError, ValueError, TypeError):
+            return {"ok": False, "error": "Could not save the pairing"}
 
     def web_history(self):
         """Recent viewing, hiding only the actively playing item."""

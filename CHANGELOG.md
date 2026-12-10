@@ -48,6 +48,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   refresh in the background — desktop and phone update when it finishes. Only
   the very first scan, a source change, or ⟳ Rescan waits.
 
+- **Paired devices:** each phone (and each desktop on another computer) gets
+  its own key, listed in Setup → Phone Remote with when it was added and last
+  used; **Remove** signs out one device without un-pairing the rest. The pairing
+  QR now carries the PIN instead of the shared key. Keys are saved as hashes.
+
 ### Security
 - The web server refuses requests from other web sites: posts must be JSON
   from the remote's own page, and requests must name the server by IP address,
@@ -61,6 +66,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   hour), which still makes guessing hopeless.
 
 ### Fixed
+- A source folder at a filesystem or drive root (`/`, `D:\`) no longer blocks
+  the phone remote from browsing into it or casting from it.
 - A desktop app opened while the server was down no longer blocks the server
   until it closes: the server waits for the port, and the app hands playback
   over (immediately when idle, otherwise when its Cast playback ends) and keeps

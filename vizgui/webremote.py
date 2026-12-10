@@ -18,7 +18,7 @@ from .server_identity import server_info, sessions_info
 from .paths import VIDEO_GLOBS
 from .sources import source_path
 from .chromecast import scan_cast_devices
-from . import artwork, securelink
+from . import artwork, devices, securelink
 from .library import LIBRARY
 
 with open(os.path.join(os.path.dirname(__file__), "remote.html"), encoding="utf-8") as _f:
@@ -93,9 +93,7 @@ class _WebHandler(BaseHTTPRequestHandler):
     def _authed(self):
         # header only - never accept the token in the URL (keeps it out of
         # logs/bookmarks); the page sends X-Viz-Token on every request.
-        tok = self.headers.get("X-Viz-Token", "")
-        want = config.CFG.get("web", {}).get("token", "")
-        return bool(tok) and bool(want) and secrets.compare_digest(tok, want)
+        return devices.authorized(self.headers.get("X-Viz-Token", ""))
 
     def _body(self):
         """The JSON request body. Raises ValueError for a missing, negative or
@@ -170,7 +168,8 @@ class _WebHandler(BaseHTTPRequestHandler):
                 pin = str(self._body().get("pin", ""))
             except Exception:
                 return self._json({"ok": False}, 400)
-            return self._json(self.win.web_pair(pin))
+            return self._json(self.win.web_pair(
+                pin, devices.describe(self.headers.get("User-Agent"))))
         if u.path == "/api/media":
             if not self._authed():
                 return self._json({"ok": False, "error": "unauthorized"}, 401)
@@ -267,6 +266,11 @@ class _WebHandler(BaseHTTPRequestHandler):
                     str(body.get("confirm", "")), taken[1]):
                 return self._json({"ok": False, "error": "Pairing failed"})
             kind, _, secret = taken
+            if callable(secret):          # a token made for this device
+                try:
+                    secret = secret(str(body.get("name") or "Desktop"))
+                except Exception:
+                    return self._json({"ok": False, "error": "Could not save the pairing"})
             found = pairing(kind)
             if found is not None:
                 found[2].reset()
@@ -376,6 +380,16 @@ class _WebHandler(BaseHTTPRequestHandler):
             return
 
 
+def path_inside(path, root):
+    """True if real path `path` is `root` or inside it. Works for a filesystem
+    or drive root ("/", "D:\\") where appending a separator would not."""
+    path, root = os.path.normcase(path), os.path.normcase(root)
+    try:
+        return os.path.commonpath([path, root]) == root
+    except ValueError:            # different drives, or relative vs absolute
+        return False
+
+
 def web_browse(src_idx, sub):
     """List a source's subfolder (confined within the source root). Runs on the
     HTTP thread - filesystem only, no Qt."""
@@ -389,7 +403,7 @@ def web_browse(src_idx, sub):
                                       if srcs[src_idx].get("kind") == "smb" else str(e))}
     real_base = os.path.realpath(base)
     tgt = os.path.realpath(os.path.join(real_base, sub))
-    if not (tgt == real_base or tgt.startswith(real_base + os.sep)):
+    if not path_inside(tgt, real_base):
         return {"ok": False, "error": "path outside source"}
     exts = tuple(g[1:] for g in VIDEO_GLOBS)  # (".mp4", ...)
     try:
@@ -526,7 +540,7 @@ def web_path_ok(path):
             root = os.path.realpath(source_path(s))
         except Exception:
             continue
-        if root and (tgt == root or tgt.startswith(root + os.sep)):
+        if root and path_inside(tgt, root):
             return True
     return False
 

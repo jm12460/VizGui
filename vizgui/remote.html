@@ -277,6 +277,8 @@ let searchT=null, searchSeq=0;
 let recoveryContext=null, recoverySeen=new Set(), pollSeq=0;
 const I_PLAY='M8 5v14l11-7z', I_PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
 if(location.hash.indexOf('t=')>=0){try{localStorage.setItem('viztoken',decodeURIComponent(location.hash.split('t=')[1]));history.replaceState(null,'',location.pathname);}catch(e){}}
+/* A scanned QR carries the PIN (#p=): pair with it, then drop it from the URL. */
+let QRPIN='';if(location.hash.indexOf('p=')>=0){QRPIN=decodeURIComponent(location.hash.split('p=')[1]);try{history.replaceState(null,'',location.pathname);}catch(e){}}
 let TOKEN=localStorage.getItem('viztoken')||'';
 function $(id){return document.getElementById(id);}
 function showLogin(){$('login').classList.add('on');}
@@ -292,7 +294,8 @@ function listRow(icon,label,onClick){const b=document.createElement('button');
  const s=document.createElement('span');s.className='ic';s.textContent=icon;
  b.appendChild(s);b.appendChild(document.createTextNode(' '+label));
  b.addEventListener('click',onClick);return b;}
-async function pair(){const pin=$('pinin').value;
+async function pair(){return pairWith($('pinin').value);}
+async function pairWith(pin){
  const r=await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin})});
  const d=await r.json().catch(_=>({}));
  if(d.ok){TOKEN=d.token;localStorage.setItem('viztoken',TOKEN);$('pinmsg').textContent='';hideLogin();poll();}
@@ -597,5 +600,7 @@ async function loadContinue(){const d=await api('/api/history');const items=(d&&
 function resumeItem(it){cmd({kind:'cast',path:it.path,resume:it.finished?0:(it.pos||0)});setTimeout(poll,400);closeContinue();}
 async function forgetItem(path){await cmd({kind:'forget',path:path});loadContinue();}
 async function clearContinue(){await cmd({kind:'clear'});loadContinue();}
-poll();setInterval(poll,1500);
+/* Already paired? Then a re-scanned QR doesn't add this phone twice. */
+if(QRPIN){const p=QRPIN;QRPIN='';(TOKEN?api('/api/status'):Promise.resolve({})).then(d=>{if(d&&d.ok)poll();else pairWith(p);});}else poll();
+setInterval(poll,1500);
 </script></body></html>

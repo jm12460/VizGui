@@ -27,7 +27,7 @@ from .playback import TARGET_FACTORIES, TargetCapabilities, VlcTarget
 from .net import local_ip
 from .paths import log
 from .webremote import start_secure_web_server, start_web_server
-from . import source_admin, platforms, securelink, server_handoff
+from . import devices, source_admin, platforms, securelink, server_handoff
 
 
 DEV_SERVER_VLC_ENV = "VIZGUI_DEV_SERVER_VLC"   # older opt-in, still honored
@@ -137,7 +137,9 @@ class HeadlessController:
         the server machine) gives the admin token. None if not set up."""
         web = config.CFG.get("web") or {}
         if kind == "pin":
-            code, secret, limiter = web.get("pin"), web.get("token"), self.engine._pair_attempts
+            # Each desktop gets its own token, made only when pairing succeeds.
+            code, limiter = web.get("pin"), self.engine._pair_attempts
+            secret = lambda name: self.call(devices.issue, name, "desktop")
         elif kind == "admin":
             code, secret, limiter = (web.get("admin_code"), web.get("admin_token"),
                                      self._admin_attempts)
@@ -145,7 +147,7 @@ class HeadlessController:
             return None
         if not code or not secret:
             return None
-        return str(code), str(secret), limiter
+        return str(code), secret if callable(secret) else str(secret), limiter
 
     def reset_admin_lockout(self):
         self._admin_attempts.reset()
@@ -165,8 +167,8 @@ class HeadlessController:
     def web_history(self):
         return self.call(self.engine.web_history)
 
-    def web_pair(self, pin):
-        return self.call(self.engine.web_pair, pin)
+    def web_pair(self, pin, name="Phone"):
+        return self.call(self.engine.web_pair, pin, name)
 
     def web_dispatch(self, kind, payload):
         # Commands may schedule device I/O, but never block the HTTP thread on it.

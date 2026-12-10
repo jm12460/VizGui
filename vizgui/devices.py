@@ -1,0 +1,120 @@
+"""Paired devices: each phone (or desktop on another computer) gets its own
+playback token, so one lost device can be removed without un-pairing the rest.
+
+Only a hash of each token is saved. The shared ``web.token`` still works for
+the desktop app on the server machine and for devices paired before
+per-device tokens; New PIN & QR replaces it and removes every device.
+"""
+import copy
+import hashlib
+import secrets
+import threading
+import time
+
+from . import config
+
+MAX_DEVICES = 50
+_last_seen = {}                 # device id -> wall time, this run only
+_lock = threading.Lock()
+
+
+def _hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _clean_name(name):
+    text = "".join(c for c in str(name or "") if c.isprintable()).strip()
+    return text[:60] or "Device"
+
+
+def describe(user_agent):
+    """A readable name from a browser's User-Agent ("iPhone · Safari")."""
+    ua = str(user_agent or "")
+    device = next((label for key, label in (
+        ("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"),
+        ("Windows", "Windows"), ("Macintosh", "Mac"), ("CrOS", "Chromebook"),
+        ("Linux", "Linux")) if key in ua), "Phone")
+    browser = next((label for key, label in (
+        ("Firefox/", "Firefox"), ("FxiOS", "Firefox"), ("EdgA/", "Edge"), ("Edg/", "Edge"),
+        ("SamsungBrowser", "Samsung Internet"), ("CriOS", "Chrome"), ("Chrome/", "Chrome"),
+        ("Safari/", "Safari")) if key in ua), "")
+    return f"{device} · {browser}" if browser else device
+
+
+def issue(name, kind="phone"):
+    """Create a device and its token; saves the config. Returns the token."""
+    token = secrets.token_urlsafe(24)
+    entry = {"id": secrets.token_hex(4), "name": _clean_name(name), "kind": kind,
+             "added": int(time.time()), "hash": _hash(token)}
+    with _lock:
+        updated = copy.deepcopy(config.CFG)
+        web = updated.setdefault("web", {})
+        listed = [d for d in web.get("devices", []) if isinstance(d, dict)]
+        web["devices"] = (listed + [entry])[-MAX_DEVICES:]
+        config.save_config(updated)
+        config.CFG = updated
+    return token
+
+
+def authorized(token):
+    """True for the shared token or a paired device's token."""
+    if not token:
+        return False
+    web = config.CFG.get("web") or {}
+    shared = web.get("token", "")
+    if shared and secrets.compare_digest(token, shared):
+        return True
+    digest = _hash(token)
+    for device in web.get("devices", []) or []:
+        if isinstance(device, dict) and secrets.compare_digest(
+                digest, str(device.get("hash", ""))):
+            _last_seen[device.get("id")] = time.time()
+            return True
+    return False
+
+
+def listing(cfg=None):
+    """Paired devices for display: id, name, kind, added, last_seen (or None)."""
+    web = (cfg if cfg is not None else config.CFG).get("web") or {}
+    return [{"id": str(d.get("id", "")), "name": str(d.get("name", "Device")),
+             "kind": str(d.get("kind", "phone")), "added": d.get("added"),
+             "last_seen": _last_seen.get(d.get("id"))}
+            for d in web.get("devices", []) or [] if isinstance(d, dict)]
+
+
+def remove(device_id):
+    """Remove one device (its token stops working at once). Saves the config;
+    returns False if there is no such device."""
+    with _lock:
+        updated = copy.deepcopy(config.CFG)
+        web = updated.setdefault("web", {})
+        kept = [d for d in web.get("devices", []) or []
+                if isinstance(d, dict) and d.get("id") != device_id]
+        if len(kept) == len(web.get("devices", []) or []):
+            return False
+        web["devices"] = kept
+        config.save_config(updated)
+        config.CFG = updated
+    _last_seen.pop(device_id, None)
+    return True
+
+
+def forget_all(cfg):
+    """Drop every device from ``cfg`` (New PIN & QR); the caller saves."""
+    cfg.setdefault("web", {})["devices"] = []
+    _last_seen.clear()
+
+
+def ago(timestamp, now=None):
+    """'just now' / '5 min ago' / '3 h ago' / '2 days ago'."""
+    if not timestamp:
+        return ""
+    seconds = max(0, (now or time.time()) - timestamp)
+    if seconds < 90:
+        return "just now"
+    if seconds < 3600:
+        return f"{int(seconds // 60)} min ago"
+    if seconds < 86400:
+        return f"{int(seconds // 3600)} h ago"
+    days = int(seconds // 86400)
+    return f"{days} day{'s' if days != 1 else ''} ago"

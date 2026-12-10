@@ -173,3 +173,22 @@ def test_origin_must_match_host():
     assert webremote.origin_allowed("http://10.0.0.2:8950", "10.0.0.2:8950")
     assert not webremote.origin_allowed("http://evil.example", "10.0.0.2:8950")
     assert not webremote.origin_allowed("null", "10.0.0.2:8950")
+
+
+def test_path_inside_handles_filesystem_roots():
+    inside = webremote.path_inside
+    assert inside("/", "/") and inside("/mnt/tv/a.mkv", "/")
+    assert inside("/mnt/tv/a.mkv", "/mnt/tv") and inside("/mnt/tv", "/mnt/tv")
+    assert not inside("/mnt/tv2/a.mkv", "/mnt/tv")       # prefix isn't containment
+    assert not inside("/mnt/a.mkv", "/mnt/tv")
+
+
+def test_whole_filesystem_source_can_browse_and_cast(tmp_path):
+    movie = tmp_path / "show" / "a.mp4"
+    movie.parent.mkdir()
+    movie.write_bytes(b"x")
+    with mock.patch.object(config, "CFG", {"sources": [{"name": "All", "path": "/"}]}), \
+         mock.patch.object(webremote, "source_path", return_value="/"):
+        assert webremote.web_path_ok(str(movie))
+        listing = webremote.web_browse(0, str(movie.parent).lstrip("/"))
+    assert listing["ok"] is True

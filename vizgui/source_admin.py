@@ -17,7 +17,7 @@ try:
 except ImportError:  # Windows has no local Linux peer-credential channel.
     fcntl = None
 
-from . import config, library, server_identity
+from . import config, devices, library, server_identity
 from .source_management import keep_smb_credentials, public_sources, validate_new_source
 
 MAX_REQUEST = 65536
@@ -103,6 +103,16 @@ class SourceManager:
             return {"ok": True, "pin": str(web.get("pin", "")), "token": str(web.get("token", "")),
                     "port": int(web.get("port", 8950) or 8950), "host": local_ip(),
                     "server": identity}
+        if action == "devices_list":
+            return {"ok": True, "devices": devices.listing(), "server": identity}
+        if action == "device_remove":
+            try:
+                removed = devices.remove(str(request.get("id", "")))
+            except (OSError, ValueError, TypeError):
+                return {"ok": False, "error": "Could not save server configuration"}
+            if not removed:
+                return {"ok": False, "error": "That device is no longer paired"}
+            return {"ok": True, "devices": devices.listing(), "server": identity}
         if action == "library_rename":
             try:
                 rename = library.validate_override(

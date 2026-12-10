@@ -563,7 +563,10 @@ def test_desktop_pairs_over_encrypted_port_with_the_pin(session, tls, monkeypatc
     assert remote.secure_pair("pin", "654321") == {"ok": False}
     assert remote.cert is None and remote.token == ""
     assert remote.secure_pair("pin", "123456") == {"ok": True}
-    assert remote.token == TOKEN and remote.cert == tls.fingerprint
+    assert remote.token not in ("", TOKEN) and remote.cert == tls.fingerprint
+    from vizgui import devices
+    assert [d["kind"] for d in devices.listing()] == ["desktop"]
+    assert devices.listing()[0]["name"].startswith("Desktop · ")
     assert remote._url("/x").startswith("https://")
     assert remote.connection_status()["ok"] is True          # over TLS
     assert remote.needs_admin                                # PIN alone can't administer
@@ -713,3 +716,36 @@ def test_web_server_refuses_other_sites_and_huge_bodies(session):
         conn.close()
     assert post("/api/cmd", b"", **{"Content-Length": "-1", "X-Viz-Token": TOKEN,
                                     **json_type})[0] == 400
+
+
+def test_each_phone_gets_its_own_removable_token(session, monkeypatch):
+    """Removing one paired phone stops only that phone; New PIN & QR stops all."""
+    from vizgui import devices
+    monkeypatch.setitem(config.CFG["web"], "pin", "123456")
+
+    def pair(agent):
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{session.client().port}/api/pair", data=b'{"pin": "123456"}',
+            headers={"Content-Type": "application/json", "User-Agent": agent})
+        with urllib.request.urlopen(request, timeout=2) as response:
+            return json.load(response)["token"]
+
+    first = pair("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Safari/604.1")
+    second = pair("Mozilla/5.0 (Linux; Android 15) Chrome/140.0 Mobile Safari/537.36")
+    assert first != second
+    listed = devices.listing()
+    assert [d["name"] for d in listed] == ["iPhone · Safari", "Android · Chrome"]
+    # Saved as hashes only.
+    assert first not in json.dumps(config.CFG) and second not in json.dumps(config.CFG)
+
+    def status(token):
+        port = session.client().port
+        return ServerClient(host="127.0.0.1", port=port, token=token, timeout=2).available()
+
+    assert status(first) and status(second) and status(TOKEN)
+    assert devices.listing()[0]["last_seen"] is not None
+    assert devices.remove(listed[0]["id"]) is True
+    assert not status(first) and status(second)
+    assert devices.remove(listed[0]["id"]) is False
+    session.controller.call(session.controller.engine.new_pairing)
+    assert not status(second) and devices.listing() == []
