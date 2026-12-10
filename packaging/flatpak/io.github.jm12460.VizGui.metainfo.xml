@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.jm12460.VizGui</id>
+  <name>VizGui</name>
+  <summary>Cast your own videos to a TV, Chromecast or VLC</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.jm12460">
+    <name>VizGui contributors</name>
+  </developer>
+  <description>
+    <p>
+      VizGui plays videos from your own folders and network shares on a Chromecast,
+      a Google TV or a TV with Chromecast built in, or in VLC on this computer.
+    </p>
+    <ul>
+      <li>A Library with posters, Continue watching and next-up episodes</li>
+      <li>Live transcoding for files the TV can't play, using the graphics card when it can</li>
+      <li>A remote with the TV's own keys for Vizio, Samsung, LG and Google TV</li>
+      <li>A phone remote in the browser, paired with a QR code</li>
+      <li>An optional headless server so phones work without the desktop open</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.jm12460.VizGui.desktop</launchable>
+  <url type="homepage">https://github.com/jm12460/VizGui</url>
+  <url type="bugtracker">https://github.com/jm12460/VizGui/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.5.0" date="2026-12-09"/>
+  </releases>
+</component>

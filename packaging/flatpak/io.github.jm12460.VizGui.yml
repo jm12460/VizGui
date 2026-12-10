@@ -1,0 +1,186 @@
+# Flatpak build of VizGui: the desktop app, the headless server, VLC for
+# "This computer", and go-chromecast. ffmpeg (with x264, NVENC and VAAPI) comes
+# from the runtime. Build from the repository root:
+#   flatpak run org.flatpak.Builder --user --install --force-clean \
+#     build-dir packaging/flatpak/io.github.jm12460.VizGui.yml
+app-id: io.github.jm12460.VizGui
+runtime: org.kde.Platform
+runtime-version: '6.10'
+sdk: org.kde.Sdk
+base: io.qt.PySide.BaseApp
+base-version: '6.10'
+command: viz-gui
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  # VLC 3 without Qt draws video only through X11 (XWayland on Wayland).
+  - --socket=x11
+  - --socket=pulseaudio
+  - --device=dri
+  # Media folders can be anywhere (other drives, /mnt, /run/media); read only.
+  - --filesystem=host:ro
+  # SMB sources are mounted by the desktop's gvfs.
+  - --filesystem=xdg-run/gvfs
+  - --talk-name=org.gtk.vfs.*
+  # The bundled VLC's media keys / now-playing.
+  - --own-name=org.mpris.MediaPlayer2.vlc
+  - --talk-name=org.freedesktop.ScreenSaver
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /share/man
+  - /share/doc
+  - '*.la'
+  - '*.a'
+cleanup-commands:
+  - rm -f /app/lib/vlc/plugins/plugins.dat
+  - /app/lib/vlc/vlc-cache-gen /app/lib/vlc/plugins
+modules:
+  # ── VLC 3 without its Qt 5 interface (VizGui is the interface) ──
+  - name: lua-5.3
+    buildsystem: simple
+    build-commands:
+      - make -j $FLATPAK_BUILDER_N_JOBS CFLAGS="$CFLAGS -fPIC -DLUA_USE_LINUX -DLUA_ROOT=\\\"$FLATPAK_DEST/\\\""
+        linux
+      - make TO_LIB=liblua.so.5.3.5 INSTALL_TOP=$FLATPAK_DEST install
+      - ln -sf liblua.so.5.3.5 $FLATPAK_DEST/lib/liblua.so
+      - ln -sf liblua.so.5.3.5 $FLATPAK_DEST/lib/liblua.so.5.3
+      - make INSTALL_TOP=${FLATPAK_DEST} pc > lua.pc
+      - cat lua.pc.in >> lua.pc
+      - install -Dm644 lua.pc $FLATPAK_DEST/lib/pkgconfig/lua.pc
+      - ln -sf lua.pc $FLATPAK_DEST/lib/pkgconfig/lua5.3.pc
+    sources:
+      - type: archive
+        url: https://www.lua.org/ftp/lua-5.3.5.tar.gz
+        sha256: 0c2eed3f960446e1a3e4b9a1ca2f3ff893b6ce41942cf54d5dd59ab4b3b058ac
+      # From github.com/flathub/shared-modules (lua5.3).
+      - type: patch
+        path: lua5.3/makefile-add-liblua.so-rule.patch
+      - type: file
+        path: lua5.3/lua.pc.in
+      - type: patch
+        path: lua5.3/luaconf.patch
+    cleanup:
+      - /bin
+      - /man
+
+  - name: utfcpp          # libebml downloads it otherwise (no network in builds)
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DUTF8CPP_ENABLE_TESTS=OFF
+    sources:
+      - type: archive
+        url: https://github.com/nemtrif/utfcpp/archive/refs/tags/v4.0.9.tar.gz
+        sha256: 397a9a2a6ed5238f854f490b0177b840abc6b62571ec3e07baa0bb94d3f14d5a
+
+  - name: libebml
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DBUILD_SHARED_LIBS=ON
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    sources:
+      - type: archive
+        url: https://dl.matroska.org/downloads/libebml/libebml-1.4.7.tar.xz
+        sha256: 5b08214f929ee54c6187c370f84235fc9d0f2a2258c4d320d68eae6e2bdfd3f7
+
+  - name: libmatroska
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DBUILD_SHARED_LIBS=ON
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    sources:
+      - type: archive
+        url: https://dl.matroska.org/downloads/libmatroska/libmatroska-1.7.2.tar.xz
+        sha256: f3e4d406daf7f1399962c43940e4a87de089474d5bcfbf2e6ca516e98bb87cfc
+
+  - name: libdvbpsi
+    rm-configure: true
+    sources:
+      - type: archive
+        url: https://download.videolan.org/pub/libdvbpsi/1.3.3/libdvbpsi-1.3.3.tar.bz2
+        sha256: 02b5998bcf289cdfbd8757bedd5987e681309b0a25b3ffe6cebae599f7a00112
+      - type: script
+        commands:
+          - autoreconf -fiv
+        dest-filename: autogen.sh
+
+  - name: libass
+    config-opts:
+      - --enable-fontconfig
+    sources:
+      - type: archive
+        url: https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz
+        sha256: 2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc
+
+  - name: vlc
+    config-opts:
+      - BUILDCC=/usr/bin/gcc -std=gnu99
+      - --disable-qt
+      - --disable-skins2
+      - --disable-a52
+      - --disable-ncurses
+      - --disable-update-check
+    post-install:
+      # No Qt interface is built, so VLC needs to be told to run without one.
+      - mv $FLATPAK_DEST/bin/vlc $FLATPAK_DEST/bin/vlc.bin
+      - install -Dm755 vlc.sh $FLATPAK_DEST/bin/vlc
+    cleanup:
+      - /share/applications
+      - /share/icons
+      - /share/metainfo
+      - /share/kde4
+      - /share/macosx
+    sources:
+      - type: archive
+        url: https://download.videolan.org/videolan/vlc/3.0.24/vlc-3.0.24.tar.xz
+        sha256: e7cab503d1d7d5849b89d2cf0e1ee60d0ef6d012407791b644b9cfc0cc225fdf
+      - type: file
+        path: vlc.sh
+
+  # ── go-chromecast (prebuilt release) ──
+  - name: go-chromecast
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 go-chromecast $FLATPAK_DEST/bin/go-chromecast
+      - install -Dm644 LICENSE $FLATPAK_DEST/share/licenses/go-chromecast/LICENSE
+    sources:
+      - type: archive
+        only-arches: [x86_64]
+        strip-components: 0
+        url: https://github.com/vishen/go-chromecast/releases/download/v0.3.4/go-chromecast_Linux_x86_64.tar.gz
+        sha256: b659f114f2a58a1705f057efd0622f034bfc32f1e720b9c75b534ab4b3b9997d
+      - type: archive
+        only-arches: [aarch64]
+        strip-components: 0
+        url: https://github.com/vishen/go-chromecast/releases/download/v0.3.4/go-chromecast_Linux_arm64.tar.gz
+        sha256: 0ba46ab32847b94a3237a021ef4d00524d2faea8b15033d2ccc4e5116d886ff2
+
+  # ── Python dependencies (PySide6 comes from the BaseApp) ──
+  - python-deps.yml
+
+  # ── VizGui ──
+  - name: vizgui
+    buildsystem: simple
+    build-commands:
+      - pip3 install --no-deps --no-build-isolation --prefix=$FLATPAK_DEST .
+      - install -Dm755 packaging/flatpak/vizgui-server.sh $FLATPAK_DEST/bin/vizgui-server
+      - install -Dm644 packaging/flatpak/io.github.jm12460.VizGui.desktop
+        $FLATPAK_DEST/share/applications/io.github.jm12460.VizGui.desktop
+      - install -Dm644 packaging/flatpak/io.github.jm12460.VizGui.metainfo.xml
+        $FLATPAK_DEST/share/metainfo/io.github.jm12460.VizGui.metainfo.xml
+      - install -Dm644 packaging/vizgui-256.png
+        $FLATPAK_DEST/share/icons/hicolor/256x256/apps/io.github.jm12460.VizGui.png
+      - install -Dm644 packaging/vizgui-64.png
+        $FLATPAK_DEST/share/icons/hicolor/64x64/apps/io.github.jm12460.VizGui.png
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - build-dir
+          - .flatpak-builder
+          - .git
+          - tests

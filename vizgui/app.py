@@ -1,4 +1,5 @@
 """Application entry point: build the QApplication and show the main window."""
+import os
 from pathlib import Path
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
@@ -15,7 +16,8 @@ def main():
     # Identity shared by KDE taskbar, desktop launcher, and Qt windows.
     app.setApplicationName("vizgui")
     app.setApplicationDisplayName("VizGui")
-    app.setDesktopFileName("vizgui")
+    # In a Flatpak the desktop file is named after the app ID (Wayland icon).
+    app.setDesktopFileName(os.environ.get("FLATPAK_ID") or "vizgui")
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("icon.png"))))
 
     try:

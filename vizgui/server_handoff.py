@@ -15,7 +15,8 @@ import tempfile
 def marker_path(port):
     """Per-port marker in the user's private runtime directory, or None
     where there is none (the headless server is Linux-only)."""
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    from . import sandbox
+    runtime = sandbox.runtime_dir()
     if not runtime or not hasattr(os, "getuid"):
         return None
     try:

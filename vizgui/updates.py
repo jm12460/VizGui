@@ -100,7 +100,10 @@ def _package_root(module_file=None):
 
 
 def install_kind(module_file=None):
-    """"git" (a clone), "pipx", "package" (system package) or "other"."""
+    """"git" (a clone), "pipx", "flatpak", "package" (system package) or "other"."""
+    from . import sandbox
+    if sandbox.in_flatpak():
+        return "flatpak"
     here = _package_root(module_file)
     if os.path.exists(os.path.join(here, ".git")):
         return "git"
@@ -122,6 +125,8 @@ def how_to_update(module_file=None):
         return f"Run `git pull` in {_package_root(module_file)}, then restart VizGui."
     if kind == "pipx":
         return "Run `pipx upgrade vizgui`, then restart VizGui."
+    if kind == "flatpak":
+        return "Update it with `flatpak update` or your software center."
     if kind == "package":
         return "Update it with your package manager (on Arch: the vizgui AUR package)."
     return "Download it from the release page."
