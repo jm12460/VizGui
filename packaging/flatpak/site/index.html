@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VizGui Flatpak repository</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 42rem; margin: 3rem auto; padding: 0 1rem;
+         background: #0f1115; color: #e6e9ef; }
+  a { color: #7aa2ff; }
+  code, pre { background: #1a1e27; border-radius: 6px; }
+  code { padding: .1rem .3rem; }
+  pre { padding: .8rem 1rem; overflow-x: auto; }
+</style>
+</head>
+<body>
+<h1>VizGui Flatpak repository</h1>
+<p>Install <a href="https://github.com/jm12460/VizGui">VizGui</a> on any Linux distribution and get
+updates with <code>flatpak update</code> or your software center.</p>
+<p>Install (adds this repository and the app):</p>
+<pre>flatpak install --user https://jm12460.github.io/VizGui/io.github.jm12460.VizGui.flatpakref</pre>
+<p>Or add just the repository: <a href="vizgui.flatpakrepo">vizgui.flatpakrepo</a></p>
+<pre>flatpak remote-add --user --if-not-exists vizgui https://jm12460.github.io/VizGui/vizgui.flatpakrepo</pre>
+<p>The Qt runtime comes from Flathub. Builds are signed with key
+<code>B503 7F6F 3BE4 8A56 F9F7 338A 39A5 A755 E854 5E60</code>.</p>
+</body>
+</html>

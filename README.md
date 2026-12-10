@@ -223,11 +223,21 @@ report problems on the issue tracker. The background server is Linux-only.
 The installer is built by `.github/workflows/windows.yml` (PyInstaller +
 Inno Setup, files in `packaging/windows/`) whenever a version tag is pushed.
 
-### Flatpak
-Each release has a `vizgui-<version>.flatpak` you can install with
-`flatpak install --user vizgui-<version>.flatpak`. `packaging/flatpak/` builds a self-contained Flatpak with VLC (without its own
-window controls, since VizGui is the interface), go-chromecast, and the
-runtime's ffmpeg (x264, NVENC and VAAPI). Build and install it for your user:
+### Flatpak (any distro)
+Install from VizGui's own Flatpak repository, which also gives you updates
+through `flatpak update` or your software center:
+
+    flatpak install --user https://jm12460.github.io/VizGui/io.github.jm12460.VizGui.flatpakref
+
+The Qt runtime comes from Flathub. Builds are signed (key
+`B5037F6F3BE48A56F9F7338A39A5A755E8545E60`). Each release also has a
+single-file `vizgui-<version>.flatpak` (`flatpak install --user <file>`), which
+doesn't update itself.
+
+The Flatpak includes VLC (without its own window controls, since VizGui is the
+interface), go-chromecast built from source, and the runtime's ffmpeg (x264,
+NVENC and VAAPI). `.github/workflows/flatpak.yml` builds and publishes it on
+each release tag. To build it yourself from `packaging/flatpak/`:
 
     flatpak install --user flathub org.flatpak.Builder
     flatpak run org.flatpak.Builder --user --install --force-clean \
