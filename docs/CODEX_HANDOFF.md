@@ -1,6 +1,6 @@
 # VizGui — Development handoff
 
-**Snapshot: 2026-12-09.** Treat the current source, Git history, tests, and
+**Snapshot: 2026-12-10.** Treat the current source, Git history, tests, and
 `AGENTS.md` as authoritative if this handoff becomes stale. This is a concise
 project summary, not a release note.
 
@@ -13,10 +13,12 @@ subtitle/audio/chapter controls, and an optional persistent headless playback
 server with connected desktop clients. The server owns one playback session;
 standalone observer mode must not seize or stop server-owned Cast playback.
 
-The latest release is **v0.5.0** (2026-12-09): the Library, connected-mode
-Setup for server playback targets, experimental AirPlay and phone playback,
-and the playback reliability, source-management, HDR, and compatibility work
-that followed v0.4.1. Linux is the supported platform.
+The latest release is **v0.6.0** (2026-12-10): TV remote keys for Samsung, LG
+and Google TV alongside Vizio, an encrypted SPAKE2/TLS link and per-device keys
+for desktops on other computers, volume keys for every target, update notices,
+Copy diagnostics, a faster Library for big collections, a Flatpak build, and
+live transcoding without a bash script. v0.5.0 (2026-12-09) brought the
+Library and connected-mode Setup. Linux is the supported platform.
 
 Branches: `main` holds everything that works and is what the installed app and
 headless server run. `dev` is `main` plus one commit of experimental test
@@ -62,7 +64,7 @@ are experimental and have not been validated on real hardware.
 
 ## Verification and open checks
 
-The main checkout's full test run passed 649 tests on 2026-12-09 (`dev`: 686);
+The main checkout's full test run passed 800 tests on 2026-12-10 (`dev`: 837);
 the count is also recorded in
 [`ROADMAP.md`](../ROADMAP.md). Automated tests use mocks and temporary state;
 they do not validate TV firmware or codecs. See
