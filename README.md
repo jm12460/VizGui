@@ -9,12 +9,12 @@ chapter selection, SMB network sources, and a first-run setup wizard. No account
 no subscription. Use it as a standalone PySide6 desktop app or connect to an
 optional persistent headless casting server.
 
-![vizgui desktop app — media browser, now-playing, and SmartCast remote](docs/screenshots/desktop.png)
+![VizGui desktop app: the Library with Continue watching, and the TV remote](docs/screenshots/library.png)
 
 <p align="center">
-  <img src="docs/screenshots/phone-remote.png" width="31%" alt="Phone remote — transport and SmartCast keys">
+  <img src="docs/screenshots/phone-library.png" width="31%" alt="Phone remote: the Library">
   &nbsp;
-  <img src="docs/screenshots/phone-browse.png" width="31%" alt="Phone remote — browse and search your media">
+  <img src="docs/screenshots/phone-remote.png" width="31%" alt="Phone remote: playback and TV keys">
 </p>
 
 
