@@ -100,10 +100,13 @@ def _package_root(module_file=None):
 
 
 def install_kind(module_file=None):
-    """"git" (a clone), "pipx", "flatpak", "package" (system package) or "other"."""
+    """How this copy was installed: "git" (a clone), "pipx", "flatpak",
+    "installer" (Windows), "package" (system package) or "other"."""
     from . import sandbox
     if sandbox.in_flatpak():
         return "flatpak"
+    if getattr(sys, "frozen", False):
+        return "installer"          # the Windows installer (PyInstaller build)
     here = _package_root(module_file)
     if os.path.exists(os.path.join(here, ".git")):
         return "git"
@@ -125,6 +128,8 @@ def how_to_update(module_file=None):
         return f"Run `git pull` in {_package_root(module_file)}, then restart VizGui."
     if kind == "pipx":
         return "Run `pipx upgrade vizgui`, then restart VizGui."
+    if kind == "installer":
+        return "Download and run the new installer from the release page."
     if kind == "flatpak":
         return "Update it with `flatpak update` or your software center."
     if kind == "package":

@@ -6,6 +6,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Windows installer (experimental):** `VizGui-Setup-<version>.exe` on each
+  release, built by GitHub Actions with PyInstaller and Inno Setup. It installs
+  per user, bundles ffmpeg 9.1 and go-chromecast (checksums pinned), and uses an
+  installed VLC. The packaged app looks for tools in its own `tools` folder
+  first, and its update notice points to the new installer.
+
+### Changed
+- The Flatpak uses the KDE 6.11 runtime, builds go-chromecast from source, and
+  has Flathub-ready metadata with new screenshots.
+
 ## [0.6.0] - 2026-12-10
 
 Headline: **TV remote keys for Samsung, LG and Google TV** as well as Vizio, an
