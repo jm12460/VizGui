@@ -16,6 +16,23 @@ from . import config
 MAX_DEVICES = 50
 _last_seen = {}                 # device id -> wall time, this run only
 _lock = threading.Lock()
+# Bumped whenever a pairing credential is replaced ("pin": New PIN & QR,
+# "admin": New admin code). A counter only goes up, so a code changed and then
+# changed back still counts as revoked. Pending pairings live in memory, so the
+# counter needs no saving.
+_generations = {"pin": 0, "admin": 0}
+
+
+def generation(kind):
+    """The current credential generation for ``kind`` ("pin" or "admin")."""
+    with _lock:
+        return _generations.get(kind, 0)
+
+
+def revoke(kind):
+    """Invalidate every pairing started with the current ``kind`` credential."""
+    with _lock:
+        _generations[kind] = _generations.get(kind, 0) + 1
 
 
 def _hash(token):
@@ -100,9 +117,29 @@ def remove(device_id):
 
 
 def forget_all(cfg):
-    """Drop every device from ``cfg`` (New PIN & QR); the caller saves."""
-    cfg.setdefault("web", {})["devices"] = []
+    """Drop every device from ``cfg`` (New PIN & QR); the caller saves. Also
+    revokes pairings still in progress with the old PIN."""
+    revoke("pin")
+    with _lock:
+        cfg.setdefault("web", {})["devices"] = []
     _last_seen.clear()
+
+
+def forget_token(token):
+    """Remove the device that ``token`` was issued to (a pairing that lost a
+    race with New PIN & QR). True if one was removed."""
+    digest = _hash(str(token or ""))
+    with _lock:
+        updated = copy.deepcopy(config.CFG)
+        web = updated.setdefault("web", {})
+        listed = [d for d in web.get("devices", []) if isinstance(d, dict)]
+        kept = [d for d in listed if not secrets.compare_digest(digest, str(d.get("hash", "")))]
+        if len(kept) == len(listed):
+            return False
+        web["devices"] = kept
+        config.save_config(updated)
+        config.CFG = updated
+    return True
 
 
 def ago(timestamp, now=None):

@@ -19,6 +19,7 @@ import secrets
 import time
 
 from . import config
+from . import chromecast
 from . import devices
 from . import tvremote
 from . import cast_compatibility
@@ -1213,6 +1214,7 @@ class Engine:
     def new_pairing(self):
         """Rotate BOTH the auth token (= the QR) and the PIN. Every paired phone
         is un-paired and must scan/enter the new credentials."""
+        devices.revoke("pin")           # first: pairings in progress can't finish
         w = config.CFG.setdefault("web", {})
         w["token"] = secrets.token_urlsafe(24)
         w["pin"] = f"{secrets.randbelow(1000000):06d}"
@@ -1303,10 +1305,17 @@ class Engine:
             return
         targets = config.CFG.setdefault("targets", [])
         if not any(t.get("type") == "cast" and t.get("addr") == addr for t in targets):
-            target = {"type": "cast", "name": dev.get("name") or addr,
-                      "addr": addr, "cast_port": dev.get("cast_port") or "8009"}
-            if isinstance(dev.get("uuid"), str) and dev["uuid"]:
-                target["uuid"] = dev["uuid"]
+            # Only a device this server's own recent scan found; its address,
+            # port and id come from the scan, not from the phone.
+            found = chromecast.discovered(addr)
+            if found is None:
+                log.warning("web add-cast refused (not found by a recent scan): %s", addr)
+                self._status("Rescan for TVs, then pick the TV from the list")
+                return {"ok": False, "error": "Rescan for TVs, then pick the TV from the list"}
+            target = {"type": "cast", "name": found.get("name") or addr,
+                      "addr": found["addr"], "cast_port": found.get("cast_port") or "8009"}
+            if isinstance(found.get("uuid"), str) and found["uuid"]:
+                target["uuid"] = found["uuid"]
             targets.append(target)
             try:
                 save_config(config.CFG)
@@ -1348,7 +1357,9 @@ class Engine:
             elif kind == "target":
                 self.set_target_index(int(p["index"]))
             elif kind == "addcast":
-                self.web_add_cast(p)
+                refused = self.web_add_cast(p)
+                if refused:
+                    return refused
             elif kind == "autonext":
                 self.set_autonext(bool(p.get("on")))
             elif kind == "cast":

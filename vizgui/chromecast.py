@@ -1,9 +1,36 @@
 """go-chromecast wrapper: run commands against the active Cast device, and scan."""
 import re
 import subprocess
+import threading
+import time
 
 from . import config
 from .paths import GC, log
+
+# Devices this process found by scanning: addr -> (device, monotonic time).
+# A phone can add only these as targets (see Engine.web_add_cast), so a paired
+# phone can't make the server save an arbitrary address and port.
+DISCOVERY_TTL = 600
+_discovered = {}
+_discovered_lock = threading.Lock()
+
+
+def remember_discovered(devices, clock=time.monotonic):
+    now = clock()
+    with _discovered_lock:
+        for key in [k for k, (_, seen) in _discovered.items() if now - seen > DISCOVERY_TTL]:
+            del _discovered[key]
+        for dev in devices:
+            _discovered[dev["addr"]] = (dict(dev), now)
+
+
+def discovered(addr, clock=time.monotonic):
+    """The device a recent scan found at ``addr``, or None."""
+    with _discovered_lock:
+        found = _discovered.get(str(addr or ""))
+    if found is None or clock() - found[1] > DISCOVERY_TTL:
+        return None
+    return dict(found[0])
 
 
 def gc(*args, timeout=15):
@@ -40,4 +67,5 @@ def scan_cast_devices(timeout=8):
         devices.append({"name": vals.get("device_name") or vals.get("device") or ip,
                         "addr": ip, "cast_port": port or "8009",
                         "uuid": vals.get("uuid", "")})
+    remember_discovered(devices)
     return devices
