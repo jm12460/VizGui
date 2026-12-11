@@ -16,6 +16,7 @@ here too, so the phone works identically with or without the desktop window.
 import os
 from dataclasses import asdict
 import secrets
+import stat
 import time
 
 from . import config
@@ -45,6 +46,26 @@ def run_sync(fn, on_done=None):
         res = {"error": str(e)}
     if on_done is not None:
         on_done(res)
+
+
+def unreadable_media(path):
+    """A friendly reason a local media file can't be played, else None.
+    Paths that aren't local regular files (URLs, vanished files) are left
+    to the normal launch handling."""
+    try:
+        info = os.stat(path)
+    except (OSError, TypeError, ValueError):
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    if info.st_size == 0:
+        return "This file is empty. It may be damaged or still downloading."
+    try:
+        with open(path, "rb") as f:
+            f.read(1)
+    except OSError:
+        return "This file can't be read. Check that its drive or share is available."
+    return None
 
 
 class Engine:
@@ -328,6 +349,15 @@ class Engine:
              _request_id=None, _compatibility_origin=None, _force_original=False):
         if self._observer_blocked():
             return False
+        problem = unreadable_media(path)
+        if problem:
+            # Refuse before touching the current show: an empty or unreadable
+            # file would otherwise stop the TV and then fail.
+            log.warning("cast refused (%s): %s", problem, path)
+            self._message = problem
+            self._status(problem)
+            self._changed()
+            return False
         self._network_recovery = None
         self._receiver_content_id = None
         self._receiver_content_conflict = False
@@ -579,6 +609,12 @@ class Engine:
             self._playback_request.update(state="failed", error=message)
             self._casting = False
 
+    def _settle_playback_request(self, state, message=None):
+        """Playback that was running has ended: stop reporting it as playing."""
+        request = self._playback_request
+        if request and request.get("state") in ("playing", "ended"):
+            request.update(state=state, error=message)
+
     def _playback_accepted(self):
         request = self._playback_request
         if request is None:
@@ -685,6 +721,7 @@ class Engine:
         if not self._supports("stop"):
             return self._unsupported("stop")
         self._cancel_playback_request("Playback start cancelled by Stop")
+        self._settle_playback_request("stopped")
         if self.target == "cast":
             self._interrupted_playback = None
             history.clear_interrupted()
@@ -808,6 +845,7 @@ class Engine:
         history.clear_current()
         if unknown_duration_live_end:
             history.mark_finished(old_path)
+        self._settle_playback_request("ended")
         self.active.shutdown()
         self.now_title = None
         self.now_live = False
@@ -977,12 +1015,18 @@ class Engine:
                 self.on_ended(allow_auto_next=not (paused or early),
                               finished=not (paused or early))
                 if early:
-                    self._message = (f"The TV stopped playback at {fmt_time(at)}. "
-                                     "Your place was saved — play it again to resume.")
+                    message = (f"The TV stopped playback at {fmt_time(at)}, before the "
+                               "end. Your place was saved — play it again to resume.")
                     if self._note_early_stop():
-                        self._message += (" This keeps happening: unplug the TV for 30 "
-                                          "seconds — some TVs get stuck after an "
-                                          "interrupted stream.")
+                        message += (" This keeps happening: unplug the TV for 30 "
+                                    "seconds — some TVs get stuck after an "
+                                    "interrupted stream.")
+                    # The request outlives the idle polls that clear _message,
+                    # so every client keeps showing why playback ended.
+                    self._settle_playback_request("interrupted", message)
+                    self._message = message
+                    self._status(message)
+                    self._changed()
                 elif not paused:
                     self._early_stops.clear()    # an item reached its end normally
                     self._status(self._message)

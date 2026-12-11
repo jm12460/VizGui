@@ -21,6 +21,11 @@ from .chromecast import scan_cast_devices
 from . import artwork, devices, securelink
 from .library import LIBRARY
 
+
+class ServerStopping(RuntimeError):
+    """The headless server is shutting down and can't run engine actions."""
+
+
 with open(os.path.join(os.path.dirname(__file__), "remote.html"), encoding="utf-8") as _f:
     MOBILE_HTML = _f.read()
 
@@ -135,6 +140,23 @@ class _WebHandler(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
+        self._guarded(self._get)
+
+    def do_POST(self):
+        self._guarded(self._post)
+
+    def _guarded(self, handle):
+        """Answer requests that race a server shutdown with 503, not a traceback."""
+        try:
+            handle()
+        except ServerStopping:
+            try:
+                self._json({"ok": False, "error": "The server is restarting. "
+                            "Try again in a moment."}, 503)
+            except OSError:
+                pass
+
+    def _get(self):
         if self._refused():
             return
         u = urllib.parse.urlparse(self.path)
@@ -171,7 +193,7 @@ class _WebHandler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "items": self.win.web_history()})
         return self._send(404, "not found", "text/plain")
 
-    def do_POST(self):
+    def _post(self):
         if self._refused(post=True):
             return
         u = urllib.parse.urlparse(self.path)

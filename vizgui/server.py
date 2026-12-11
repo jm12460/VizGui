@@ -26,7 +26,7 @@ from .engine import Engine
 from .playback import TARGET_FACTORIES, TargetCapabilities, VlcTarget
 from .net import local_ip
 from .paths import log
-from .webremote import start_secure_web_server, start_web_server
+from .webremote import ServerStopping, start_secure_web_server, start_web_server
 from . import devices, source_admin, platforms, securelink, server_handoff
 
 
@@ -119,7 +119,7 @@ class HeadlessController:
     def call(self, fn, *args, timeout=15):
         """Run a short engine action on its owner thread; propagate errors."""
         if self.stop_event.is_set():
-            raise RuntimeError("Server is stopping")
+            raise ServerStopping("Server is stopping")
         result = queue.Queue(maxsize=1)
         self.events.put((fn, args, result))
         try:

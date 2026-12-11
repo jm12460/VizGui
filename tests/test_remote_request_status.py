@@ -7,7 +7,8 @@ import subprocess
 import pytest
 
 
-@pytest.mark.parametrize("state", ["starting", "failed", "playing", "unreachable"])
+@pytest.mark.parametrize("state", ["starting", "failed", "playing", "unreachable",
+                                   "interrupted", "interrupted-replaced"])
 def test_phone_renders_playback_request_result_as_text(state):
     node = shutil.which("node")
     if node is None:
@@ -21,6 +22,10 @@ def test_phone_renders_playback_request_result_as_text(state):
                                    "title": "New episode", "error": "<b>device failed</b>"}}
     if state == "unreachable":
         status["receiver_unreachable"] = True
+    if state == "interrupted":
+        status["now"] = {"title": "", "pos": 0, "dur": 0, "state": ""}
+    if state.startswith("interrupted"):
+        status["playback_request"]["state"] = "interrupted"
     script = """
 const nodes={};
 function $(id){return nodes[id]||(nodes[id]={style:{},textContent:'',value:'',
@@ -46,6 +51,9 @@ poll().then(()=>process.stdout.write(JSON.stringify({
         assert rendered["time"] == "<b>device failed</b>"
     elif state == "unreachable":
         assert rendered["time"] == "Cast receiver unreachable · last known position 1:00"
+    elif state == "interrupted":
+        assert rendered["title"] == "Stopped early: New episode"
+        assert rendered["time"] == "<b>device failed</b>"
     else:
         assert rendered["title"] == "Episode"
         assert rendered["time"] == "1:00 / 10:00"

@@ -231,6 +231,22 @@ def test_remote_window_renders_playback_request_result(window, state):
         win.np_title.setText.assert_called_with("Movie")
 
 
+@pytest.mark.parametrize("idle", [True, False])
+def test_remote_window_shows_early_stop_until_something_else_plays(window, idle):
+    win, _ = window
+    request = {"id": "request-a", "state": "interrupted", "title": "Episode",
+               "error": "The TV stopped playback at 1:32, before the end."}
+    shown = status([])
+    if idle:
+        shown["now"] = {"title": "", "pos": 0, "dur": 0, "state": ""}
+    win._render_remote({**shown, "playback_request": request})
+    if idle:
+        win.np_title.setText.assert_called_with("Stopped early: Episode")
+        win.np_time.setText.assert_called_with(request["error"])
+    else:
+        win.np_title.setText.assert_called_with("Movie")
+
+
 def test_quality_reset_control_tracks_saved_choice_and_uses_request_guard(window):
     win, _ = window
     request = {"id": "request-a", "state": "playing", "title": "Episode",

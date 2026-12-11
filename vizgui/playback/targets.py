@@ -26,6 +26,10 @@ from . import media, prepared
 from .base import PlaybackTarget, TargetCapabilities
 
 
+LAUNCH_FAILED = ("The TV couldn't start this file. It may be damaged, incomplete, "
+                 "or in a format that can't be streamed. Try another file, or check "
+                 "Diagnostics if every file fails.")
+
 class CastTarget(PlaybackTarget):
     name = "Cast"
     supports_compatibility_learning = True
@@ -223,7 +227,10 @@ class CastTarget(PlaybackTarget):
                  request_id or "unknown", settle_done - settle_started)
         alive = self.handle.poll() is None
         log.info("caster pid=%s alive=%s (%s) resume=%s", self.handle.pid, alive, what, resume)
-        return "playing" if alive else f"go-chromecast exited (rc={self.handle.returncode})"
+        if alive:
+            return "playing"
+        log.warning("go-chromecast exited early (rc=%s); see %s", self.handle.returncode, CASTER_LOG)
+        return LAUNCH_FAILED
 
     @staticmethod
     def _fallback_sender_host():

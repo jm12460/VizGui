@@ -56,6 +56,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the signing steps, removed before any other action runs.
 - With any ffmpeg built without libass, choosing a text subtitle now says so
   before casting, instead of the stream failing after it starts.
+- **Empty or unreadable files are refused before the current show stops.**
+  Before, casting a 0-byte file stopped what was playing and then failed.
+- Launch failures say what happened in plain English instead of
+  "go-chromecast exited (rc=N)".
+- **When the TV stops early, every client says so** ("Stopped early" with the
+  time and a note that the place was saved). Before, the message was cleared by
+  the next status poll. The playback request no longer stays "playing" after
+  playback ends, is stopped, or stops early.
+- Requests that arrive while the server is shutting down get a clean "server is
+  restarting" reply instead of logging a traceback.
 
 ## [0.6.0] - 2026-12-10
 
