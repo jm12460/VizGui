@@ -455,11 +455,17 @@ class SetupDialog(QDialog):
             self.b_srv_new.setEnabled(False)
 
             def done(result):
-                if result.get("ok") is not True or not result.get("token"):
+                if not result.get("token") or not result.get("pin"):
                     self.b_srv_new.setEnabled(True)
                     message(self, "New PIN & QR", "The server did not create a new pairing:\n"
                             + str(result.get("error", "unknown error")), QMessageBox.Warning)
                     return
+                if result.get("ok") is not True:
+                    # Active on the server but not saved there: switch anyway
+                    # (the old token no longer works), and say it won't last.
+                    self.b_srv_new.setEnabled(True)
+                    message(self, "New PIN & QR", str(result.get("error", "Not saved")),
+                            QMessageBox.Warning)
                 # This desktop authenticates with the same token: switch to it.
                 self.server.client.token = result["token"]
                 if self.win is not None:
@@ -894,7 +900,12 @@ class SetupDialog(QDialog):
         if not self.win:
             return
         def regenerate():
-            self.win.new_pairing()
+            try:
+                self.win.new_pairing()
+            except (OSError, ValueError, TypeError):
+                from ..engine import Engine
+                message(self, "New PIN & QR", Engine.NEW_PAIRING_NOT_SAVED,
+                        QMessageBox.Warning)
             self._refresh_pin()
             self._load_devices()
 

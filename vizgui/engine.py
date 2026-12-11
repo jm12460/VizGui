@@ -14,6 +14,7 @@ The web-remote API (``web_status``/``web_history``/``web_pair``/``web_do``) live
 here too, so the phone works identically with or without the desktop window.
 """
 import os
+from copy import deepcopy
 from dataclasses import asdict
 import secrets
 import stat
@@ -1255,19 +1256,30 @@ class Engine:
         self._changed()
 
     # ---- phone remote / web API ----
+    NEW_PAIRING_NOT_SAVED = (
+        "The new PIN and QR are active now, but couldn't be saved. If VizGui "
+        "restarts before they're saved, the old PIN, QR and phones will work "
+        "again. Free up disk space, then press New PIN & QR again.")
+
     def new_pairing(self):
         """Rotate BOTH the auth token (= the QR) and the PIN. Every paired phone
-        is un-paired and must scan/enter the new credentials."""
+        is un-paired and must scan/enter the new credentials.
+
+        The revocation takes effect at once even if it can't be saved (fail
+        closed), but a failed save is raised, never swallowed: on restart the
+        old config would bring every revoked credential back."""
         devices.revoke("pin")           # first: pairings in progress can't finish
-        w = config.CFG.setdefault("web", {})
-        w["token"] = secrets.token_urlsafe(24)
-        w["pin"] = f"{secrets.randbelow(1000000):06d}"
-        devices.forget_all(config.CFG)
         self._pair_attempts.reset()
-        try:
-            save_config(config.CFG)
-        except Exception:
-            pass
+        with devices.locked():
+            updated = deepcopy(config.CFG)
+            w = updated.setdefault("web", {})
+            w["token"] = secrets.token_urlsafe(24)
+            w["pin"] = f"{secrets.randbelow(1000000):06d}"
+            devices.forget_all(updated)
+            try:
+                save_config(updated)
+            finally:
+                config.CFG = updated
 
     def web_pair(self, pin, name="Phone"):
         """Validate a pairing PIN and give this device its own token.
@@ -1283,29 +1295,28 @@ class Engine:
             lambda: bool(pin and want and secrets.compare_digest(str(pin), want)))
         if refused:
             return refused
-        try:
-            token = devices.issue(name)
-        except (OSError, ValueError, TypeError):
-            return {"ok": False, "error": "Could not save the pairing"}
-        self._rotate_pin(want)
-        return {"ok": True, "token": token}
-
-    def _rotate_pin(self, used):
-        """A new PIN after each phone pairing. The phone sends the PIN over
-        plain HTTP, so someone watching the Wi-Fi may have seen it; once used
-        it pairs nothing else. Paired devices and the shared token stay."""
+        # The phone sent the PIN over plain HTTP, so someone watching the
+        # Wi-Fi may have seen it: once used it pairs nothing else. Revoke
+        # first so encrypted pairings in progress with it can't finish.
         devices.revoke("pin")
-        self._used_pin = used
-        web = config.CFG.setdefault("web", {})
-        new = used
-        while new == used:
+        self._used_pin = want
+        new = want
+        while new == want:
             new = f"{secrets.randbelow(1000000):06d}"
-        web["pin"] = new
         try:
-            save_config(config.CFG)
-        except Exception as e:
-            log.warning("save after PIN rotation failed: %s", e)
+            # One save holds the new device AND the new PIN (devices.issue).
+            token = devices.issue(name, pin=new)
+        except (OSError, ValueError, TypeError) as exc:
+            # No token without a durable PIN rotation. The PIN was still
+            # exposed, so stop accepting it in this process (fail closed).
+            log.warning("pairing not saved; no token issued: %s", exc)
+            with devices.locked():
+                config.CFG.setdefault("web", {})["pin"] = new
+            self._changed()
+            return {"ok": False, "error": "Could not save the pairing. Check the "
+                    "server's free disk space, then pair with the new PIN."}
         self._changed()
+        return {"ok": True, "token": token}
 
     def web_history(self):
         """Recent viewing, hiding only the actively playing item."""

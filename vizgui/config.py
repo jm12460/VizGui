@@ -33,6 +33,10 @@ def save_config(cfg):
     try:
         with os.fdopen(fd, "w") as f:
             json.dump(cfg, f, indent=2)
+            # On disk before the rename, so a power cut can't leave an empty
+            # file in place of the credentials just saved.
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, CONFIG_PATH)
     finally:
         if os.path.exists(tmp):

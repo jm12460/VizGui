@@ -15,12 +15,20 @@ from . import config
 
 MAX_DEVICES = 50
 _last_seen = {}                 # device id -> wall time, this run only
-_lock = threading.Lock()
+# Re-entrant: a credential reset holds it across copy, save and swap of
+# config.CFG and calls helpers here that take it too.
+_lock = threading.RLock()
 # Bumped whenever a pairing credential is replaced ("pin": New PIN & QR,
 # "admin": New admin code). A counter only goes up, so a code changed and then
 # changed back still counts as revoked. Pending pairings live in memory, so the
 # counter needs no saving.
 _generations = {"pin": 0, "admin": 0}
+
+
+def locked():
+    """Hold while replacing credentials in config.CFG (copy, save, swap), so a
+    pairing finishing on another thread can't save an older copy over them."""
+    return _lock
 
 
 def generation(kind):
@@ -58,8 +66,13 @@ def describe(user_agent):
     return f"{device} · {browser}" if browser else device
 
 
-def issue(name, kind="phone"):
-    """Create a device and its token; saves the config. Returns the token."""
+def issue(name, kind="phone", pin=None):
+    """Create a device and its token; saves the config. Returns the token.
+
+    ``pin``: the phone PIN to switch to in the same save (a one-time PIN is
+    used up by this pairing). Device and PIN reach the disk together or not
+    at all, so a restart can never bring a used PIN back next to its device.
+    Raises (and changes nothing) when the save fails."""
     token = secrets.token_urlsafe(24)
     entry = {"id": secrets.token_hex(4), "name": _clean_name(name), "kind": kind,
              "added": int(time.time()), "hash": _hash(token)}
@@ -68,6 +81,8 @@ def issue(name, kind="phone"):
         web = updated.setdefault("web", {})
         listed = [d for d in web.get("devices", []) if isinstance(d, dict)]
         web["devices"] = (listed + [entry])[-MAX_DEVICES:]
+        if pin is not None:
+            web["pin"] = pin
         config.save_config(updated)
         config.CFG = updated
     return token

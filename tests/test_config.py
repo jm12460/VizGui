@@ -179,3 +179,20 @@ def test_save_config_temporary_file_is_private_before_writing(tmp_path):
          mock.patch.object(config.json, "dump", side_effect=inspect):
         config.save_config({"secret": "test-value"})
     assert modes == [0o600]
+
+
+def test_save_config_reaches_the_disk_before_replacing_the_file(tmp_path):
+    """fsync before the rename: after a power cut the config holds either the
+    old or the new credentials, never an empty file."""
+    order = []
+    real_fsync, real_replace = os.fsync, os.replace
+
+    with mock.patch.object(config, "CONFIG_DIR", str(tmp_path)), \
+         mock.patch.object(config, "CONFIG_PATH", str(tmp_path / "config.json")), \
+         mock.patch.object(config.os, "fsync",
+                           side_effect=lambda fd: (order.append("fsync"), real_fsync(fd))), \
+         mock.patch.object(config.os, "replace",
+                           side_effect=lambda a, b: (order.append("replace"), real_replace(a, b))):
+        config.save_config({"secret": "test-value"})
+    assert order == ["fsync", "replace"]
+    assert "test-value" in (tmp_path / "config.json").read_text()

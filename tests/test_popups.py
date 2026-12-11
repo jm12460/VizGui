@@ -177,6 +177,18 @@ def test_setup_test_connection_checks_unsaved_edits(setup, monkeypatch):
     module.save_config.assert_not_called()
 
 
+def test_new_pin_that_cannot_be_saved_is_reported(setup, monkeypatch):
+    shown = []
+    setup.win = Mock(new_pairing=Mock(side_effect=OSError("disk full")))
+    monkeypatch.setattr(module, "confirm", lambda parent, title, text, accepted: accepted())
+    monkeypatch.setattr(module, "message", lambda parent, title, text, icon=None: shown.append(
+        (title, text, icon)))
+    setup._new_pairing()
+    setup.win.new_pairing.assert_called_once()
+    from vizgui.engine import Engine
+    assert shown == [("New PIN & QR", Engine.NEW_PAIRING_NOT_SAVED, module.QMessageBox.Warning)]
+
+
 def test_setup_cancel_does_not_mutate_nested_targets(setup):
     assert_nonmodal(setup)
     setup.targets[0]["auth_token"] = "new-test-token"

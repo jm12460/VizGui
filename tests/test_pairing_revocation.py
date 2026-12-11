@@ -214,3 +214,118 @@ def test_scanning_remembers_what_it_found(monkeypatch):
                         lambda *a, **k: SimpleNamespace(stdout=out))
     chromecast.scan_cast_devices()
     assert chromecast.discovered("10.0.0.5")["name"] == "Den TV"
+
+
+# ---- credential changes reach the disk atomically, or fail closed ----------
+
+class _Disk:
+    """A stand-in durable config: records every save; can fail them."""
+    def __init__(self, monkeypatch, fail=False):
+        self.saves = []
+        self.fail = fail
+        monkeypatch.setattr(config, "save_config", self.save)
+        monkeypatch.setattr(engine, "save_config", self.save)
+
+    def save(self, data):
+        if self.fail:
+            raise OSError("simulated disk full")
+        self.saves.append(json.loads(json.dumps(data)))
+
+    @property
+    def web(self):
+        return self.saves[-1]["web"]
+
+
+def _engine():
+    eng = engine.Engine.__new__(engine.Engine)
+    eng._pair_attempts = AttemptLimiter()
+    eng._changed = Mock()
+    return eng
+
+
+def test_phone_pairing_saves_device_and_rotated_pin_together(cfg, monkeypatch):
+    """One save holds both: no crash or failed write can leave the new device
+    on disk next to the PIN it used up (that PIN would pair again on restart)."""
+    disk = _Disk(monkeypatch)
+    result = _engine().web_pair("123456", "Phone")
+    assert result["ok"] is True
+    assert len(disk.saves) == 1
+    assert disk.web["pin"] != "123456" and disk.web["pin"] == config.CFG["web"]["pin"]
+    assert [d["name"] for d in disk.web["devices"]] == ["Phone"]
+    assert devices.authorized(result["token"])
+
+
+def test_phone_pairing_that_cannot_be_saved_issues_nothing(cfg, monkeypatch):
+    disk = _Disk(monkeypatch, fail=True)
+    eng = _engine()
+    result = eng.web_pair("123456", "Phone")
+    assert result["ok"] is not True and "token" not in result
+    assert "disk space" in result["error"]
+    assert config.CFG["web"]["devices"] == []
+    # The PIN crossed the network: refuse it for the rest of this run.
+    assert config.CFG["web"]["pin"] != "123456"
+    assert eng.web_pair("123456", "Attacker").get("used") is True
+    assert disk.saves == []
+
+
+def test_new_pairing_saves_the_whole_revocation_at_once(cfg, monkeypatch):
+    config.CFG["web"]["devices"] = [{"id": "d1", "name": "Old", "kind": "phone",
+                                     "added": 1, "hash": devices._hash("old-device")}]
+    disk = _Disk(monkeypatch)
+    _engine().new_pairing()
+    assert len(disk.saves) == 1
+    assert disk.web["token"] != "old-token" and disk.web["pin"] != "123456"
+    assert disk.web["devices"] == []
+    assert disk.web == config.CFG["web"]
+    assert not devices.authorized("old-token") and not devices.authorized("old-device")
+
+
+def test_new_pairing_that_cannot_be_saved_raises_and_still_revokes_now(cfg, monkeypatch):
+    config.CFG["web"]["devices"] = [{"id": "d1", "name": "Old", "kind": "phone",
+                                     "added": 1, "hash": devices._hash("old-device")}]
+    _Disk(monkeypatch, fail=True)
+    with pytest.raises(OSError):
+        _engine().new_pairing()
+    # Fail closed in this process; the caller tells the user it isn't saved.
+    assert not devices.authorized("old-token") and not devices.authorized("old-device")
+    assert config.CFG["web"]["pin"] != "123456"
+
+
+def test_pairing_finishing_during_new_pairing_cannot_save_old_credentials(cfg, monkeypatch):
+    """New PIN & QR holds the credential lock across copy, save and swap: a
+    device issued meanwhile waits, then lands on top of the new credentials."""
+    saved = []
+    racer = {}
+
+    def slow_save(data):
+        if not racer:
+            racer["thread"] = threading.Thread(
+                target=lambda: racer.setdefault("token", devices.issue("Racer")))
+            racer["thread"].start()
+            racer["thread"].join(0.2)
+            racer["blocked"] = racer["thread"].is_alive()
+        saved.append(json.loads(json.dumps(data)))
+
+    monkeypatch.setattr(config, "save_config", slow_save)
+    monkeypatch.setattr(engine, "save_config", slow_save)
+    _engine().new_pairing()
+    racer["thread"].join(5)
+    assert racer["blocked"] is True
+    final = saved[-1]["web"]
+    assert final["token"] != "old-token" and final["pin"] != "123456"
+    assert [d["name"] for d in final["devices"]] == ["Racer"]
+    assert config.CFG["web"] == final
+
+
+def test_server_reports_an_unsaved_new_pairing_but_hands_over_the_new_token(cfg, monkeypatch):
+    from vizgui import source_admin
+    _Disk(monkeypatch, fail=True)
+    eng = _engine()
+    controller = SimpleNamespace(engine=eng, reset_admin_lockout=Mock())
+    manager = source_admin.SourceManager(controller=controller)
+    identity = source_admin.server_identity.server_info()
+    reply = manager.handle({"action": "pairing_new", "server_id": identity["id"],
+                            "instance_id": identity["instance_id"]}, local=True)
+    assert reply["ok"] is False and "couldn't be saved" in reply["error"]
+    assert reply["token"] == config.CFG["web"]["token"] != "old-token"
+    assert reply["pin"] == config.CFG["web"]["pin"]

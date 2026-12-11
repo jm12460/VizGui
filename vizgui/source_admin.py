@@ -96,15 +96,26 @@ class SourceManager:
                     self.controller.reset_admin_lockout()
             return {"ok": True, "code": str(web.get("admin_code", "")), "server": identity}
         if action in ("pairing_get", "pairing_new"):
+            not_saved = None
             if action == "pairing_new":
                 if self.controller is None:
                     return {"ok": False, "error": "Pairing is unavailable"}
-                self.controller.engine.new_pairing()   # rotates token + PIN, saves
+                try:
+                    self.controller.engine.new_pairing()   # rotates token + PIN, saves
+                except (OSError, ValueError, TypeError):
+                    # Revoked live but not on disk: report it, never success.
+                    # The new pairing still goes back so this desktop can
+                    # switch to the token the server now accepts.
+                    not_saved = self.controller.engine.NEW_PAIRING_NOT_SAVED
             from .net import local_ip
             web = config.CFG.get("web") or {}
-            return {"ok": True, "pin": str(web.get("pin", "")), "token": str(web.get("token", "")),
-                    "port": int(web.get("port", 8950) or 8950), "host": local_ip(),
-                    "server": identity}
+            reply = {"ok": not_saved is None, "pin": str(web.get("pin", "")),
+                     "token": str(web.get("token", "")),
+                     "port": int(web.get("port", 8950) or 8950), "host": local_ip(),
+                     "server": identity}
+            if not_saved:
+                reply["error"] = not_saved
+            return reply
         if action == "devices_list":
             return {"ok": True, "devices": devices.listing(), "server": identity}
         if action == "device_remove":
