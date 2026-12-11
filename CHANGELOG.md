@@ -18,6 +18,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   updates through `flatpak update`. The release's single-file `.flatpak` comes
   from the same build.
 
+- **Setup → Test connection** checks that each TV answers and each folder or
+  NAS share opens and has videos, with a plain-English fix for each failure
+  (TV off or in standby, address changed, wrong share password, drive asleep,
+  missing VLC or go-chromecast). It tests what's in Setup, saved or not.
+
 - **Logs within reach:** the diagnostics report (Setup → Copy diagnostics…)
   can be saved as a text file, and **Open logs folder** opens the logs. The
   report now names how VizGui was installed and where its logs are, checks the

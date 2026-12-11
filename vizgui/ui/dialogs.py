@@ -147,12 +147,40 @@ class SetupDialog(QDialog):
             b_diag = bb.addButton("Copy diagnostics…", QDialogButtonBox.HelpRole)
             b_diag.setToolTip("A troubleshooting report to paste into a bug report")
             b_diag.clicked.connect(self._show_diagnostics)
+        if not appearance_only and server is None:
+            self.b_test = bb.addButton("Test connection", QDialogButtonBox.HelpRole)
+            self.b_test.setToolTip("Check that VizGui can reach each TV and open "
+                                   "each media source (including unsaved changes)")
+            self.b_test.clicked.connect(self._test_connection)
         root.addWidget(bb)
         if self.server is not None:
             self._load_server_setup()
         elif not self.appearance_only:
             self._refresh()
             self._autoscan()
+
+    def _test_connection(self):
+        """Check the sources and targets as edited (saved or not), off the UI thread."""
+        from .. import setupcheck
+        sources, targets = deepcopy(self.sources), deepcopy(self.targets)
+        self.b_test.setEnabled(False)
+        self.b_test.setText("Testing…")
+
+        def done(results):
+            if getattr(self, "_popup_closed", False):
+                return
+            self.b_test.setEnabled(True)
+            self.b_test.setText("Test connection")
+            if not isinstance(results, list):
+                message(self, "Test connection",
+                        "The test couldn't run: " + str((results or {}).get("error", results)),
+                        QMessageBox.Warning)
+                return
+            failed = any(r[0] == setupcheck.FAIL for r in results)
+            message(self, "Test connection", setupcheck.summary(results),
+                    QMessageBox.Warning if failed else QMessageBox.Information)
+
+        run_async(lambda: setupcheck.run(sources, targets), done)
 
     def _show_diagnostics(self):
         """Collect the report off the UI thread (and the server's, when

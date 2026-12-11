@@ -149,9 +149,12 @@ Turn "clone + shim + curl a binary" into a real, managed package.
       Both `vizgui` and `vizgui-git` recipes are prepared; publication is pending.
 - [x] Ship a `.desktop` entry and PNG application icons (64/256/512 px),
       including Qt window-icon integration and Linux installer support.
-- [ ] **Test in a clean Arch container/VM** with nothing pre-installed — the
-      whole point is proving zero-setup install (`makepkg` + install).
-      *(Next unchecked gate for Phase 1; homelab VMs available.)*
+- [x] **Test in a clean Arch container** with nothing pre-installed
+      (2026-12-11, `archlinux:latest` in Podman): `go-chromecast-git`, `vizgui`
+      (v0.6.0) and `vizgui-git` all build with `makepkg -s`; the installed app
+      starts with no errors, writes a fresh config, finds go-chromecast, ffmpeg
+      (with libass and tone mapping), VLC and playerctl, and the server refuses
+      to start without a target with a clear message.
 - [ ] Publish to the AUR. *(Blocked externally: AUR account registration
       freeze. PKGBUILDs are ready in `packaging/`.)*
 
@@ -190,8 +193,10 @@ The ease-of-use half. Mostly hardening what already exists.
       Downloads (those that exist) via `platforms.default_media_dirs()`, so the
       app opens with media to browse. Wizard auto-opens on a genuine first run
       (tracked by `config.FRESH_INSTALL`), with the TV auto-appearing in it.
-- [ ] A **"test connection"** affordance in the wizard (TV reachable? share
-      mountable?). *(optional polish)*
+- [x] A **Test connection** button in Setup: each TV answers (Cast port, AirPlay,
+      SmartCast remote keys), each folder or SMB share opens and has videos,
+      VLC/go-chromecast/ffmpeg present. Tests unsaved edits; every step has a
+      timeout.
 - [x] Config **upgrade safety** — load backfills missing keys via setdefault,
       and a present-but-unreadable config is backed up (`.corrupt`) rather than
       silently overwritten, so SMB passwords / phone pairings survive (v0.3.0).

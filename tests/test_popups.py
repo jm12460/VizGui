@@ -156,6 +156,27 @@ def setup(monkeypatch, app):
     dialog.reject()
 
 
+def test_setup_test_connection_checks_unsaved_edits(setup, monkeypatch):
+    from vizgui import setupcheck
+    seen, shown = {}, []
+
+    def fake_run(sources, targets):
+        seen["targets"] = targets
+        return [(setupcheck.FAIL, "TV", "No answer")]
+
+    monkeypatch.setattr(setupcheck, "run", fake_run)
+    monkeypatch.setattr(module, "run_async", lambda fn, done: done(fn()))
+    monkeypatch.setattr(module, "message", lambda parent, title, text, icon=None: shown.append(
+        (title, text, icon)))
+    setup.targets.append({"type": "vlc", "name": "VLC"})       # not saved yet
+    setup.b_test.click()
+    assert [t["type"] for t in seen["targets"]] == ["cast", "vlc"]
+    assert shown == [("Test connection", "1 problem found.\n\n✗  TV: No answer",
+                      module.QMessageBox.Warning)]
+    assert setup.b_test.isEnabled() and setup.b_test.text() == "Test connection"
+    module.save_config.assert_not_called()
+
+
 def test_setup_cancel_does_not_mutate_nested_targets(setup):
     assert_nonmodal(setup)
     setup.targets[0]["auth_token"] = "new-test-token"
