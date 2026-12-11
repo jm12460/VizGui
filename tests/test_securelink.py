@@ -67,3 +67,42 @@ def test_pending_exchanges_expire_and_are_single_use():
     ident = pending.add("pin", "c", "secret")
     now[0] = securelink.PendingExchanges.TTL + 1
     assert pending.take(ident) is None
+
+
+# ── independent security review, 2026-12-11 ────────────────────────────────
+
+def test_codes_ignore_spaces_and_dashes_and_keep_existing_values():
+    """Digit codes derive exactly what they always did, so existing
+    installations and older desktops keep pairing."""
+    old = securelink._expand(b"w|admin|12345678", securelink.ELEMENT_BYTES + 64) % securelink.Q
+    for typed in ("1234-5678", "12345678", " 1234 5678 ", "１２３４－５６７８"):
+        assert securelink._password_scalar("admin", typed) == old
+
+
+def test_non_digit_codes_are_not_the_empty_code():
+    assert securelink._password_scalar("pin", "secret") != securelink._password_scalar("pin", "x")
+    assert not _run("letters", "secret", kind="pin")[0]
+    assert _run("secret", "secret", kind="pin")[0]
+    for empty in ("", " - ", "\t"):
+        with pytest.raises(ValueError):
+            securelink.ClientExchange("pin", empty, "aa")
+
+
+def test_exponents_are_blinded():
+    w = securelink._password_scalar("pin", "123456")
+    seen = {securelink._blinded(w) for _ in range(8)}
+    assert len(seen) == 8 and all(e % securelink.Q == w for e in seen)
+    assert pow(securelink.M, securelink._blinded(-w), securelink.P) == pow(
+        securelink.M, -w, securelink.P)
+
+
+@pytest.mark.parametrize("confirm", ["é", "\ud800", None, 7])
+def test_any_confirmation_text_is_refused_not_crashed_on(confirm):
+    client = securelink.ClientExchange("pin", "123456", "aa")
+    reply, _ = securelink.server_reply("pin", "123456", "aa", client.start()["t"])
+    assert client.finish({"s": reply["s"], "confirm": confirm}) is None
+
+
+def test_same_secret():
+    assert securelink.same_secret("é", "é") and securelink.same_secret("abc", "abc")
+    assert not securelink.same_secret("\ud800", "x") and not securelink.same_secret("a", "b")

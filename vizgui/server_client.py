@@ -26,6 +26,10 @@ class AdminPairingRequired(RuntimeError):
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 
+# Plain HTTP (the local server, or a first contact before pairing). Like the
+# encrypted link, it never follows a redirect: urllib would forward the token.
+_PLAIN = urllib.request.build_opener(securelink.RefuseRedirects())
+
 
 class ServerClient:
     def __init__(self, host="127.0.0.1", port=None, token=None,
@@ -91,7 +95,7 @@ class ServerClient:
         pinned = pinned or self.cert
         if pinned:
             return securelink.opener(pinned).open(request, timeout=timeout)
-        return urllib.request.urlopen(request, timeout=timeout)
+        return _PLAIN.open(request, timeout=timeout)
 
     def _connection_error(self, exc):
         reason = getattr(exc, "reason", exc)

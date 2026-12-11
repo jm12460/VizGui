@@ -31,6 +31,7 @@ from .config import save_config
 from .attempts import AttemptLimiter
 from .helpers import fmt_time
 from .paths import VIDEO_GLOBS, log
+from .securelink import same_secret
 from .smartcast import sc_key, sc_status, KEYS
 from .webremote import web_path_ok
 from .playback import (TARGET_FACTORIES, CastTarget, VlcTarget, PlaybackTarget,
@@ -1286,13 +1287,13 @@ class Engine:
         Repeated wrong PINs make the next try wait (see attempts.py)."""
         want = str(config.CFG.get("web", {}).get("pin", ""))
         used = getattr(self, "_used_pin", None)
-        if pin and used and secrets.compare_digest(str(pin), used) and str(pin) != want:
+        if pin and used and same_secret(pin, used) and str(pin) != want:
             # A stale QR or PIN, not a guess: say so without counting a try.
             return {"ok": False, "used": True, "error": (
                 "That PIN was already used to pair a phone. Use the new PIN or QR "
                 "shown in Setup → Phone Remote.")}
         refused = self._pair_attempts.check(
-            lambda: bool(pin and want and secrets.compare_digest(str(pin), want)))
+            lambda: bool(pin and want and same_secret(pin, want)))
         if refused:
             return refused
         # The phone sent the PIN over plain HTTP, so someone watching the

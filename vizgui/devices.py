@@ -12,6 +12,7 @@ import threading
 import time
 
 from . import config
+from .securelink import same_secret
 
 MAX_DEVICES = 50
 _last_seen = {}                 # device id -> wall time, this run only
@@ -44,7 +45,7 @@ def revoke(kind):
 
 
 def _hash(token):
-    return hashlib.sha256(token.encode()).hexdigest()
+    return hashlib.sha256(token.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def _clean_name(name):
@@ -94,12 +95,12 @@ def authorized(token):
         return False
     web = config.CFG.get("web") or {}
     shared = web.get("token", "")
-    if shared and secrets.compare_digest(token, shared):
+    if shared and same_secret(token, shared):
         return True
     digest = _hash(token)
     for device in web.get("devices", []) or []:
-        if isinstance(device, dict) and secrets.compare_digest(
-                digest, str(device.get("hash", ""))):
+        if isinstance(device, dict) and same_secret(
+                digest, device.get("hash", "")):
             _last_seen[device.get("id")] = time.time()
             return True
     return False
@@ -148,7 +149,7 @@ def forget_token(token):
         updated = copy.deepcopy(config.CFG)
         web = updated.setdefault("web", {})
         listed = [d for d in web.get("devices", []) if isinstance(d, dict)]
-        kept = [d for d in listed if not secrets.compare_digest(digest, str(d.get("hash", "")))]
+        kept = [d for d in listed if not same_secret(digest, d.get("hash", ""))]
         if len(kept) == len(listed):
             return False
         web["devices"] = kept

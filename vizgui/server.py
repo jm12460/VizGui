@@ -155,7 +155,7 @@ class HeadlessController:
     def admin_authed(self, token):
         want = (config.CFG.get("web") or {}).get("admin_token", "")
         return (isinstance(token, str) and bool(token) and isinstance(want, str)
-                and bool(want) and secrets.compare_digest(token, want))
+                and bool(want) and securelink.same_secret(token, want))
 
     def admin_request(self, request):
         return source_admin.dispatch(self, self.source_manager, request, local=False)

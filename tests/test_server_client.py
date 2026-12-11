@@ -22,7 +22,7 @@ def test_status_is_authenticated():
     client = ServerClient(port=8950, token="secret")
 
     with mock.patch(
-        "urllib.request.urlopen", return_value=FakeResponse()
+        "vizgui.server_client._PLAIN.open", return_value=FakeResponse()
     ) as urlopen:
         assert client.status() == {"ok": True}
 
@@ -35,7 +35,7 @@ def test_command_sends_json():
     client = ServerClient(port=8950, token="secret")
 
     with mock.patch(
-        "urllib.request.urlopen", return_value=FakeResponse()
+        "vizgui.server_client._PLAIN.open", return_value=FakeResponse()
     ) as urlopen:
         assert client.command("transport", action="playpause")["ok"]
 
@@ -50,7 +50,7 @@ def test_unavailable_server():
     client = ServerClient(port=8950, token="secret")
 
     with mock.patch(
-        "urllib.request.urlopen",
+        "vizgui.server_client._PLAIN.open",
         side_effect=ConnectionRefusedError("offline"),
     ):
         assert client.available() is False
@@ -69,7 +69,7 @@ def test_remote_server_and_session():
     )
 
     with mock.patch(
-        "urllib.request.urlopen", return_value=FakeResponse()
+        "vizgui.server_client._PLAIN.open", return_value=FakeResponse()
     ) as urlopen:
         client.status()
 
@@ -85,7 +85,7 @@ def test_server_metadata_endpoint():
     client = ServerClient(token="secret")
 
     with mock.patch(
-        "urllib.request.urlopen", return_value=FakeResponse()
+        "vizgui.server_client._PLAIN.open", return_value=FakeResponse()
     ) as urlopen:
         client.server_info()
 
@@ -116,7 +116,7 @@ def test_connection_status_supports_older_servers():
 
 def test_bound_command_sends_server_preconditions():
     client = ServerClient(token="test")
-    with mock.patch("urllib.request.urlopen", return_value=FakeResponse()) as open_url:
+    with mock.patch("vizgui.server_client._PLAIN.open", return_value=FakeResponse()) as open_url:
         client.command_for_server({"id": "a", "instance_id": "b"},
                                   "transport", action="stop")
     request = open_url.call_args.args[0]

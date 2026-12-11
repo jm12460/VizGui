@@ -303,8 +303,7 @@ class _WebHandler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "id": ident, **reply})
         if body.get("step") == "finish":
             taken = srv.exchanges.take_with_generation(body.get("id"))
-            if taken is None or not secrets.compare_digest(
-                    str(body.get("confirm", "")), taken[1]):
+            if taken is None or not securelink.same_secret(body.get("confirm", ""), taken[1]):
                 return self._json({"ok": False, "error": "Pairing failed"})
             kind, _, secret, generation = taken
             revoked = {"ok": False, "error": (
@@ -321,8 +320,7 @@ class _WebHandler(BaseHTTPRequestHandler):
             # New PIN & QR or a new admin code may have run while the token was
             # being made: then take any new device back out and refuse.
             if (devices.generation(kind) != generation or found is None
-                    or (issued is None and not secrets.compare_digest(
-                        str(found[1]), str(secret)))):
+                    or (issued is None and not securelink.same_secret(found[1], secret))):
                 if issued is not None:
                     devices.forget_token(issued)
                 return self._json(revoked)
