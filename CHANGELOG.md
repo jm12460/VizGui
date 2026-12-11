@@ -6,6 +6,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-11
+
+Headline: **security fixes** for phone and desktop pairing, an experimental
+**Windows installer**, a signed **Flatpak repository** (with working subtitles
+and HDR), **Setup → Test connection**, and fixes from a full real-TV recovery
+test.
+
 ### Added
 - **Windows installer (experimental):** `VizGui-Setup-<version>.exe` on each
   release, built by GitHub Actions with PyInstaller and Inno Setup. It installs
@@ -524,7 +531,8 @@ First tagged release.
   are additive rather than rewrites.
 - Pure-logic test suite (85 tests, no GUI/network/hardware).
 
-[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/jm12460/VizGui/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/jm12460/VizGui/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/jm12460/VizGui/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/jm12460/VizGui/compare/v0.4.0...v0.4.1

@@ -58,6 +58,13 @@
   <url type="bugtracker">https://github.com/jm12460/VizGui/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.6.1" date="2026-12-11">
+      <description>
+        <p>Security fixes for phone and desktop pairing, burned-in subtitles and HDR tone
+        mapping in the Flatpak, a Test connection button in Setup, clearer messages
+        when a file can't play or the TV stops early, and logs you can save or open.</p>
+      </description>
+    </release>
     <release version="0.6.0" date="2026-12-10">
       <description>
         <p>TV remote keys for Samsung, LG and Google TV as well as Vizio, an encrypted

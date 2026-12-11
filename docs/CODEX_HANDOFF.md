@@ -1,6 +1,6 @@
 # VizGui — Development handoff
 
-**Snapshot: 2026-12-10.** Treat the current source, Git history, tests, and
+**Snapshot: 2026-12-11.** Treat the current source, Git history, tests, and
 `AGENTS.md` as authoritative if this handoff becomes stale. This is a concise
 project summary, not a release note.
 
@@ -13,8 +13,12 @@ subtitle/audio/chapter controls, and an optional persistent headless playback
 server with connected desktop clients. The server owns one playback session;
 standalone observer mode must not seize or stop server-owned Cast playback.
 
-The latest release is **v0.6.0** (2026-12-10): TV remote keys for Samsung, LG
-and Google TV alongside Vizio, an encrypted SPAKE2/TLS link and per-device keys
+The latest release is **v0.6.1** (2026-12-11): pairing security fixes (one-time
+phone PIN, credential-rotation revocation, scan-only phone addcast,
+anti-framing headers, pinned CI), an experimental Windows installer, a signed
+Flatpak repository with its own ffmpeg, Setup → Test connection, and fixes
+from the 2026-12-10 real-TV recovery matrix. v0.6.0 (2026-12-10) brought TV
+remote keys for Samsung, LG and Google TV alongside Vizio, an encrypted SPAKE2/TLS link and per-device keys
 for desktops on other computers, volume keys for every target, update notices,
 Copy diagnostics, a faster Library for big collections, a Flatpak build, and
 live transcoding without a bash script. v0.5.0 (2026-12-09) brought the
@@ -64,7 +68,7 @@ are experimental and have not been validated on real hardware.
 
 ## Verification and open checks
 
-The main checkout's full test run passed 800 tests on 2026-12-10 (`dev`: 837);
+The main checkout's full test run passed 855 tests on 2026-12-11 (`dev`: 888);
 the count is also recorded in
 [`ROADMAP.md`](../ROADMAP.md). Automated tests use mocks and temporary state;
 they do not validate TV firmware or codecs. See

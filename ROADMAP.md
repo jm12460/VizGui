@@ -4,13 +4,12 @@ Where vizgui is headed: from a working single-user Linux app to something
 **anyone can download and use, cross-platform, with ease-of-use and
 functionality out of the box.**
 
-Current release: **v0.6.0** · Linux daily-driven, with a streaming-style
+Current release: **v0.6.1** · Linux daily-driven, with a streaming-style
 Library, an optional headless server, connected GUI with full Setup, TV remote
 keys for Vizio, Samsung, LG and Google TV, an encrypted link for desktops on
-other computers, and a Flatpak build. Since then (unreleased): a signed Flatpak
-repository on GitHub Pages, an experimental Windows installer, and a Flatpak
-with its own ffmpeg. `main` has **809 passing tests** (full
-isolated run: 2026-12-10), covering the Library scanner and API, reconnect,
+other computers, a Flatpak (signed repository on GitHub Pages), and an
+experimental Windows installer. `main` has **855 passing tests** (full
+isolated run: 2026-12-11), covering the Library scanner and API, reconnect,
 interrupted-playback recovery, playback-request feedback, HDR tone mapping,
 guarded 4K compatibility fallback, SPAKE2 pairing, and the TV remote protocols
 (against fake TVs). The `dev` branch is `main` plus experimental
@@ -171,7 +170,7 @@ makes manual testing untenable.
       and cuts a GitHub release (AUR & Flatpak can reference these tags).
 - [x] **`CHANGELOG.md`** (keep-a-changelog style).
 - [x] Cut tags **`v0.1.0`**, **`v0.2.0`**, **`v0.3.0`**,
-      **`v0.4.0`**, **`v0.4.1`**, **`v0.5.0`**, and **`v0.6.0`**. The release workflow builds
+      **`v0.4.0`**, **`v0.4.1`**, **`v0.5.0`**, **`v0.6.0`**, and **`v0.6.1`**. The release workflow builds
       sdist/wheel artifacts and creates GitHub Releases from version tags.
 - [x] Add a stable `vizgui` PKGBUILD targeting v0.5.0
       (`packaging/vizgui/`), alongside the rolling `vizgui-git`
