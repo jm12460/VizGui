@@ -83,6 +83,31 @@ saved positions, and both appeared immediately. The exact target and media
 formats were not recorded; this confirms that sequence only, not the recovery
 matrix above.
 
+On 2026-12-10, the matrix was re-run on one build (`14746e0`): the Linux
+headless server with NVENC and the same Vizio TV ("Basement TV"), driven
+through the server API with a phone connected. H.264 MKV went through the
+prepared-copy path this time, not live remux. The server's network was not
+disconnected, and the TV network cells were not repeated. The TV stayed
+healthy through five restarts: no "Something went wrong" screens and no
+power-cycle needed, unlike 2026-12-09.
+
+| Scenario | H.264 MP4 direct | H.264 MKV prepared | HEVC transcode |
+| --- | --- | --- | --- |
+| Restart while the receiver plays | Passed: down ~3 s, reattached at 2:40, playing ~9 s later | Passed: reattached at 3:48 | Passed twice in a row (5:35, then 6:13); offset added once |
+| Restart while paused | Passed: stayed paused at 3:27; Play resumed there | Not repeated | Not repeated |
+| Buffer expired (server down 90 s), then Resume | Not repeated | Not repeated | Passed: prompt only, nothing auto-started; resumed at 6:58 |
+| Resume from two clients at once | | | Passed: one accepted, the other "no longer available" |
+| Missing file | Passed: refused at once; current show untouched | | |
+| Empty (0-byte) file | Failed, now fixed: stopped the current show before failing, with "go-chromecast exited (rc=0)" | | |
+| File truncated mid-stream | | Passed: stopped at the cut (1:32), counted as interrupted, no auto-next, place saved; but no message reached the clients, now fixed | |
+| Server network interruption | Not tested | Not tested | Observed (October) |
+
+Fixes from this run: empty or unreadable files are refused before current
+playback stops; launch failures give a plain-English reason; the playback
+request now ends as `interrupted` (with the reason), `ended` or `stopped`
+instead of staying `playing`; and requests that arrive while the server is
+stopping get a 503 instead of a traceback in the log.
+
 For each playable case:
 
 1. Keep two connected desktops and the phone remote available. Start the media

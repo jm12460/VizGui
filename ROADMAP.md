@@ -124,6 +124,9 @@ v0.6.0 shipped everything checked below; the two open items remain.
 - [ ] **Real-hardware recovery matrix:** test direct Cast, remux, and transcode
       separately, including paused receivers, expired buffers, network outages,
       and launch failures. See [the checklist](docs/RECOVERY_HARDWARE_TESTS.md).
+      Re-run 2026-12-10 on one build: restarts (playing, paused, twice in a
+      row), expired buffer, concurrent Resume and bad media all pass, with no
+      receiver wedge. Still open: server network outage for direct and MKV.
 - [x] **KDE/Hyprland validation:** application name and launcher icons display
       correctly on Hyprland and KDE Plasma.
 

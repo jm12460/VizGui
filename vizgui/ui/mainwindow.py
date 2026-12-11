@@ -534,6 +534,12 @@ class MainWindow(QMainWindow):
             self.np_bar.setRange(0, 1000)
             self.np_bar.setValue(0)
             self.np_time.setText(request.get("error") or "Could not start playback")
+        elif request.get("state") == "interrupted" and not now.get("title"):
+            self.np_title.setText(f"Stopped early: {request.get('title') or 'media'}")
+            self.np_badge.hide()
+            self.np_bar.setRange(0, 1000)
+            self.np_bar.setValue(0)
+            self.np_time.setText(request.get("error") or "")
         elif status.get("receiver_unreachable"):
             self.np_time.setText("Cast receiver unreachable · last known position " + fmt_time(pos))
 
@@ -1562,6 +1568,11 @@ class MainWindow(QMainWindow):
             self.np_badge.hide()
             self.np_bar.setRange(0, 1000); self.np_bar.setValue(0)
             self.np_time.setText(request.get("error") or "Could not start playback")
+        elif request.get("state") == "interrupted" and not e.now_title:
+            self.np_title.setText(f"Stopped early: {request.get('title') or 'media'}")
+            self.np_badge.hide()
+            self.np_bar.setRange(0, 1000); self.np_bar.setValue(0)
+            self.np_time.setText(request.get("error") or "")
         elif request.get("state") in ("accepted", "starting"):
             self.np_title.setText(f"Starting: {request.get('title') or 'playback'}…")
             self.np_badge.hide()

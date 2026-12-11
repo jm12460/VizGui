@@ -7,6 +7,7 @@ import pytest
 
 from vizgui import engine, history, transcode
 from vizgui.playback import media, targets
+from vizgui.playback.targets import LAUNCH_FAILED
 
 
 @pytest.fixture(params=["direct", "remux", "transcode"])
@@ -193,8 +194,8 @@ def test_recovery_failure_reports_error_without_relaunch_loop(playback):
     fresh = playback.make()
     fresh.engine._poll_done(playback.receiver(720 if playback.plan == "direct" else 120))
     result = run_start(fresh)
-    assert "exited" in result
-    assert any("exited" in message for message in fresh.messages)
+    assert result == LAUNCH_FAILED
+    assert any(message == LAUNCH_FAILED for message in fresh.messages)
     fresh.engine._poll_done(playback.receiver(720 if playback.plan == "direct" else 120))
     assert playback.launch.call_count == 1
     assert history.resume_pos(playback.path) == 720
