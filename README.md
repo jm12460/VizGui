@@ -147,7 +147,9 @@ changes take effect when the server is next started; updating never restarts it.
 - **Setup wizard:** tabbed (Sources / Playback targets / Phone Remote / Library /
   Server / Appearance). Auto-discovers
   your TV, seeds your media folders on first run, and shows the firewall command
-  matching your firewall — no config files to edit by hand. **Copy diagnostics…**
+  matching your firewall — no config files to edit by hand. **Test connection**
+  checks that each TV answers and each folder or NAS share opens and has videos,
+  with a plain-English fix for anything that fails. **Copy diagnostics…**
   gives a redacted troubleshooting report to copy or save as a file for a bug
   report, plus an **Open logs folder** button.
 - **Updates:** once a day VizGui asks GitHub for the latest release (no
@@ -288,6 +290,7 @@ vizgui/
   vlc.py            VLC control — HTTP (launched) + MPRIS (manual) backends
   transcode.py      live transcode/remux ffmpeg commands + subtitle burn-in
   diagnostics.py    redacted troubleshooting report (Setup → Copy diagnostics…)
+  setupcheck.py     Setup → Test connection (TVs reachable, sources open)
   service.py        background server: systemd user service or Flatpak portal
   sources.py        local folders + on-demand SMB mounts
   webremote.py      phone web server + JSON API (+ remote.html)
