@@ -773,3 +773,49 @@ def test_server_diagnostics_over_admin_channel(session, monkeypatch):
         assert source_admin.request("127.0.0.1", stale, "diagnostics")["ok"] is False
     finally:
         source_admin.close(handle)
+
+
+def test_hand_edited_non_digit_pin_is_not_an_empty_pin(session, tls, monkeypatch):
+    """Pairing once reduced codes to their digits, so a hand-edited PIN with
+    none ("secret") paired with any digit-free guess on the first try."""
+    from vizgui import server_client
+    monkeypatch.setattr(server_client, "LOCAL_HOSTS", ())
+    monkeypatch.setitem(config.CFG["web"], "pin", "secret")
+    assert _remote(session, tls).secure_pair("pin", "x") == {"ok": False}
+    assert _remote(session, tls).secure_pair("pin", "letmein") == {"ok": False}
+    assert _remote(session, tls).secure_pair("pin", "secret") == {"ok": True}
+
+
+def test_non_ascii_secrets_are_refused_not_crashed_on(session, tls, monkeypatch):
+    """compare_digest raises TypeError for non-ASCII str: every check that sees
+    a client-chosen value must still answer, and answer no."""
+    import urllib.error
+    from vizgui import securelink
+    monkeypatch.setitem(config.CFG["web"], "pin", "123456")
+    pinned = securelink.opener(tls.fingerprint)
+
+    def post(url, body, headers=None):
+        req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={
+            "Content-Type": "application/json", **(headers or {})})
+        with (pinned.open(req, timeout=3) if url.startswith("https")
+              else urllib.request.urlopen(req, timeout=3)) as response:
+            return json.loads(response.read())
+
+    secure = f"https://127.0.0.1:{tls.server_port}"
+    plain = f"http://127.0.0.1:{session.client().port}"
+    exchange = securelink.ClientExchange("pin", "123456", tls.fingerprint)
+    for confirm in ("é", "\ud800"):
+        started = post(secure + "/api/secure/pair", {"step": "start", **exchange.start()})
+        assert started["ok"] is True
+        assert post(secure + "/api/secure/pair", {"step": "finish", "id": started["id"],
+                                                  "confirm": confirm}) == {
+            "ok": False, "error": "Pairing failed"}
+    for pin in ("é", "\ud800"):
+        assert post(plain + "/api/pair", {"pin": pin})["ok"] is False
+    with pytest.raises(urllib.error.HTTPError) as denied:
+        urllib.request.urlopen(urllib.request.Request(
+            plain + "/api/server", headers={"X-Viz-Token": "é"}), timeout=3)
+    assert denied.value.code == 401
+    with pytest.raises(urllib.error.HTTPError) as denied:
+        post(secure + "/api/admin", {"action": "list"}, {"X-Viz-Admin": "é"})
+    assert denied.value.code == 401

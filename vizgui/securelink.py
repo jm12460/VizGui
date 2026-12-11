@@ -26,6 +26,8 @@ import ssl
 import tempfile
 import threading
 import time
+import unicodedata
+import urllib.error
 import urllib.request
 
 from .paths import log
@@ -70,9 +72,34 @@ M = _hash_to_group(b"M")
 N = _hash_to_group(b"N")
 
 
+def normalize_code(code):
+    """A pairing code as typed: spaces and dashes don't matter, and full-width
+    digits are digits. Everything else counts, so a hand-edited code such as
+    "secret" is not the same code as an empty one."""
+    text = unicodedata.normalize("NFKC", str(code))
+    return "".join(c for c in text if not c.isspace() and c != "-")
+
+
 def _password_scalar(kind, code):
-    digits = "".join(c for c in str(code) if c.isdigit())
-    return _expand(b"w|" + kind.encode() + b"|" + digits.encode(), ELEMENT_BYTES + 64) % Q
+    code = normalize_code(code)
+    if not code:
+        raise ValueError("Enter the code")
+    return _expand(b"w|" + kind.encode() + b"|" + code.encode("utf-8", "surrogatepass"),
+                   ELEMENT_BYTES + 64) % Q
+
+
+def _blinded(e):
+    """An exponent equivalent to e for elements of the order-Q subgroup, with a
+    random multiple of Q added: pow's running time then no longer depends only
+    on the code (RFC 9382 section 7 asks for code-independent timing)."""
+    return e % Q + secrets.randbits(64) * Q
+
+
+def same_secret(a, b):
+    """Constant-time equality for secrets that may hold any text: headers and
+    JSON can carry non-ASCII, which compare_digest refuses for str."""
+    return hmac.compare_digest(str(a).encode("utf-8", "surrogatepass"),
+                               str(b).encode("utf-8", "surrogatepass"))
 
 
 def _element(value):
@@ -114,7 +141,7 @@ class ClientExchange:
         self.kind, self.fingerprint = kind, fingerprint
         self._w = _password_scalar(kind, code)
         self._x = secrets.randbelow(Q - 1) + 1
-        self.t = pow(G, self._x, P) * pow(M, self._w, P) % P
+        self.t = pow(G, self._x, P) * pow(M, _blinded(self._w), P) % P
 
     def start(self):
         return {"kind": self.kind, "t": format(self.t, "x")}
@@ -124,9 +151,9 @@ class ClientExchange:
             s = _element(reply.get("s"))
         except (ValueError, AttributeError):
             return None
-        k = pow(s * pow(N, -self._w, P) % P, self._x, P)
+        k = pow(s * pow(N, _blinded(-self._w), P) % P, self._x, P)
         mine, theirs = _confirmations(self.kind, self.fingerprint, self.t, s, k, self._w)
-        if not hmac.compare_digest(str(reply.get("confirm", "")), theirs):
+        if not same_secret(reply.get("confirm", ""), theirs):
             return None
         return mine
 
@@ -137,8 +164,8 @@ def server_reply(kind, code, fingerprint, t_hex):
     t = _element(t_hex)
     w = _password_scalar(kind, code)
     y = secrets.randbelow(Q - 1) + 1
-    s = pow(G, y, P) * pow(N, w, P) % P
-    k = pow(t * pow(M, -w, P) % P, y, P)
+    s = pow(G, y, P) * pow(N, _blinded(w), P) % P
+    k = pow(t * pow(M, _blinded(-w), P) % P, y, P)
     client, server = _confirmations(kind, fingerprint, t, s, k, w)
     return {"s": format(s, "x"), "confirm": server}, client
 
@@ -236,15 +263,32 @@ class PinnedHTTPSHandler(urllib.request.HTTPSHandler):
             def connect(self):
                 super().connect()
                 seen = fingerprint(self.sock.getpeercert(binary_form=True))
-                if not hmac.compare_digest(seen, pinned):
+                if not same_secret(seen, pinned):
                     self.sock.close()
                     raise CertificateChanged("server certificate changed")
 
         return self.do_open(Connection, req, context=self._context)
 
 
+class RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect. urllib would copy every custom header (the
+    playback and admin tokens) onto the new request, even to plain HTTP or
+    another host. VizGui servers never redirect, so a redirect surfaces as an
+    HTTPError instead."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class _RefusePlainHTTP(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        raise urllib.error.URLError("plain HTTP refused on the encrypted link")
+
+
 def opener(pinned):
-    return urllib.request.build_opener(PinnedHTTPSHandler(pinned))
+    """urllib opener that only talks HTTPS to the server with this
+    certificate, and never follows redirects."""
+    return urllib.request.build_opener(PinnedHTTPSHandler(pinned), RefuseRedirects(),
+                                       _RefusePlainHTTP())
 
 
 # ── server side: TLS listener and pending exchanges ─────────────────────────

@@ -6,6 +6,23 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+- **Tokens never follow a redirect.** Python's urllib copied the playback and
+  admin tokens onto any redirected request, even to plain HTTP or another
+  host. Desktop requests to a VizGui server now refuse every redirect (VizGui
+  servers never send one), and the encrypted link can no longer make plain
+  HTTP requests at all.
+- **Hand-edited pairing codes:** pairing reduced codes to their digits, so a
+  code edited to contain none (e.g. `secret`) paired with any digit-free
+  guess. Codes now ignore only spaces and dashes. Digit codes derive exactly
+  what they did before, so existing pairings and older desktops are
+  unaffected, and full-width digits now count as digits.
+- **Non-ASCII tokens, PINs and confirmations** are refused instead of crashing
+  the request (`compare_digest` raises for non-ASCII text).
+- **Pairing timing:** exponents that depend on the code are blinded with a
+  random multiple of the group order, so their running time no longer depends
+  only on the code (RFC 9382 section 7).
+
 ## [0.6.1] - 2026-12-11
 
 Headline: **security fixes** for phone and desktop pairing, an experimental
