@@ -103,3 +103,25 @@ def _hang_watchdog():
     faulthandler.cancel_dump_traceback_later()
     if target:
         out.close()
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _garbage_collected_on_main_thread():
+    """As in the app (qtasync.collect_garbage_on_gui_thread): automatic cycle
+    collection off, so it never runs on a Qt worker thread and deadlocks with
+    the GUI thread over Qt's connection lock (seen in CI on Python 3.12)."""
+    import gc
+    gc.disable()
+    yield
+    gc.enable()
+
+
+@pytest.fixture(autouse=True)
+def _collect_after_each_test():
+    """Collect on the main thread between tests, when the usual thresholds
+    say it's due (the app's timer does the same check)."""
+    import gc
+    yield
+    limits, counts = gc.get_threshold(), gc.get_count()
+    if counts[0] > limits[0]:
+        gc.collect(2 if counts[2] > limits[2] else 1 if counts[1] > limits[1] else 0)

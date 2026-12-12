@@ -12,6 +12,8 @@ def main():
     apply_startup()
 
     app = QApplication([])
+    from .qtasync import collect_garbage_on_gui_thread
+    collect_garbage_on_gui_thread(app)      # avoids a GIL / Qt-lock deadlock
 
     # Identity shared by KDE taskbar, desktop launcher, and Qt windows.
     app.setApplicationName("vizgui")
