@@ -818,8 +818,8 @@ Declare the limited beta ready when every box is ticked.
       changes and weekly. Passed locally (podman) on Debian 13, Ubuntu 25.10,
       Fedora and Arch; Ubuntu 24.04 and Debian 12 refuse with instructions as
       intended.
-- [ ] The installer workflow has passed once on GitHub (it can't until it's
-      pushed).
+- [x] The installer workflow passes on GitHub (Installer #2: all six
+      distros).
 - [x] Fedora: a failed `dnf install` stops the installer with a clear message
       (P1-11). RPM Fusion's ffmpeg is kept rather than conflicting with
       ffmpeg-free.
