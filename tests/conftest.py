@@ -97,7 +97,8 @@ def _hang_watchdog():
     # afterwards (VIZGUI_HANG_LOG); locally the dump goes to the terminal.
     target = os.environ.get("VIZGUI_HANG_LOG")
     out = open(target, "w") if target else sys.__stderr__
-    faulthandler.dump_traceback_later(120, exit=True, file=out)
+    seconds = int(os.environ.get("VIZGUI_HANG_SECONDS", "120"))
+    faulthandler.dump_traceback_later(seconds, exit=True, file=out)
     yield
     faulthandler.cancel_dump_traceback_later()
     if target:
