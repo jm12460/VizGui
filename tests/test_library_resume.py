@@ -222,7 +222,7 @@ def test_empty_state_waits_for_a_first_scan(monkeypatch):
         def overview(self, refresh=False):
             return dict(answer)
     monkeypatch.setattr(ui_library, "run_async", lambda fn, done: done(fn()))
-    monkeypatch.setattr(ui_library.QTimer, "singleShot", lambda ms, fn: None)
+    monkeypatch.setattr(ui_library.QTimer, "singleShot", lambda *a: None)
     view = ui_library.LibraryView(Provider())
     view.load()
     assert view.empty.isHidden(), "not 'No videos found' while still scanning"

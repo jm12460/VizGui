@@ -628,7 +628,7 @@ def test_library_view_reloads_after_background_scan(monkeypatch):
     timers = []
     monkeypatch.setattr(ui_library, "run_async", lambda fn, done: done(fn()))
     monkeypatch.setattr(ui_library.QTimer, "singleShot",
-                        lambda ms, fn: timers.append((ms, fn)))
+                        lambda ms, *ctx_fn: timers.append((ms, ctx_fn[-1])))
     view = ui_library.LibraryView(Provider())
     view.load()
     assert calls == [False] and len(timers) == 1
