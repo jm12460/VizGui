@@ -76,3 +76,11 @@ def _library_scans_inline(monkeypatch):
     from vizgui import library
     monkeypatch.setattr(library.LIBRARY, "_background_first", False)
     monkeypatch.setattr(library.LIBRARY, "_spawn", lambda job: job())   # no threads
+
+
+@pytest.fixture(autouse=True)
+def _history_notices_reset(monkeypatch):
+    """A damaged-history notice from one test must not pop up in another."""
+    from vizgui import history
+    monkeypatch.setattr(history, "on_damaged", None)
+    monkeypatch.setattr(history, "DAMAGED", [])

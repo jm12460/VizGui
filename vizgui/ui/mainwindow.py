@@ -1,7 +1,7 @@
 """The main window: ties media browsing, casting, transport, polling, the phone
 remote, and status together."""
 import os
-from PySide6.QtCore import Qt, QTimer, QDir, QModelIndex, QSize
+from PySide6.QtCore import Qt, QTimer, QDir, QModelIndex, QObject, QSize, Signal
 from PySide6.QtGui import QPixmap, QImage, QPainter, QColor
 from PySide6.QtWidgets import (
     QWidget, QMainWindow, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -60,6 +60,12 @@ def qr_pixmap(data, box=8, border=3):
 
 UPDATE_CHECK_DELAY_MS = 8000     # after startup settles
 HANDOFF_POLL_MS = 3000   # check for a VizGui server waiting for our port
+
+class _HistoryNotice(QObject):
+    """Carries 'history was set aside' from whichever thread found it to the
+    window (a queued signal), so the user hears about it, not just the log."""
+    damaged = Signal(str)
+
 
 class _HideWhenEmpty(QLabel):
     """A status line that takes no space while it has nothing to say."""
@@ -328,6 +334,14 @@ class MainWindow(QMainWindow):
         self.b_missing.clicked.connect(self._show_missing_tools)
         self.b_missing.hide()
         self.statusBar().addPermanentWidget(self.b_missing)
+
+        # Watch history is local: tell the user if it had to be set aside.
+        if not self.connected_mode:
+            self._history_notice = _HistoryNotice(self)
+            self._history_notice.damaged.connect(self._history_damaged)
+            history.on_damaged = self._history_notice.damaged.emit
+            for kept in history.take_damaged():     # found before this window
+                QTimer.singleShot(0, lambda kept=kept: self._history_damaged(kept))
 
         # ---- playback updates ----
         if self.connected_mode:
@@ -951,6 +965,13 @@ class MainWindow(QMainWindow):
             self.b_missing.setAccessibleName(f"Missing tools: {names}. Show how to fix")
             log.warning("health: missing tools: %s", miss)
         self.b_missing.setVisible(bool(miss))
+
+    def _history_damaged(self, kept):
+        self._status("Watch history was damaged; VizGui started a new one", 15000)
+        message(self, "Watch history was reset",
+                "VizGui's watch history file was damaged, so VizGui started a new "
+                "one. Resume points saved before now are in the old file, kept "
+                f"here:\n\n{kept}\n\nNothing else is affected.", QMessageBox.Warning)
 
     def _show_missing_tools(self):
         if self._missing_tools:

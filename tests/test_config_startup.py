@@ -19,21 +19,27 @@ with patch.object(paths, "CONFIG_PATH", CONFIG_FILE):
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QMessageBox
 
-    original_message = app_module.message
+    # The error is now a dialog with a way forward (P2-10: open the folder,
+    # or set the file aside and start fresh); the checks below are the same:
+    # it explains the problem, is not modal, and leaving it keeps the file.
+    original_dialog = app_module.config_error_dialog
 
-    def show_error(parent, title, message, icon, finished):
-        assert title == "VizGui Configuration Error"
-        assert "invalid JSON" in message
-        assert "left untouched" in message
-        assert chr(10) * 2 in message
-        assert chr(92) + "n" not in message
-        assert icon == QMessageBox.Critical
-        dialog = original_message(parent, title, message, icon, finished)
-        assert not dialog.isModal()
-        QTimer.singleShot(0, dialog.accept)
+    def show_error(exc, path):
+        dialog = original_dialog(exc, path)
+        text = dialog.informativeText()
+        assert "invalid JSON" in text
+        assert "left untouched" in text
+        assert chr(10) * 2 in text
+        assert chr(92) + "n" not in text
+        assert dialog.icon() == QMessageBox.Critical
+
+        def leave():
+            assert not dialog.isModal()          # as shown by show_dialog
+            dialog.escapeButton().click()        # Quit
+        QTimer.singleShot(0, leave)
         return dialog
 
-    with patch.object(app_module, "message", show_error):
+    with patch.object(app_module, "config_error_dialog", show_error):
         assert app_module.main() == 1
 """
 

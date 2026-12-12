@@ -48,6 +48,11 @@ checkout and refreshes the launcher and icons, but skips dependencies and never
 restarts a running server. (A plain `git pull` updates only the source. For a
 custom location, set `VIZGUI_DEST` to the checkout path.)
 
+The installer downloads go-chromecast 0.3.4 for your processor (x86-64, ARM64
+or 32-bit x86) and checks it against the release's published SHA-256 sum.
+There's no build for 32-bit ARM (older Raspberry Pi OS); VizGui still installs
+there and plays to VLC.
+
 ### Flatpak (any distro)
 
 Install from VizGui's own Flatpak repository; updates then come through
@@ -86,6 +91,12 @@ tested; please report problems with the report from Setup → **Copy
 diagnostics…** (the Start menu's **VizGui logs** works even if the app won't
 start). The background server is Linux-only.
 
+The first time the phone remote starts, Windows Defender Firewall may ask
+whether VizGui can use the network: choose **Allow** for private networks. If
+you chose Cancel, run the command shown in Setup → Phone Remote from an
+**Administrator** terminal (right-click Terminal or Command Prompt → Run as
+administrator).
+
 ### Other distros / manual
 
 Install `python3`, `ffmpeg`, `vlc`, `playerctl`, `gvfs` (for SMB) and the
@@ -105,8 +116,9 @@ the firewall command for your system. No config files to edit by hand.
 - **Test connection** (Setup) checks that each TV answers and each folder or
   NAS share opens, with a plain-English fix for anything that fails.
 - **Phone remote:** scan the QR code in Setup → Phone Remote.
-- **Something wrong?** Setup → **Copy diagnostics…** makes a redacted report to
-  attach to a bug report; **Open logs folder** opens the logs.
+- **Something wrong?** See [Troubleshooting](#troubleshooting). Setup → **Copy
+  diagnostics…** makes a redacted report to attach to a bug report; the window
+  it opens also has **Open logs folder**.
 
 ## Features
 
@@ -159,6 +171,79 @@ the firewall command for your system. No config files to edit by hand.
   lets anyone who has it fetch that one file for six hours or until VizGui
   closes.
 
+## Troubleshooting
+
+**The phone can't open the remote page.**
+- The phone must be on the same Wi-Fi as the computer, not a guest network
+  (those keep devices apart) and not a VPN, on either the phone or the
+  computer.
+- The computer's firewall blocks the page by default. Setup → Phone Remote
+  shows the one command that allows only your home network.
+- If the page opened before and now says it can't reach VizGui, check that
+  VizGui (or its background server) is still running. The page reconnects by
+  itself.
+
+**No TV found.**
+- A "Missing: go-chromecast" warning in the status bar means casting isn't
+  installed yet. Click it for the fix.
+- The TV or Chromecast must be on, and on the same network (not a guest
+  network).
+- TVs are found with mDNS (UDP port 5353), which some firewalls block. With
+  ufw: `sudo ufw allow 5353/udp`. With firewalld:
+  `sudo firewall-cmd --permanent --add-service=mdns && sudo firewall-cmd --reload`.
+- Then click **Scan for Cast devices** in Setup → Playback targets. The message
+  says whether the scan failed, timed out, or found nothing.
+
+**A NAS share won't open.**
+- **Setup → Test connection** says which step failed.
+- Check the user name and password. Leave Domain empty unless your NAS uses one
+  (often `WORKGROUP`). For a share without a password, tick **Connect as
+  guest**.
+- Very old NAS models that only speak SMB1 don't work with current Linux; turn
+  on SMB2 or SMB3 on the NAS.
+
+**The library takes a long time to appear.**
+- The first scan of a large NAS can take a while. Titles appear as they're
+  found ("Scanning NAS… 1,240 shows and movies so far").
+- If VizGui closes or the NAS drops out, the scan carries on from where it
+  stopped next time.
+- "isn't responding" means the share stopped answering. Check the NAS and the
+  network.
+
+**Video stutters, has no sound, or the TV shows a black screen.**
+- VizGui converts what the TV can't play, which needs a fast enough computer.
+- If the TV stays black on a 4K or HDR file, use **Retry at 1080p from
+  earlier** in Now Playing.
+- Stutter over Wi-Fi is usually bandwidth. Try a wired connection for the
+  computer or the TV.
+
+**The window is too big for the screen, or text is too small.** Setup →
+**Appearance** sets the scale. The window adapts down to 1080p at 200%.
+
+### Reporting a problem
+
+Setup → **Copy diagnostics…** copies a report with passwords, tokens and PINs
+removed. Open an [issue](https://github.com/jm12460/VizGui/issues) and paste
+it, with what you did and what happened. If VizGui won't start, attach the
+newest log from the folder in [Files and logs](#files-and-logs).
+
+## Uninstall
+
+- **Linux install script:** `bash ~/Projects/vizgui/install.sh --uninstall`.
+  It removes:
+  - the menu entry, launcher and icons;
+  - the background server, if VizGui installed it. A service file you wrote
+    yourself is stopped but kept.
+
+  It keeps the app folder, your settings and go-chromecast, and prints the
+  commands to delete them. Packages from your package manager are left alone.
+- **Flatpak:** `flatpak uninstall --user io.github.jm12460.VizGui`. Add
+  `--delete-data` to remove its settings too.
+- **Windows:** Settings → Apps → VizGui → Uninstall, or Start menu → Uninstall
+  VizGui. Your settings in `%APPDATA%\vizgui` are kept; delete that folder to
+  remove them.
+- **pipx:** `pipx uninstall vizgui`.
+
 ## Headless server (Linux)
 
 VizGui can also run as a background server that keeps casting without a
@@ -192,6 +277,8 @@ reconnection and recovery.
   ([how pairing works](docs/PAKE_DECISION.md)).
 - Phones can only control playback, and saved SMB passwords are never sent to
   any client.
+- Found a security problem? Please report it privately: see
+  [SECURITY.md](SECURITY.md).
 
 ## Appearance and accessibility
 

@@ -35,7 +35,8 @@ P1-10 are fixed, with automated tests. Still open before a limited beta:
 | 2 | P1-1, P1-2, P1-3, P1-5, P1-6 | Fixed, uncommitted. |
 | 3 | P1-4, P1-7, P1-8, P1-9, P1-10, plus P2-1, P2-2, P2-3 | Fixed, uncommitted. |
 | Field fix | Large NAS library: slow loads, Rescan greyed out, first scan lost on restart | Fixed, uncommitted (`library-speed.patch`, `resumable-scan.patch`). |
-| Later | P1-11 to P1-14, other P2 items | Not started; see the checklist. |
+| 4 | P1-11, P1-12, P1-13, P1-14, P2-10 | Done (2026-12-12); manual checks remain. |
+| Later | Other P2 items | Not started; see the checklist. |
 
 **Field fix: a ~15 TB library on a NAS (standalone client).**
 
@@ -649,6 +650,16 @@ buttons (`tests/test_helpers.py`).
     Windows.
 - **Complexity:** M. Use the existing fake-command harness in
   `tests/test_installer_update.py`.
+- **Status: fixed.**
+  - **Fedora:** a failed `dnf` stops with the command to retry.
+  - **go-chromecast:** pinned to v0.3.4, picked by `uname -m` (x86-64,
+    ARM64, i386) and checked against its published SHA-256. 32-bit ARM gets
+    a message and still installs, with VLC only.
+  - **Existing folder:** a non-git folder at the install path is refused
+    before anything is installed.
+  - **`--uninstall`:** added.
+  - **Tests:** `tests/test_installer_robustness.py` (12 tests, 11 fail on
+    the old script); container runs on five distros.
 
 ### P1-12. Windows phone-remote setup
 
@@ -662,6 +673,8 @@ buttons (`tests/test_helpers.py`).
   - Say "Run in an Administrator terminal" on Windows.
   - Mention the Defender prompt in the README.
 - **Complexity:** S. Manual: a fresh Windows 10/11 install.
+- **Status: fixed** (Setup's hint and the README; tested by text). Manual: a
+  fresh Windows install.
 
 ### P1-13. Documentation gaps for testers
 
@@ -680,6 +693,7 @@ buttons (`tests/test_helpers.py`).
 - **Fix:** add short Troubleshooting and Uninstall sections, and reword the
   logs sentence.
 - **Complexity:** S.
+- **Status: fixed** (README).
 
 ### P1-14. Before the public showcase: security contact and issue templates
 
@@ -694,6 +708,8 @@ buttons (`tests/test_helpers.py`).
     Copy diagnostics output.
 - **Complexity:** S. Optional for a small invite-only beta; needed before the
   public showcase.
+- **Status: files added.** Private vulnerability reporting still needs turning
+  on in the repository settings.
 
 ---
 
@@ -710,7 +726,7 @@ buttons (`tests/test_helpers.py`).
 | P2-7 | Raw errors shown to users: "phone remote off ([Errno 98] Address already in use)" and "Command ['gio', 'mount', …] timed out after 30 seconds". | `mainwindow.py` web server start; `platforms/linux.py:75-95` | Translate the common errno and `TimeoutExpired` cases into plain sentences. | S |
 | P2-8 | No keyboard shortcuts for playback (Space, ←/→ seek, Ctrl+, for Setup). Desktop transport buttons are glyph-only, with a tooltip but no accessible name. | `ui/remote.py`, `mainwindow.py`; no `QShortcut` anywhere | Add `QShortcut`s and `setAccessibleName`. | M |
 | P2-9 | **Half done (stage 3):** polling pauses while hidden. Was: the phone polls every 1.5 s even when the tab is hidden (battery). Season chips are about 33 px tall (under the 44 px touch-target guideline). | `remote.html:615`, `#seasons button` | Pause on `visibilitychange`; add padding. | S |
-| P2-10 | A corrupt `config.json` correctly stops startup without touching the file, but offers no way forward. | `app.py` configuration-error dialog | Add "Open config folder" and "Move it aside and start fresh" buttons. | S–M |
+| P2-10 | **Done (stage 4):** config error offers Open settings folder / Set it aside and start fresh / Quit; damaged history shows a notice. Was: a corrupt `config.json` correctly stops startup without touching the file, but offers no way forward. | `app.py` configuration-error dialog | Add "Open config folder" and "Move it aside and start fresh" buttons. | S–M |
 
 ---
 
@@ -796,18 +812,26 @@ Declare the limited beta ready when every box is ticked.
 - [x] P0-1 code fix: split PySide6 packages, or a clear Flatpak/pipx
       fallback. Checked once by hand in Debian 13 and Ubuntu 24.04
       containers, including the pipx route.
-- [ ] Repeatable CI job running the apt and dnf branches in clean Debian,
-      Ubuntu and Fedora containers (not done: stage 1 was a one-off local
-      check).
-- [ ] Fedora: a failed `dnf install` stops the installer instead of carrying
-      on (`|| true`, P1-11).
-- [ ] Full install checked on Arch and Fedora (only package names were
-      checked).
+- [x] Repeatable install check: `packaging/ci/install-check.sh` installs
+      with `install.sh` in a fresh container, starts VizGui offscreen and
+      uninstalls. `.github/workflows/installer.yml` runs it on installer
+      changes and weekly. Passed locally (podman) on Debian 13, Ubuntu 25.10,
+      Fedora and Arch; Ubuntu 24.04 and Debian 12 refuse with instructions as
+      intended.
+- [ ] The installer workflow has passed once on GitHub (it can't until it's
+      pushed).
+- [x] Fedora: a failed `dnf install` stops the installer with a clear message
+      (P1-11). RPM Fusion's ffmpeg is kept rather than conflicting with
+      ffmpeg-free.
+- [x] Full install checked on Arch and Fedora (containers: install, start,
+      uninstall).
 - [ ] Flatpak installs from the repository and plays to a real TV on GNOME and
       on KDE.
 - [ ] The Windows installer installs, starts and casts on a clean Windows 11
       VM; uninstall leaves only settings (as documented).
-- [ ] An uninstall path is documented for every install method (P1-11, P1-13).
+- [x] An uninstall path for every install method: `install.sh --uninstall`
+      (keeps the app folder and settings, prints how to delete them), and a
+      README section for Flatpak, Windows and pipx.
 
 **First run**
 - [x] P0-2 fixed: a missing tool is visible without hovering, and stays
@@ -827,8 +851,10 @@ Declare the limited beta ready when every box is ticked.
 - [x] P1-6 fixed: damaged history is kept aside, never overwritten; saves
       are atomic (automated tests). Damaged config was already refused
       without being touched.
-- [ ] Damaged history and config are explained in the app, not only in the
-      log and diagnostics (P2-10).
+- [x] Damaged history and config are explained in the app (P2-10). A
+      damaged config offers Open settings folder / Set it aside and start
+      fresh (old file kept) / Quit. Damaged history shows a one-time notice
+      with the kept file's path.
 - [x] P1-7 fixed; the phone shows a disconnected state within about 5 s of
       the server going away, and recovers by itself (automated, mocked
       network).
@@ -851,13 +877,19 @@ Declare the limited beta ready when every box is ticked.
       Orca or NVDA, VoiceOver and TalkBack.
 
 **Support**
-- [ ] P1-13: Troubleshooting section published.
-- [ ] Beta testers know how to send Copy diagnostics, and where.
-- [ ] Full suite plus `git diff --check` clean; CHANGELOG lists the beta
+- [x] P1-13: README Troubleshooting covers the phone page, TV discovery
+      (mDNS), NAS logins, large libraries, playback and scaling.
+- [x] Beta testers know how to send Copy diagnostics, and where (README
+      "Reporting a problem" and the bug-report form).
+- [ ] Testers have been told where to report (send them the issues link).
+- [x] Full suite plus `git diff --check` clean; CHANGELOG lists the beta
       fixes.
 
 **Before the public showcase (beyond the limited beta)**
-- [ ] P1-14: `SECURITY.md` and issue templates.
+- [x] P1-14: `SECURITY.md` and issue templates (bug form asks for install
+      method, system and diagnostics).
+- [ ] GitHub private vulnerability reporting turned on (SECURITY.md links to
+      it; it's off).
 - [x] P2 naming and visual polish (P2-1, P2-2, P2-3) done.
 - [ ] README and store screenshots retaken after the visual changes.
 - [ ] Beta feedback triaged; no open P0/P1.
