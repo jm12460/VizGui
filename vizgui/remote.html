@@ -383,7 +383,7 @@ async function openSettings(){const d=await api('/api/status');if(d.__401)return
 function closeSettings(){$('settings').classList.remove('on');}
 async function scanCast(){const box=$('devs');box.replaceChildren(msgDiv('Scanning…'));
  const d=await api('/api/scan');const devs=(d&&d.devices)||[];
- if(!devs.length){box.replaceChildren(msgDiv("No TVs found. Make sure it's on and on the same Wi-Fi."));return;}
+ if(!devs.length){box.replaceChildren(msgDiv((d&&d.message)||"No TVs found. Make sure it's on and on the same Wi-Fi."));return;}
  box.replaceChildren();
  for(const v of devs){const b=document.createElement('button');b.textContent=`📺 ${v.name} (${v.addr})`;
   b.addEventListener('click',()=>addCast(v));box.appendChild(b);}}

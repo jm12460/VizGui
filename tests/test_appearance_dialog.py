@@ -81,7 +81,7 @@ remote = Mock(snapshot={"server": {"id": "s"}})
 remote.client.manage_sources = manage
 sync = lambda fn, done=None: done(fn()) if done else fn()
 with patch("vizgui.ui.dialogs.run_async", side_effect=sync), \\
-     patch("vizgui.ui.dialogs.scan_cast_devices", return_value=[]), \\
+     patch("vizgui.ui.dialogs.discover_cast_devices", return_value={"devices": [], "error": None, "message": ""}), \\
      patch("vizgui.ui.dialogs.save_config", side_effect=AssertionError("local config saved")), \\
      patch("vizgui.ui.dialogs.save_appearance"):
     dlg = SetupDialog(server=remote)
@@ -134,7 +134,7 @@ remote.client.token = "old-token"
 shown = []
 sync = lambda fn, done=None: done(fn()) if done else fn()
 with patch("vizgui.ui.dialogs.run_async", side_effect=sync), \\
-     patch("vizgui.ui.dialogs.scan_cast_devices", return_value=[]), \\
+     patch("vizgui.ui.dialogs.discover_cast_devices", return_value={"devices": [], "error": None, "message": ""}), \\
      patch("vizgui.ui.dialogs.save_config", side_effect=AssertionError("local config saved")), \\
      patch("vizgui.ui.dialogs.save_appearance"), \\
      patch("vizgui.ui.dialogs.message", side_effect=lambda *a, **k: shown.append(a[2])):

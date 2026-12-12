@@ -6,10 +6,11 @@ not the one it was last played on. Pure logic (path-injectable) so it's testable
 """
 import json
 import os
+import tempfile
 import time
 import uuid
 
-from .paths import CONFIG_DIR
+from .paths import CONFIG_DIR, log
 
 HISTORY_PATH = os.path.join(CONFIG_DIR, "history.json")
 CURRENT_PATH = os.path.join(CONFIG_DIR, "current_playback.json")
@@ -22,24 +23,99 @@ def _path():
     return HISTORY_PATH
 
 
-def load():
+def _read():
+    """-> (history, writable). A damaged history file is moved aside (kept,
+    never overwritten) and reading starts empty; nothing is guessed back. If
+    the file exists but can't be read or moved, ``writable`` is False and
+    callers must not save over it."""
+    path = _path()
     try:
-        with open(_path()) as f:
-            d = json.load(f)
-        return d if isinstance(d, dict) else {}
-    except Exception:
-        return {}
+        with open(path, "rb") as f:
+            raw = f.read()
+    except FileNotFoundError:
+        return {}, True
+    except OSError as exc:
+        log.warning("history: can't read %s (%s); not saving over it", path, exc)
+        return {}, False
+    try:
+        d = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        d = None
+    if isinstance(d, dict):
+        return d, True
+    return {}, _preserve_damaged(path)
+
+
+def _preserve_damaged(path):
+    """Rename a damaged history file to history.json.damaged-<time>[-n]."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for n in range(100):
+        kept = f"{path}.damaged-{stamp}" + (f"-{n}" if n else "")
+        if os.path.lexists(kept):
+            continue
+        try:
+            os.rename(path, kept)
+        except FileNotFoundError:
+            return True       # another VizGui process moved it aside first
+        except OSError as exc:
+            log.warning("history: %s is damaged and couldn't be moved aside (%s); "
+                        "not saving over it", path, exc)
+            return False
+        log.warning("history: %s was damaged; kept it as %s and started a new "
+                    "history (earlier resume points are in that file)", path, kept)
+        return True
+    return False
+
+
+def load():
+    return _read()[0]
+
+
+def write_json(path, data):
+    """Atomically replace ``path`` with ``data`` as JSON: a unique temporary
+    file in the same folder, flushed to disk, then renamed over the old file.
+    A crash or error at any point leaves the previous file intact. Raises."""
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".",
+                               suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=0)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    _fsync_dir(directory)
+
+
+def _fsync_dir(directory):
+    """Make the rename itself durable (POSIX; not possible on Windows)."""
+    if os.name == "nt":
+        return
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def _save(d):
     try:
-        os.makedirs(os.path.dirname(_path()), exist_ok=True)
-        tmp = _path() + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(d, f, indent=0)
-        os.replace(tmp, _path())
-    except Exception:
-        pass
+        write_json(_path(), d)
+    except (OSError, TypeError, ValueError) as exc:
+        log.warning("history: couldn't save %s (%s); the previous file is unchanged",
+                    _path(), exc)
 
 
 def record(path, pos, dur, title="", now=None):
@@ -48,7 +124,9 @@ def record(path, pos, dur, title="", now=None):
         return
     key = os.path.abspath(path)
     pos, dur = int(pos or 0), int(dur or 0)
-    d = load()
+    d, writable = _read()
+    if not writable:
+        return
     finished = dur > 0 and pos >= dur * _FINISHED
     if pos < _MIN_POS:
         d.pop(key, None)
@@ -83,7 +161,9 @@ def watch_recent(limit=24, exists=os.path.isfile):
 
 def mark_finished(path):
     """Keep a recorded item after a confirmed end with unknown duration."""
-    d = load()
+    d, writable = _read()
+    if not writable:
+        return
     entry = d.get(os.path.abspath(path or ""))
     if entry:
         entry["finished"] = True
@@ -91,13 +171,15 @@ def mark_finished(path):
 
 
 def forget(path):
-    d = load()
-    if d.pop(os.path.abspath(path or ""), None) is not None:
+    d, writable = _read()
+    if writable and d.pop(os.path.abspath(path or ""), None) is not None:
         _save(d)
 
 
 def clear():
-    _save({})
+    _, writable = _read()          # a damaged file is kept aside first
+    if writable:
+        _save({})
 
 
 def set_current(path, title="", resume_base=0):
@@ -105,14 +187,10 @@ def set_current(path, title="", resume_base=0):
     if not path:
         return
     try:
-        os.makedirs(CONFIG_DIR, exist_ok=True)
-        tmp = CURRENT_PATH + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump({"path": os.path.abspath(path), "title": title,
-                       "resume_base": int(resume_base or 0)}, f)
-        os.replace(tmp, CURRENT_PATH)
-    except OSError:
-        pass
+        write_json(CURRENT_PATH, {"path": os.path.abspath(path), "title": title,
+                                  "resume_base": int(resume_base or 0)})
+    except OSError as exc:
+        log.warning("history: couldn't save the current cast (%s)", exc)
 
 
 def current():
@@ -172,14 +250,9 @@ def capture_interrupted(*, replace=False):
              "title": record.get("title") or saved.get("title") or os.path.basename(path),
              "pos": record["pos"]}
     try:
-        os.makedirs(os.path.dirname(_interrupted_path()), exist_ok=True)
-        temporary = _interrupted_path() + ".tmp"
-        with open(temporary, "w", encoding="utf-8") as f:
-            os.chmod(temporary, 0o600)
-            json.dump(entry, f)
-        os.replace(temporary, _interrupted_path())
-    except OSError:
-        pass
+        write_json(_interrupted_path(), entry)       # private (0600) like before
+    except OSError as exc:
+        log.warning("history: couldn't save the interrupted-playback note (%s)", exc)
     return entry
 
 

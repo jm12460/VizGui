@@ -19,6 +19,18 @@ The playback engine, recovery and security work are well covered by tests
 Two P0 items and about a dozen P1 items stand between the current build and a
 limited beta. Most of them are small changes.
 
+## Progress
+
+| Stage | Items | State |
+|---|---|---|
+| 1 | P0-1, P0-2 | Fixed, uncommitted. |
+| 2 | P1-1, P1-2, P1-3, P1-5, P1-6 | Fixed, uncommitted. |
+| 3 | P1-4, P1-7, P1-8, P1-9, P1-10 | Not started. |
+| Later | P1-11 to P1-14, P2 | Not started; see the checklist. |
+
+Each item below has a **Status** line that separates what automated tests
+verified from what still needs a person, a real desktop or a real TV.
+
 ## How this was checked
 
 | Method | What it covered |
@@ -144,6 +156,28 @@ can get stuck marked ⚠.
 
 ### P1-1. Setup silently drops discovered or paired TVs on Cancel or ✕
 
+**Status: fixed (stage 2).**
+- **Behaviour:**
+  - Save still saves and closes.
+  - Cancel, Esc, the window's ✕, and closing the main window while Setup is
+    open now ask *Save / Discard / Cancel*, but only if something changed.
+  - The prompt names any TV that was found or paired and isn't saved yet.
+  - Discard writes nothing and leaves the live targets alone.
+- **Verified by tests** (`tests/test_setup_unsaved.py`, offscreen):
+  - Save from the prompt;
+  - Discard;
+  - Cancel (keep editing);
+  - the window's close button;
+  - closing the main window;
+  - no changes, so no prompt;
+  - completed Samsung pairing and in-place Vizio pairing;
+  - connected (server) Setup;
+  - the real non-modal popup path.
+- **Still manual:** the prompt on a real KDE, GNOME and Windows desktop,
+  including window-manager close buttons and Alt+F4.
+- **Unchanged and noted:** saving Setup re-applies the current target (it
+  already did). Discarding never reaches that code.
+
 - **Evidence (code):**
   - These all change only `SetupDialog.targets`:
     - `_autoscan_done`, which auto-adds the one TV it found;
@@ -163,6 +197,11 @@ can get stuck marked ⚠.
 
 ### P1-2. The first-run discovery message names a button that no longer exists
 
+**Status: fixed (stage 2).** The message now reads "✓ Found your TV: <name>.
+Click Save to keep it. To use the remote's power, input and menu keys too,
+select it and click “Pair TV remote…”." A test checks that it names the real
+buttons (`tests/test_helpers.py`).
+
 - **Evidence (code):**
   - `vizgui/helpers.py:53`: "Select it and “Pair SmartCast…” to enable the
     remote."
@@ -173,6 +212,30 @@ can get stuck marked ⚠.
 - **Complexity:** S.
 
 ### P1-3. Cast scan blames the TV when go-chromecast is missing
+
+**Status: fixed (stage 2).**
+- **How the outcomes were told apart:** go-chromecast's source shows that
+  `ls` exits 0 with an `error: no cast devices found` line when it finds
+  nothing. It exits 1 only when discovery itself breaks.
+- **New `chromecast.discover()`** reports one of four outcomes, each with its
+  own message:
+  - *not installed*: explains how to install it for this platform;
+  - *timed out*: says to scan again and report it if it repeats;
+  - *failed*: shows go-chromecast's error, without colour codes;
+  - *ran fine and found nothing*: says to check the TV is on and on the same
+    network.
+- **Where it's shown:** Setup's automatic scan and its Scan button, and the
+  phone's Rescan for TVs (`/api/scan` now includes `error` and `message`).
+- **Verified by tests** (`tests/test_chromecast.py`, `tests/test_helpers.py`,
+  `tests/test_session_api.py`), with go-chromecast's output simulated.
+- **Test assertion changed:** `test_discovery_handles_error_dict` had asserted
+  that a failed scan reads "No Cast devices found", which was this bug. It
+  now asserts that the failure is reported.
+- **Test isolation fix:** an autouse conftest fixture now stubs Setup's
+  discovery, because two existing tests had built Setup with the real scan
+  running.
+- **Still manual:** a real network with no TVs, with a TV, and with
+  multicast blocked; the phone's Rescan on a real phone.
 
 - **Evidence (code):**
   - `scan_cast_devices()` (`vizgui/chromecast.py:52-58`) returns `[]` on any
@@ -206,6 +269,12 @@ can get stuck marked ⚠.
 
 ### P1-5. "New PIN & QR" buttons render as "New PIN  QR"
 
+**Status: fixed (stage 2).** Both buttons use `&&`.
+- **Verified:**
+  - A test checks that no Setup button label (in full Setup or
+    Appearance-only) contains an accidental keyboard-shortcut marker.
+  - The offscreen render shows "New PIN & QR".
+
 - **Evidence (verified, render):** `&` is Qt's mnemonic marker, so the label
   shows "New PIN _QR" (underlined space) or "New PIN  QR".
   - Desktop: `dialogs.py:297,327`.
@@ -215,6 +284,34 @@ can get stuck marked ⚠.
 - **Complexity:** S.
 
 ### P1-6. A corrupt `history.json` is silently replaced, losing all resume points
+
+**Status: fixed (stage 2).**
+- **A damaged history** is renamed to `history.json.damaged-<time>`, so
+  repeats never overwrite each other. This covers:
+  - a truncated file;
+  - an empty file;
+  - garbage bytes;
+  - valid JSON that isn't an object.
+- **What happens next:**
+  - Reading starts with an empty history; earlier resume points aren't
+    guessed back.
+  - The log says where the old file went.
+  - Copy diagnostics lists the kept files.
+- **A history file that exists but can't be read** (permissions) is never
+  written over by record, mark-finished, forget or clear.
+- **Saves:**
+  - Each save writes a unique temporary file, fsyncs it, atomically replaces
+    the old file, then fsyncs the folder.
+  - Any failure leaves the previous file untouched and no temporary file
+    behind.
+  - The current-cast and interrupted-playback notes use the same write.
+- **Verified by tests** (`tests/test_history_safety.py`, 16 tests): each
+  damage type; repeated damage; a permission-denied read for each writer; a
+  crash mid-write; a failed rename; fsync before rename; normal round trips;
+  the diagnostics line.
+- **Still manual:** a real power cut, which can't be simulated in a test.
+- **Limitation:** the desktop doesn't yet show an in-app notice when history
+  was damaged. It is reported only in the log and in diagnostics (see P2-10).
 
 - **Evidence (verified, isolated reproduction):**
   - A truncated history file with two entries, then one
@@ -409,8 +506,11 @@ config):
   (`test_installer_update`, `test_service*`); Windows process handling with
   mocks (`test_windows_processes`).
 
-**Verified in this audit, not yet covered by tests:** P0-2 (warning
-overwritten), P1-4 (minimum size), P1-5 (mnemonic), P1-6 (history wipe), P1-9
+**Found in this audit and now covered by tests:** P0-1, P0-2, P1-1, P1-2,
+P1-3, P1-5 and P1-6 (see each item's Status). Setup's Cast discovery is now
+stubbed for every test, so the suite never runs a real `go-chromecast ls`.
+
+**Found in this audit, not yet covered by tests:** P1-4 (minimum size), P1-9
 (combo-box focus) and P1-10 (contrast). Each fix should add the matching test.
 
 **Needs manual or real-device testing:**
@@ -447,8 +547,16 @@ overwritten), P1-4 (minimum size), P1-5 (mnemonic), P1-6 (history wipe), P1-9
 Declare the limited beta ready when every box is ticked.
 
 **Install and remove**
-- [ ] P0-1 fixed; `install.sh` succeeds in clean Debian trixie, Ubuntu and
-      Fedora containers (CI), and on Arch.
+- [x] P0-1 code fix: split PySide6 packages, or a clear Flatpak/pipx
+      fallback. Checked once by hand in Debian 13 and Ubuntu 24.04
+      containers, including the pipx route.
+- [ ] Repeatable CI job running the apt and dnf branches in clean Debian,
+      Ubuntu and Fedora containers (not done: stage 1 was a one-off local
+      check).
+- [ ] Fedora: a failed `dnf install` stops the installer instead of carrying
+      on (`|| true`, P1-11).
+- [ ] Full install checked on Arch and Fedora (only package names were
+      checked).
 - [ ] Flatpak installs from the repository and plays to a real TV on GNOME and
       on KDE.
 - [ ] The Windows installer installs, starts and casts on a clean Windows 11
@@ -458,8 +566,11 @@ Declare the limited beta ready when every box is ticked.
 **First run**
 - [x] P0-2 fixed: a missing tool is visible without hovering, and stays
       visible.
-- [ ] P1-1, P1-2, P1-3 fixed: the discovered TV survives closing Setup (or the
-      user is asked), and messages name real buttons and real causes.
+- [x] P1-1, P1-2, P1-3 fixed: the discovered TV survives closing Setup (or the
+      user is asked), and messages name real buttons and real causes
+      (automated tests).
+- [ ] The Setup close prompt and the scan messages checked on a real desktop
+      and network.
 - [ ] A person who has never seen VizGui gets from install to playing a file
       on their TV **without reading the README** (watch at least two people
       do it, and note where they hesitate).
@@ -467,8 +578,11 @@ Declare the limited beta ready when every box is ticked.
       with an active firewall.
 
 **Reliability**
-- [ ] P1-6 fixed; corrupt history and config are both preserved and
-      explained.
+- [x] P1-6 fixed: damaged history is kept aside, never overwritten; saves
+      are atomic (automated tests). Damaged config was already refused
+      without being touched.
+- [ ] Damaged history and config are explained in the app, not only in the
+      log and diagnostics (P2-10).
 - [ ] P1-7 fixed; the phone shows a disconnected state within about 5 s of
       the server going away, and recovers by itself.
 - [ ] The real-device network-failure cases above have each been tried once,
@@ -476,7 +590,8 @@ Declare the limited beta ready when every box is ticked.
 
 **Display and accessibility**
 - [ ] P1-4 fixed; the main window fits 1366×768 and 1080p at 150%.
-- [ ] P1-5, P1-8, P1-9, P1-10 fixed.
+- [x] P1-5 fixed.
+- [ ] P1-8, P1-9, P1-10 fixed.
 - [ ] Keyboard-only pass: Setup and the main window can be used without a
       mouse, and the focus is always visible.
 

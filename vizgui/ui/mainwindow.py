@@ -1389,6 +1389,15 @@ class MainWindow(QMainWindow):
         return self.engine.stop()
 
     def closeEvent(self, event):
+        setup = getattr(self, "_setup_dialog", None)
+        if setup is not None and setup.isVisible() and setup.has_unsaved_changes():
+            # Don't drop a found or paired TV with the window: Setup asks
+            # Save / Discard / Cancel, then the user closes VizGui again.
+            event.ignore()
+            setup.raise_()
+            setup.activateWindow()
+            setup.reject()
+            return
         dismiss_dialogs(self)
         if self.observer_controller is not None:
             self.observer_controller.close()

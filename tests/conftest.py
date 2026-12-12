@@ -57,3 +57,12 @@ def _no_update_check(monkeypatch):
     def offline():
         raise OSError("network disabled in tests")
     monkeypatch.setattr(updates, "_fetch", offline)
+
+
+@pytest.fixture(autouse=True)
+def _no_cast_discovery(monkeypatch):
+    """Setup scans for Cast devices when it opens; in tests that scan never
+    reaches the real network (tests that need a scan result stub their own)."""
+    from vizgui.ui import dialogs
+    monkeypatch.setattr(dialogs, "discover_cast_devices",
+                        lambda *a, **k: {"devices": [], "error": None, "message": ""})

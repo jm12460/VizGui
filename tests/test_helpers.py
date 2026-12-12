@@ -85,8 +85,32 @@ def test_discovery_none_found_hint():
 
 
 def test_discovery_handles_error_dict():
+    # A scan that raised (run_async's {"error": text}) is a failure, not "no
+    # TVs": this used to assert "No Cast devices found", which was the
+    # misleading message of beta-readiness P1-3.
     to_add, msg = discovery_plan({"error": "boom"}, [])
-    assert to_add == [] and "No Cast devices found" in msg
+    assert to_add == [] and "No Cast devices found" not in msg
+    assert "failed" in msg and "boom" in msg
+
+
+def test_discovery_reports_why_a_scan_had_no_answer():
+    for kind, text in (("missing", "go-chromecast isn't installed"),
+                       ("timeout", "didn't finish"), ("failed", "failed")):
+        scan = {"devices": [], "error": kind, "message": text + " — what to do"}
+        assert discovery_plan(scan, []) == ([], text + " — what to do")
+
+
+def test_discovery_accepts_a_discover_result():
+    to_add, msg = discovery_plan({"devices": [_TV], "error": None, "message": ""}, [])
+    assert to_add == [_TV] and "Found your TV" in msg
+    assert discovery_plan({"devices": [], "error": None, "message": ""}, [])[1] \
+        .startswith("No Cast devices found")
+
+
+def test_found_tv_message_names_real_buttons():
+    _, msg = discovery_plan([_TV], [])
+    assert "“Pair TV remote…”" in msg and "Save" in msg
+    assert "SmartCast" not in msg
 
 
 def test_discovery_vlc_target_does_not_count_as_cast():
