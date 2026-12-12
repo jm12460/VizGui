@@ -76,3 +76,21 @@ def test_saved_report_ends_with_a_newline(tmp_path):
     path = diagnostics.save_report("line", str(tmp_path / "r.txt"))
     assert open(path, encoding="utf-8").read() == "line\n"
     assert diagnostics.default_report_name().startswith("vizgui-diagnostics-")
+
+
+def test_redact_public_ipv6_but_keep_lan_times_and_macs():
+    text = ("tv 2601:5c0:c100:9a10:1c2e:3ff:fe4a:77b1 url http://[2a02:8071:2b80::1]:8950/ "
+            "lan fe80::1c2e:3ff:fe4a:77b1%eth0 ula fd12:3456:789a::5 lo ::1 "
+            "at 14:48:29 mac aa:bb:cc:dd:ee:ff")
+    out = diagnostics.redact(text, {})
+    assert "2601:5c0" not in out and "2a02:8071" not in out
+    assert out.count("[ip]") == 2
+    for kept in ("fe80::1c2e:3ff:fe4a:77b1", "fd12:3456:789a::5", " ::1 ", "14:48:29",
+                 "aa:bb:cc:dd:ee:ff"):
+        assert kept in out, kept
+
+
+def test_redact_secrets_kept_as_a_list():
+    cfg = {"airplay": {"credentials": ["cred-AAAA1111", "cred-BBBB2222"]}}
+    out = diagnostics.redact("using cred-AAAA1111 then cred-BBBB2222", cfg)
+    assert "cred-" not in out

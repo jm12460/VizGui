@@ -4,7 +4,7 @@ Versions, which tools were found, a summary of the setup (kinds and counts,
 not paths or names), the background service state and the end of the logs.
 Secrets from the config (tokens, PINs, codes, passwords, share logins, API
 keys) are removed, and so are the user name, home folder, host name, e-mail
-addresses and public IP addresses. File names in the log stay, so the report is
+addresses and public IPv4/IPv6 addresses. File names in the log stay, so the report is
 always shown for review before it is copied.
 """
 import concurrent.futures
@@ -25,14 +25,17 @@ SECRET_WORDS = ("token", "pin", "code", "password", "secret", "key", "hash",
                 "credential", "auth", "user", "domain", "cert")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 _IPV4 = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
+# Candidates only (validated by ipaddress below): hex groups with colons.
+_IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])")
 
 
 def _secret_values(node, found):
     if isinstance(node, dict):
         for key, value in node.items():
-            if (isinstance(value, str) and len(value) >= 4
-                    and any(w in str(key).lower() for w in SECRET_WORDS)):
-                found.add(value)
+            secret = any(w in str(key).lower() for w in SECRET_WORDS)
+            values = value if secret and isinstance(value, list) else [value]
+            if secret and all(isinstance(v, str) for v in values):
+                found.update(v for v in values if len(v) >= 4)
             else:
                 _secret_values(value, found)
     elif isinstance(node, list):
@@ -68,7 +71,7 @@ def redact(text, cfg=None):
         # LAN addresses help troubleshooting and identify nobody.
         return match.group(0) if (address.is_private or address.is_loopback
                                   or address.is_unspecified) else "[ip]"
-    return _IPV4.sub(ip, text)
+    return _IPV6.sub(ip, _IPV4.sub(ip, text))
 
 
 def _run(cmd, timeout=3):
