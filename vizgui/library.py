@@ -496,8 +496,9 @@ class Library:
     from the current history so it is always fresh.
 
     Once any scan exists (in memory, or the last one saved to disk) requests
-    are answered from it at once; a stale scan is refreshed in the background.
-    Only the very first scan, a source change, or an explicit refresh waits."""
+    are answered from it at once; a stale scan, or an explicit refresh, is
+    redone in the background (one at a time). Only the very first scan or a
+    source change waits: a big NAS can take minutes to walk."""
 
     def __init__(self, sources=None, resolve=source_path, load_history=history.load,
                  clock=time.monotonic, ttl=SCAN_TTL, overrides=library_overrides,
@@ -530,18 +531,17 @@ class Library:
             return self._background
 
     def scan(self, force=False):
-        if not force:
-            signature = repr(list(self._source_list()))
-            with self._lock:
-                have = self._items is not None and signature == self._sources_seen
-                stale = have and (self._scanned_at is None
-                                  or self._clock() - self._scanned_at >= self._ttl)
-            if not have and self._load_cache():
-                have, stale = True, True
-            if have:
-                if stale:
-                    self._refresh_in_background()
-                return
+        signature = repr(list(self._source_list()))
+        with self._lock:
+            have = self._items is not None and signature == self._sources_seen
+            stale = have and (self._scanned_at is None
+                              or self._clock() - self._scanned_at >= self._ttl)
+        if not have and not force and self._load_cache():
+            have, stale = True, True
+        if have:
+            if stale or force:
+                self._refresh_in_background()   # no-op if one is already running
+            return
         self._scan_now()
 
     def _refresh_in_background(self):
@@ -567,6 +567,7 @@ class Library:
 
     def _scan_now(self):
         with self._scan_lock:
+            started = time.monotonic()
             # Read sources inside the lock so a scan never saves an old list.
             sources = list(self._source_list())
             items, errors = {}, []
@@ -588,6 +589,8 @@ class Library:
                 self._items, self._errors = items, errors
                 self._scanned_at = self._clock()
                 self._sources_seen = repr(sources)
+            log.info("library: scanned %d source(s), %d shows and movies, in %.1f s",
+                     len(sources), len(items), time.monotonic() - started)
             self._save_cache(sources, items, errors)
 
     def _load_cache(self):

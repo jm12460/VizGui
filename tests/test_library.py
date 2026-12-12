@@ -180,7 +180,12 @@ def test_library_caches_until_ttl_or_refresh(media):
     assert len(jobs) == 1                     # one background rescan at a time
     jobs.pop()()
     assert len(calls) == 2 and lib.overview()["scanning"] is False
-    lib.overview(refresh=True)
+    # An explicit refresh with a library already loaded rescans in the
+    # background (it used to block: minutes on a big NAS, with Rescan greyed
+    # out). It is still a real rescan, just answered from the current scan.
+    o = lib.overview(refresh=True)
+    assert len(calls) == 2 and o["scanning"] is True and len(jobs) == 1
+    jobs.pop()()
     assert len(calls) == 3
 
 

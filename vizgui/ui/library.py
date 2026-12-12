@@ -381,7 +381,7 @@ class LibraryView(QWidget):
         def done(result):
             if seq != self._seq:
                 return
-            self.b_rescan.setEnabled(True)
+            self._show_scanning(isinstance(result, dict) and bool(result.get("scanning")))
             if isinstance(result, Exception) or not isinstance(result, dict) or not result.get("ok"):
                 err = result.get("error") if isinstance(result, dict) else None
                 self.msg.setText(err or "Could not load the library.")
@@ -403,6 +403,16 @@ class LibraryView(QWidget):
                 self.open_movie(movie)
 
         run_async(lambda: self._safe(self.provider.overview, refresh), done)
+
+    def _show_scanning(self, scanning):
+        """Rescan says what's happening instead of just greying out: a big
+        NAS can take minutes, and the library stays usable meanwhile."""
+        self.b_rescan.setEnabled(not scanning)
+        self.b_rescan.setText("⟳ Scanning…" if scanning else "⟳ Rescan")
+        self.b_rescan.setToolTip(
+            "VizGui is checking your folders for new videos. You can keep "
+            "browsing; new titles appear when it finishes." if scanning
+            else "Look for new files and retry missing artwork")
 
     def _set_sources(self, sources):
         """Refill the source filter if the server's source list changed."""
