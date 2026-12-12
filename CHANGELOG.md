@@ -53,8 +53,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Collection now runs only on the GUI thread. Found by CI, confirmed with gdb.
 - **File browser crash:** the file browser's model could be freed from a
   background thread; it now belongs to the window.
+- **Memory growth:** every background task leaked about 3 KB, and closed
+  Setup dialogs stayed in memory. A desktop connected to a server grew by
+  about 135 MB a day. Background tasks are now freed, on the GUI thread.
+- **Installer success with an unusable Python:** if the first `python3` on
+  PATH (conda, pyenv…) can't load PySide6, the installer now says so and
+  exits with an error instead of "Done!".
+- **Diagnostics:** public IPv6 addresses are now removed too.
 
 ### Added
+- **Beta documents:** a beta-testing guide (`docs/BETA_TESTING.md`), manual
+  release checklists (`docs/MANUAL_TESTS.md`) and a feature-request form.
 - `install.sh --uninstall`: removes the menu entry, launcher, icons and
   background server, and keeps the app folder and settings (with the commands
   to delete them).

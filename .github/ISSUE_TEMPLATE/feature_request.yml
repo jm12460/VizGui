@@ -1,0 +1,39 @@
+name: Feature request
+description: An idea or something you'd like VizGui to do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! Something that used to work and doesn't any more is
+        a bug: please use the bug report instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation or problem, rather than a particular solution.
+      placeholder: e.g. When I watch a series on the TV, I have to pick each episode by hand.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: How you imagine it working. Screenshots or examples from other apps are welcome.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of VizGui?
+      options:
+        - Setup and finding the TV
+        - Playback and casting
+        - Library
+        - Phone remote
+        - Server / several computers
+        - Installing and updating
+        - Something else
+  - type: input
+    id: setup
+    attributes:
+      label: Your setup (optional)
+      placeholder: e.g. Fedora KDE, Chromecast with Google TV, NAS with 4 TB of shows

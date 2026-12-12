@@ -226,6 +226,8 @@ Setup → **Copy diagnostics…** copies a report with passwords, tokens and PIN
 removed. Open an [issue](https://github.com/jm12460/VizGui/issues) and paste
 it, with what you did and what happened. If VizGui won't start, attach the
 newest log from the folder in [Files and logs](#files-and-logs).
+Ideas are welcome as a feature request. Beta testers: see
+[docs/BETA_TESTING.md](docs/BETA_TESTING.md).
 
 ## Uninstall
 

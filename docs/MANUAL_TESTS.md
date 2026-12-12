@@ -1,0 +1,151 @@
+# Manual release checks
+
+Checks the automated suite can't make: real desktops, real phones, real TVs.
+Run them on the exact build testers will get (the Linux pilot's commit on
+`main`; for Windows and Flatpak, a beta prerelease once one exists), and
+write the result next to each box: ✅, ❌ with an issue link, or "n/a".
+
+Automated coverage (offscreen Qt, a fake DOM for the phone page, mocked
+network and TVs, installer containers) is listed in
+[BETA_READINESS.md](BETA_READINESS.md#whats-covered-by-automated-tests-and-what-needs-real-devices).
+Nothing below has been checked on real hardware yet.
+
+**Record for every run:** VizGui version (Setup → Copy diagnostics…), OS and
+version, desktop and session (Wayland/X11), display scale, TV model, phone
+model and browser version.
+
+## Every platform: the core journey
+
+- [ ] Install → first run → Setup finds the TV → a file plays on the TV,
+      without reading the README.
+- [ ] Pause, seek, stop, next episode; resume from **▶ Recent** after
+      restarting VizGui.
+- [ ] An HEVC 10-bit or HDR file plays (transcoded); a file with ASS/PGS
+      subtitles shows them.
+- [ ] Library: add a large folder or NAS share; titles appear while the first
+      scan runs; quit mid-scan, reopen, and the scan resumes.
+- [ ] TV switched off mid-cast, NAS unplugged mid-playback, computer asleep
+      and woken: VizGui says what happened and recovers or offers to.
+- [ ] Left open and connected for 8+ hours: memory use stays flat (Task
+      Manager / System Monitor), the window still responds.
+- [ ] Copy diagnostics…: no password, token, PIN, user name, home path or
+      public IP in the text.
+
+## Windows 11
+
+Use a clean VM or PC with no Python, VLC or ffmpeg installed.
+
+- [ ] `VizGui-Setup-<version>.exe` from the release: SmartScreen shows
+      "Windows protected your PC"; **More info → Run anyway** installs
+      without an administrator prompt.
+- [ ] The Start menu has **VizGui** and **VizGui logs**; VizGui starts with
+      its own icon in the taskbar.
+- [ ] No "missing tool" warning: the bundled ffmpeg and go-chromecast are
+      found. Without VLC, the VLC target says it's missing; casting still
+      works.
+- [ ] First phone-remote start: the Defender Firewall prompt appears; after
+      **Allow** (private networks) a phone connects. After **Cancel**, the
+      Administrator command shown in Setup → Phone Remote fixes it.
+- [ ] A user name with non-ASCII letters (e.g. `José`) and a Videos folder
+      redirected to OneDrive both work as media sources.
+- [ ] An SMB share (`\\NAS\Media`) with a login can be added and played.
+- [ ] Display scale 100 %, 125 %, 150 %, 175 % and 200 %: Now Playing and the
+      transport buttons stay reachable; text isn't clipped. Moving the window
+      to a monitor with another scale redraws it correctly.
+- [ ] Windows 11 style: check boxes and the keyboard focus ring are visible
+      on every control; light and dark Windows themes.
+- [ ] Keyboard only: Tab reaches every control in the main window and
+      Setup; Esc closes Setup. Narrator reads button names (D-pad, transport,
+      Recent).
+- [ ] Quit VizGui while casting: no `go-chromecast.exe` or `ffmpeg.exe` is
+      left in Task Manager.
+- [ ] Uninstall (Settings → Apps): the app is removed, `%APPDATA%\vizgui`
+      stays; reinstalling picks the old settings up.
+
+## KDE Plasma 6
+
+Test the native install (`install.sh` on Arch, Fedora KDE or Kubuntu 25.10)
+and the Flatpak, on Wayland and on X11.
+
+- [ ] The app-menu entry and the task-manager icon are VizGui's (not a
+      generic icon) for both installs, on Wayland.
+- [ ] Fractional scaling 125 %, 150 % and 200 %; a second monitor at a
+      different scale. Now Playing is always reachable.
+- [ ] Breeze style: check boxes, radio buttons and the focus ring are
+      visible; the app's dark theme reads well next to a light Plasma theme.
+- [ ] Save diagnostics… opens the KDE file dialog (the portal one in the
+      Flatpak) and the file is written where chosen.
+- [ ] SMB source: KDE uses KIO, not gvfs. Check that the native install
+      pulled in gvfs-smb and that adding and playing a share works; in the
+      Flatpak too.
+- [ ] Setup → Server → Install and start: the background server starts, is
+      running after logging out and in, and the desktop app connects to it.
+- [ ] With firewalld or ufw active, the phone can't connect until the rule
+      Setup shows is added; afterwards it can.
+- [ ] Orca reads the main controls and Setup's tabs and buttons.
+
+## GNOME (Wayland)
+
+Fedora Workstation and Ubuntu 25.10; native install and Flatpak.
+
+- [ ] The dash and Activities show VizGui's icon and name (the window's app
+      ID matches the desktop file).
+- [ ] The title bar (client-side decorations) can move, maximize and resize
+      the window; double-click maximizes.
+- [ ] 100 % and 200 % scaling; with experimental fractional scaling on,
+      125 % and 150 %.
+- [ ] Fusion style (no Breeze): check boxes and the focus ring are visible.
+- [ ] An SMB share mounted through gvfs works as a source, including one
+      that asks for a login.
+- [ ] A big first library scan never brings up "VizGui is not responding".
+- [ ] The Flatpak's file chooser (portal) opens and saves diagnostics.
+- [ ] Orca reads the main controls and Setup.
+
+## iOS Safari (phone remote)
+
+A small iPhone (SE or mini, 375 px wide) and a large one; the latest iOS and
+one version older; optionally an iPad.
+
+- [ ] Scanning the QR code with the Camera app opens Safari and pairs on the
+      first try. Typing the PIN by hand also works.
+- [ ] No sideways scrolling in portrait or landscape; pinch-zoom works;
+      every button is easy to hit.
+- [ ] Play/pause, seek, volume, the D-pad and the TV keys work; library
+      search and posters load.
+- [ ] Wi-Fi off: the "connection lost" banner appears within about 10 s.
+      Wi-Fi back on: it recovers without reloading the page.
+- [ ] Lock the phone for 5 minutes and unlock; switch to another app and
+      back; restart the VizGui server: the page recovers each time.
+- [ ] Added to the Home Screen, it opens full-screen and stays paired.
+- [ ] Private browsing: pairing works or says why it can't be remembered.
+- [ ] On a guest network or with a VPN on, the page says it can't reach
+      VizGui instead of hanging.
+- [ ] VoiceOver names every button; the active tab is announced as current.
+- [ ] Safari page zoom at 150 %: the layout still works.
+
+## Android Chrome (phone remote)
+
+A small phone (360 px wide) and a large one; the latest Android and Chrome,
+and one older Android version.
+
+- [ ] Scanning the QR code with the camera or Google Lens opens Chrome and
+      pairs on the first try. Typing the PIN by hand also works.
+- [ ] No sideways scrolling in portrait or landscape; with the largest font
+      and display size, controls still fit.
+- [ ] Play/pause, seek, volume, the D-pad and the TV keys work; library
+      search and posters load.
+- [ ] Wi-Fi off and on, screen off for 5 minutes, switching apps,
+      restarting the VizGui server: the banner appears, then the page
+      recovers by itself.
+- [ ] With Battery Saver on, the page still updates after returning to it.
+- [ ] On a Wi-Fi network without internet, Android may route through mobile
+      data: the page says it lost the connection rather than failing
+      silently.
+- [ ] Add to Home screen opens it as its own window, still paired.
+- [ ] TalkBack names every button; the active tab is announced as current.
+
+## Results
+
+| Date | Tester | Platform / device | Build | Passed | Failed (issues) |
+|---|---|---|---|---|---|
+| | | | | | |
