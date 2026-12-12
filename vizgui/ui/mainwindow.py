@@ -165,7 +165,10 @@ class MainWindow(QMainWindow):
         self._search_timer.timeout.connect(self._run_search)
         self._search_seq = 0                   # drop out-of-order async results
 
-        self.model = QFileSystemModel()
+        # Parented so Qt deletes it (and its inotify watcher) on the GUI thread
+        # with the window; left to Python, garbage collection could free it on
+        # a worker thread and leave the event loop with a dangling notifier.
+        self.model = QFileSystemModel(self)
         self.model.setNameFilters(VIDEO_GLOBS)
         self.model.setNameFilterDisables(False)
         self.model.setFilter(QDir.AllDirs | QDir.Files | QDir.NoDotAndDotDot)
