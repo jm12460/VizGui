@@ -23,20 +23,57 @@ esac
 
 say() { printf '\n\033[1;36m==>\033[0m %s\n' "$*"; }
 
+# Debian and Ubuntu package PySide6 one Qt module at a time; there is no
+# python3-pyside6. VizGui uses only these three.
+APT_PYSIDE="python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtwidgets"
+
+apt_has() {
+    local pkg
+    for pkg in "$@"; do
+        apt-cache show "$pkg" >/dev/null 2>&1 || return 1
+    done
+}
+
+no_apt_pyside() {
+    cat >&2 <<'MSG'
+
+This release doesn't package PySide6 (Qt for Python), which VizGui needs.
+Debian 13 (trixie) and Ubuntu 25.10 or newer have it; Debian 12 and
+Ubuntu 24.04 or older don't. No packages were installed. Instead, either:
+
+  * Install the Flatpak, which includes everything VizGui needs:
+      flatpak install --user https://jm12460.github.io/VizGui/io.github.jm12460.VizGui.flatpakref
+
+  * Or install VizGui with pipx, which downloads its own PySide6:
+      sudo apt-get install pipx ffmpeg vlc playerctl gvfs-backends libxcb-cursor0
+      pipx install git+https://github.com/jm12460/VizGui.git
+    then put the go-chromecast binary on your PATH (from
+    https://github.com/vishen/go-chromecast/releases) and run: viz-gui
+MSG
+}
+
 if [ "$UPDATE_ONLY" -eq 0 ]; then
 say "Installing dependencies (you'll be asked for your password)..."
 if command -v pacman >/dev/null 2>&1; then
     sudo pacman -S --needed --noconfirm \
-        python pyside6 python-qrcode ffmpeg vlc playerctl gvfs-smb git curl
+        python pyside6 python-qrcode python-cryptography ffmpeg vlc playerctl gvfs-smb git curl
 elif command -v apt-get >/dev/null 2>&1; then
     sudo apt-get update
+    # shellcheck disable=SC2086  # APT_PYSIDE is a list of package names
+    if ! apt_has $APT_PYSIDE; then
+        no_apt_pyside
+        exit 1
+    fi
+    # shellcheck disable=SC2086
     sudo apt-get install -y \
-        python3 python3-pyside6 python3-qrcode ffmpeg vlc playerctl gvfs-backends git curl
+        python3 $APT_PYSIDE python3-qrcode python3-cryptography \
+        ffmpeg vlc playerctl gvfs-backends git curl
 elif command -v dnf >/dev/null 2>&1; then
     # vlc and the full ffmpeg build live in RPM Fusion on Fedora; install what's in
     # the default repos and let the user add the rest if they want the VLC target.
     sudo dnf install -y \
-        python3 python3-pyside6 python3-qrcode ffmpeg-free playerctl gvfs-smb git curl || true
+        python3 python3-pyside6 python3-qrcode python3-cryptography ffmpeg-free \
+        playerctl gvfs-smb git curl || true
     if ! command -v vlc >/dev/null 2>&1; then
         printf '\n\033[1;33mNote:\033[0m VLC (and the full ffmpeg build for some codecs) are in RPM Fusion.\n'
         printf '      To use the VLC target / all codecs: enable https://rpmfusion.org then\n'
@@ -45,7 +82,7 @@ elif command -v dnf >/dev/null 2>&1; then
 else
     echo "No supported package manager found (need pacman, apt, or dnf)." >&2
     echo "Install these manually, then re-run or use 'python -m vizgui':" >&2
-    echo "  python3, PySide6, python-qrcode, ffmpeg, vlc, playerctl, gvfs (smb backend), git, curl" >&2
+    echo "  python3, PySide6, python-qrcode, python-cryptography, ffmpeg, vlc, playerctl, gvfs (smb backend), git, curl" >&2
     exit 1
 fi
 

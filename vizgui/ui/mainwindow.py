@@ -289,6 +289,15 @@ class MainWindow(QMainWindow):
             except Exception as e:
                 self.web_label.setText(f"phone remote off ({e})")
 
+        # Missing external tools: a permanent status-bar button (filled in by
+        # _health_check), so later status messages can't hide it.
+        self._missing_tools = []
+        self.b_missing = QPushButton()
+        self.b_missing.setObjectName("missing")
+        self.b_missing.clicked.connect(self._show_missing_tools)
+        self.b_missing.hide()
+        self.statusBar().addPermanentWidget(self.b_missing)
+
         # ---- playback updates ----
         if self.connected_mode:
             self.setWindowTitle("vizgui — Connected")
@@ -900,16 +909,22 @@ class MainWindow(QMainWindow):
             app.quit()
 
     def _health_check(self):
+        """Show missing tools as a permanent status-bar button: status
+        messages ("Ready", playback notes) replace each other, this doesn't."""
         miss = health.missing(config.CFG)
+        self._missing_tools = miss
         if miss:
             names = ", ".join(m[0] for m in miss)
-            self._status(f"⚠ Missing: {names} — hover for details", 0)
-            detail = "Some tools aren't installed:\n" + \
-                     "\n".join(f"  • {t} — {why}" for t, why in miss)
-            self.statusBar().setToolTip(detail)
+            self.b_missing.setText(f"⚠ Missing: {names} — how to fix…")
+            self.b_missing.setToolTip("; ".join(f"{t}: {why}" for t, why in miss))
+            self.b_missing.setAccessibleName(f"Missing tools: {names}. Show how to fix")
             log.warning("health: missing tools: %s", miss)
-        else:
-            self.statusBar().setToolTip("")
+        self.b_missing.setVisible(bool(miss))
+
+    def _show_missing_tools(self):
+        if self._missing_tools:
+            message(self, "Missing tools", health.report(self._missing_tools),
+                    QMessageBox.Warning)
 
     # ---- media actions ----
     def _sel_path(self):
@@ -1201,6 +1216,7 @@ class MainWindow(QMainWindow):
                 self._reload_sources()
                 self._reload_targets()
                 self._target_changed(self.target_box.currentIndex())
+                self._health_check()       # the targets, so the tools needed, may have changed
 
         show_dialog(dlg, completed)
 

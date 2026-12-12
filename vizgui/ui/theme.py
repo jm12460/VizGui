@@ -83,4 +83,8 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QSplitter::handle { background: transparent; }
 QStatusBar { background: #0f1217; color: #9aa0aa; border-top: 1px solid #242a33; }
 QStatusBar::item { border: none; }
+/* missing external tools: stays in the status bar until fixed */
+QPushButton#missing { background: #3a2f17; color: #f5cf7a; border: 1px solid #6b5420;
+    border-radius: 8px; padding: 3px 10px; font-size: 12px; font-weight: 600; }
+QPushButton#missing:hover { background: #4a3c1d; border-color: #8a6d2a; }
 """
