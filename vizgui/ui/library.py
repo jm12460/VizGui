@@ -412,7 +412,8 @@ class LibraryView(QWidget):
             self.msg.setVisible(bool(note or errs))
             if result.get("scanning"):
                 # Shown from the last scan; reload once the rescan behind it ends.
-                QTimer.singleShot(SCAN_POLL_MS, lambda: seq == self._seq and self.load())
+                # Bound to the view: the timer is dropped if the view goes away.
+                QTimer.singleShot(SCAN_POLL_MS, self, lambda: seq == self._seq and self.load())
             self._set_sources(result.get("sources") or [])
             self._render()
             key = getattr(self, "_reopen_movie", None)

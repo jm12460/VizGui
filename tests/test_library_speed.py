@@ -104,7 +104,7 @@ def test_rescan_button_explains_a_running_scan(monkeypatch):
             return dict(answer)
 
     monkeypatch.setattr(ui_library, "run_async", lambda fn, done: done(fn()))
-    monkeypatch.setattr(ui_library.QTimer, "singleShot", lambda ms, fn: None)
+    monkeypatch.setattr(ui_library.QTimer, "singleShot", lambda *a: None)
     view = ui_library.LibraryView(Provider())
     view.load()
     assert view.b_rescan.text() == "⟳ Scanning…" and not view.b_rescan.isEnabled()
