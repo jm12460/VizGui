@@ -51,7 +51,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Rare desktop freezes:** Python's garbage collector could run on a
   background thread and deadlock with the window over Qt's signal lock.
   Collection now runs only on the GUI thread. Found by CI, confirmed with gdb.
-- **Large-window crash:** the file browser's model could be freed from a
+- **File browser crash:** the file browser's model could be freed from a
   background thread; it now belongs to the window.
 
 ### Added
