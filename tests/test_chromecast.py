@@ -38,3 +38,50 @@ def test_gc_returns_gracefully_without_device():
                            side_effect=AssertionError("must not run gc without a device")):
         ok, msg = chromecast.gc("status")
     assert ok is False and "no cast device" in msg
+
+
+# ---- discover(): why a scan found nothing (beta readiness P1-3) ----------
+
+def _run(**result):
+    return mock.patch.object(chromecast.subprocess, "run",
+                             return_value=types.SimpleNamespace(**result))
+
+
+def test_discover_missing_binary_says_install():
+    with mock.patch.object(chromecast.subprocess, "run", side_effect=FileNotFoundError):
+        scan = chromecast.discover()
+    assert scan["error"] == chromecast.MISSING and scan["devices"] == []
+    assert "go-chromecast isn't installed" in scan["message"]
+    assert "TV" not in scan["message"].split(".")[0]      # not blamed on the TV
+
+
+def test_discover_timeout_is_not_no_devices():
+    timeout = chromecast.subprocess.TimeoutExpired(["go-chromecast", "ls"], 8)
+    with mock.patch.object(chromecast.subprocess, "run", side_effect=timeout):
+        scan = chromecast.discover()
+    assert scan["error"] == chromecast.TIMEOUT
+    assert "didn't finish within 8 seconds" in scan["message"]
+
+
+def test_discover_failed_scan_reports_go_chromecast_error():
+    # go-chromecast exits 1 when discovery itself breaks, on stdout, in colour.
+    out = "\x1b[0;31merror\x1b[0m: unable to discover chromecast devices: no multicast interface\n"
+    with _run(stdout=out, stderr="", returncode=1):
+        scan = chromecast.discover()
+    assert scan["error"] == chromecast.FAILED
+    assert "unable to discover chromecast devices: no multicast interface" in scan["message"]
+    assert "\x1b" not in scan["message"]
+
+
+def test_discover_nothing_found_is_a_successful_scan():
+    # ...and exits 0 with an "error:" line when the network has no devices.
+    out = "\x1b[0;31merror\x1b[0m: no cast devices found on network\n"
+    with _run(stdout=out, stderr="", returncode=0):
+        scan = chromecast.discover()
+    assert scan == {"devices": [], "error": None, "message": ""}
+
+
+def test_discover_other_os_error_is_a_failure():
+    with mock.patch.object(chromecast.subprocess, "run", side_effect=PermissionError("denied")):
+        scan = chromecast.discover()
+    assert scan["error"] == chromecast.FAILED and "denied" in scan["message"]

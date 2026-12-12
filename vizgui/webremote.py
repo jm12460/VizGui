@@ -17,7 +17,7 @@ from . import config
 from .server_identity import server_info, sessions_info
 from .paths import VIDEO_GLOBS
 from .sources import source_path
-from .chromecast import scan_cast_devices
+from .chromecast import discover as discover_cast_devices
 from . import artwork, devices, securelink
 from .library import LIBRARY
 
@@ -179,7 +179,9 @@ class _WebHandler(BaseHTTPRequestHandler):
             q = urllib.parse.parse_qs(u.query)
             return self._json(web_search(int(q.get("src", ["0"])[0]), q.get("q", [""])[0]))
         if u.path == "/api/scan":
-            return self._json({"ok": True, "devices": scan_cast_devices()})
+            scan = discover_cast_devices()
+            # error/message say why nothing came back (not installed, timed out...)
+            return self._json({"ok": True, **scan})
         if u.path == "/api/library":
             q = urllib.parse.parse_qs(u.query)
             return self._json(web_library(q.get("refresh", ["0"])[0] == "1"))

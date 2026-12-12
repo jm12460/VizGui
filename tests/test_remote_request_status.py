@@ -31,7 +31,8 @@ const nodes={};
 function $(id){return nodes[id]||(nodes[id]={style:{},textContent:'',value:'',
   classList:{toggle(){}},replaceChildren(){},setAttribute(){}});}
 let lastTargets=null,lastSources=null,anState=false,CHAPTERS=[],AUDIO={},SUBS={};
-let pollSeq=0;
+let pollSeq=0, fails=0, lost=false;          // connection state poll() reads (P1-7)
+function setLost(){} function toast(){} const LOST_AFTER=3, NET_MSG="";
 function syncRecovery(){}
 const I_PAUSE='',I_PLAY='';
 function opt(){return {};}
@@ -79,7 +80,8 @@ const nodes={};
 function $(id){return nodes[id]||(nodes[id]={style:{},textContent:'',value:'',
   classList:{toggle(){}},replaceChildren(){},setAttribute(){}});}
 let lastTargets=null,lastSources=null,anState=false,CHAPTERS=[],AUDIO={},SUBS={};
-let pollSeq=0,compatRequest=null;
+let pollSeq=0,compatRequest=null, fails=0, lost=false;   // connection state poll() reads (P1-7)
+function setLost(){} function toast(){} const LOST_AFTER=3, NET_MSG="";
 function syncRecovery(){}
 const I_PAUSE='',I_PLAY='';
 function opt(){return {};}
@@ -137,7 +139,8 @@ const nodes={};
 function $(id){return nodes[id]||(nodes[id]={style:{},textContent:'',value:'',
   classList:{toggle(){}},replaceChildren(){},setAttribute(){}});}
 let lastTargets=null,lastSources=null,anState=false,CHAPTERS=[],AUDIO={},SUBS={};
-let pollSeq=0,compatRequest=null;
+let pollSeq=0,compatRequest=null, fails=0, lost=false;   // connection state poll() reads (P1-7)
+function setLost(){} function toast(){} const LOST_AFTER=3, NET_MSG="";
 function syncRecovery(){}
 const I_PAUSE='',I_PLAY='';
 function opt(){return {};}
@@ -196,7 +199,8 @@ const nodes={};
 function $(id){return nodes[id]||(nodes[id]={style:{},textContent:'',value:'',
   classList:{toggle(){}},replaceChildren(){},setAttribute(){}});}
 let lastTargets=null,lastSources=null,anState=false,CHAPTERS=[],AUDIO={},SUBS={};
-let pollSeq=0;
+let pollSeq=0, fails=0, lost=false;          // connection state poll() reads (P1-7)
+function setLost(){} function toast(){} const LOST_AFTER=3, NET_MSG="";
 function syncRecovery(){}
 const I_PAUSE='',I_PLAY='';
 function opt(){return {};}

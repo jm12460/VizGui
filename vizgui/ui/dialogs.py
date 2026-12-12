@@ -1,4 +1,5 @@
 """Setup wizard and the Add-SMB-share dialog."""
+import json
 import os
 from copy import deepcopy
 
@@ -14,7 +15,7 @@ from .. import config
 from ..config import save_config
 from ..sources import smb_mount
 from ..source_management import keep_smb_credentials
-from ..chromecast import scan_cast_devices
+from ..chromecast import discover as discover_cast_devices
 from .. import airplay
 from ..helpers import discovery_plan
 from ..playback import TARGET_FACTORIES
@@ -124,7 +125,7 @@ class SetupDialog(QDialog):
         self.server = server
         self._server_context = None
         self.win = parent
-        self.setWindowTitle("viz-gui Appearance" if appearance_only else "viz-gui Setup")
+        self.setWindowTitle("VizGui Appearance" if appearance_only else "VizGui Setup")
         self.resize(560, 470)
         self.sources = deepcopy(config.CFG.get("sources", []))
         self.targets = [] if server else deepcopy(config.CFG.get("targets", []))
@@ -153,11 +154,96 @@ class SetupDialog(QDialog):
                                    "each media source (including unsaved changes)")
             self.b_test.clicked.connect(self._test_connection)
         root.addWidget(bb)
+        # What Save would write, as first shown: closing without saving asks
+        # first if anything changed (a found or paired TV included).
+        self._baseline = None
+        self._discard_confirmed = False
+        self._unsaved_prompt = None
         if self.server is not None:
-            self._load_server_setup()
+            self._load_server_setup()       # sets the baseline once loaded
         elif not self.appearance_only:
             self._refresh()
+            self._baseline = self._edit_state()
             self._autoscan()
+        else:
+            self._baseline = self._edit_state()
+
+    # ---- unsaved changes ----
+    _STATE_WIDGETS = (("web_enabled", "isChecked"), ("web_port", "text"),
+                      ("tmdb_key", "text"), ("srv_vlc", "isChecked"),
+                      ("update_check", "isChecked"), ("appearance_scale", "currentData"),
+                      ("appearance_backend", "currentData"))
+
+    def _edit_state(self):
+        """Everything Save would write, as comparable text."""
+        state = {"sources": self.sources, "targets": self.targets}
+        for name, getter in self._STATE_WIDGETS:
+            widget = getattr(self, name, None)
+            if widget is not None:
+                value = getattr(widget, getter)()
+                state[name] = value.strip() if isinstance(value, str) else value
+        return json.dumps(state, sort_keys=True, default=str)
+
+    def select_tab(self, name):
+        """Open on the tab with this label (e.g. "Sources"); no-op if absent."""
+        if not name:
+            return
+        tabs = self.findChild(QTabWidget)
+        for i in range(tabs.count() if tabs else 0):
+            if tabs.tabText(i).replace("&", "") == name:
+                tabs.setCurrentIndex(i)
+                return
+
+    def has_unsaved_changes(self):
+        return self._baseline is not None and self._edit_state() != self._baseline
+
+    def _unsaved_tvs(self):
+        """Names of TVs found or paired since Setup opened, not yet saved."""
+        before = json.loads(self._baseline)["targets"] if self._baseline else []
+        return [t.get("name") or t.get("addr") or "TV" for t in self.targets
+                if t.get("type") in ("cast", "airplay") and t not in before]
+
+    def reject(self):
+        """Cancel, Esc and the window's close button: ask before dropping
+        unsaved changes (Save / Discard / keep editing)."""
+        if self._discard_confirmed or not self.has_unsaved_changes():
+            super().reject()
+            return
+        prompt = self._unsaved_prompt          # cleared when it's answered
+        if prompt is not None:
+            try:
+                prompt.raise_()
+                prompt.activateWindow()
+                return
+            except RuntimeError:                # already deleted: ask anew
+                self._unsaved_prompt = None
+        text = "Save your Setup changes before closing?"
+        tvs = self._unsaved_tvs()
+        if tvs:
+            text += ("\n\nNot saved yet: " + ", ".join(tvs) + ". If you don't save, "
+                     f"you'll have to scan for or pair {'it' if len(tvs) == 1 else 'them'} "
+                     "again.")
+        box = QMessageBox(self)
+        box.setWindowTitle("Unsaved changes")
+        box.setIcon(QMessageBox.Warning)
+        box.setTextFormat(Qt.PlainText)
+        box.setText(text)
+        box.setStandardButtons(QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
+        box.setDefaultButton(QMessageBox.Save)
+        box.setEscapeButton(QMessageBox.Cancel)
+        self._unsaved_prompt = box
+
+        def chosen(_):
+            self._unsaved_prompt = None
+            clicked = box.clickedButton()
+            button = box.standardButton(clicked) if clicked else QMessageBox.Cancel
+            if button == QMessageBox.Save:
+                self._save()                 # closes only if saving works
+            elif button == QMessageBox.Discard:
+                self._discard_confirmed = True
+                QDialog.reject(self)
+
+        show_dialog(box, chosen)
 
     def _test_connection(self):
         """Check the sources and targets as edited (saved or not), off the UI thread."""
@@ -294,7 +380,7 @@ class SetupDialog(QDialog):
         self.b_eye.pressed.connect(lambda: self._refresh_pin(reveal=True))
         self.b_eye.released.connect(lambda: self._refresh_pin(reveal=False))
         b_qr = QPushButton("Pair phone (QR)…"); b_qr.clicked.connect(self._pair_qr)
-        b_new = QPushButton("New PIN & QR"); b_new.clicked.connect(self._new_pairing)
+        b_new = QPushButton("New PIN && QR"); b_new.clicked.connect(self._new_pairing)
         b_new.setToolTip("Fresh PIN and QR — un-pairs all currently paired phones")
         pairrow.addWidget(self.pin_lbl); pairrow.addWidget(self.b_eye); pairrow.addStretch(1)
         pairrow.addWidget(b_qr); pairrow.addWidget(b_new)
@@ -324,7 +410,7 @@ class SetupDialog(QDialog):
         self.b_srv_qr.clicked.connect(lambda: self.win and self._pairing
                                       and self.win.show_pair_qr(self._pairing,
                                                                 self._reload_server_pairing))
-        self.b_srv_new = QPushButton("New PIN & QR")
+        self.b_srv_new = QPushButton("New PIN && QR")
         self.b_srv_new.setToolTip("Fresh PIN and QR — un-pairs all currently paired phones")
         self.b_srv_new.clicked.connect(self._new_server_pairing)
         pairrow.addWidget(self.pin_lbl); pairrow.addWidget(self.b_eye); pairrow.addStretch(1)
@@ -884,7 +970,7 @@ class SetupDialog(QDialog):
             self.fwhint.setText("Your firewall blocks this by default. Run this once in a "
                                 "terminal to allow only your home network (it also opens "
                                 f"port {secure}, which other computers use to reach a "
-                                "VizGui server; changes apply when you restart viz-gui):")
+                                "VizGui server; changes apply when you restart VizGui):")
             self.web_cmd.setText(cmd); self.web_cmd.show()
         else:
             self.fwhint.setText("No active firewall detected — your phone should reach this "
@@ -1047,7 +1133,7 @@ class SetupDialog(QDialog):
     def _autoscan(self):
         """Background discovery on open, so a first-run user sees their TV with no clicks."""
         self.tgt_status.setText("🔍 Looking for Cast devices on your network…")
-        run_async(scan_cast_devices, self._autoscan_done)
+        run_async(discover_cast_devices, self._autoscan_done)
 
     def _autoscan_done(self, devs):
         if getattr(self, "_popup_closed", False):
@@ -1065,7 +1151,7 @@ class SetupDialog(QDialog):
     def _scan(self):
         self.b_scan.setEnabled(False)
         self.tgt_status.setText("🔍 Scanning…")
-        run_async(scan_cast_devices, self._scan_done)
+        run_async(discover_cast_devices, self._scan_done)
 
     def _set_airplay_enabled(self, enabled):
         self.b_airplay.setEnabled(enabled)
@@ -1179,15 +1265,16 @@ class SetupDialog(QDialog):
             show_dialog(dialog)
         run_async(begin, started)
 
-    def _scan_done(self, devs):
+    def _scan_done(self, scan):
         if getattr(self, "_popup_closed", False):
             return
         try:
             self.b_scan.setEnabled(True)
-            if not isinstance(devs, list):
-                devs = []
+            devs = scan.get("devices") if isinstance(scan, dict) else scan
+            devs = devs if isinstance(devs, list) else []
             if not devs:
-                self.tgt_status.setText("No Cast devices found. Is the TV on and on the same Wi-Fi?")
+                # Says why: not installed, timed out, failed, or nothing found.
+                self.tgt_status.setText(discovery_plan(scan, [])[1])
                 return
             names = [f"{d['name']}  ({d['addr']})" for d in devs]
             def selected(choice):
@@ -1412,6 +1499,7 @@ class SetupDialog(QDialog):
             self.srv_vlc.setChecked(result.get("server_vlc") is True)
             self.b_save.setEnabled(True)
             self._refresh()
+            self._baseline = self._edit_state()
             self._autoscan()
 
         self._server_call("setup_get", loaded)

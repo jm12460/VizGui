@@ -195,3 +195,12 @@ def test_phone_token_cannot_manage_sources_over_http(api_server):
     with pytest.raises(urllib.error.HTTPError) as exc:
         request(base, "/api/sources")
     assert exc.value.code == 404
+
+
+def test_scan_tells_the_phone_why_nothing_was_found(api_server, monkeypatch):
+    """The phone's Rescan shows the reason, not "No TVs found" (P1-3)."""
+    base, _ = api_server
+    missing = {"devices": [], "error": "missing",
+               "message": "go-chromecast isn't installed, so VizGui can't look for Cast devices."}
+    monkeypatch.setattr(webremote, "discover_cast_devices", lambda: dict(missing))
+    assert request(base, "/api/scan") == {"ok": True, **missing}

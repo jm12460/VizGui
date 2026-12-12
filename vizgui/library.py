@@ -59,6 +59,9 @@ _JUNK = re.compile(
     r"internal|multi|dual|amzn|nf|dsnp|hmax)(?![a-z0-9])", re.I)
 
 SCAN_TTL = 600  # seconds a scan stays fresh before a background rescan
+CHECKPOINT_S = 15  # while a first scan runs, save progress this often
+PUBLISH_S = 2      # ...and show what's been found this often
+STALL_S = 60       # no progress for this long: say the source isn't responding
 SCAN_CACHE = os.path.join(LOG_DIR, "library", "scan.json")  # last scan, for instant start
 
 
@@ -148,10 +151,13 @@ def make_key(src, ident):
 
 # ── Scanning ───────────────────────────────────────────────────────────────
 
-def _videos_under(root):
-    """Video files under root, skipping hidden/extras folders and samples."""
+def _videos_under(root, tick=None):
+    """Video files under root, skipping hidden/extras folders and samples.
+    ``tick`` is called once per folder, so a long walk still shows progress."""
     out = []
     for cur, dirs, names in os.walk(root):
+        if tick is not None:
+            tick()
         dirs[:] = [d for d in dirs
                    if not d.startswith(".") and d.lower() not in EXTRAS_DIRS]
         for nm in names:
@@ -206,73 +212,183 @@ def _largest(paths):
     return max(paths, key=size)
 
 
-def scan_source(src_idx, root):
-    """Group one source root into (shows, movies). Pure filesystem walk."""
-    shows, movies, loose = {}, {}, {}
+class SourceScan:
+    """Scan one source root in resumable steps.
 
-    def add_movie(path, ident, title, year, folder):
-        key = make_key(src_idx, "m:" + ident)
-        movies[key] = {"key": key, "kind": "movie", "title": title, "year": year,
-                       "path": path, "folder": folder, "src": src_idx,
-                       "added": _mtime(path),
-                       "oid": os.path.join(root, ident)}
+    Each top-level entry (a show or movie folder, or a loose video file; the
+    contents of category folders like "TV Shows" count as top-level) is one
+    *unit*. ``done`` maps each finished unit to the keys it produced, so a
+    scan saved part-way can carry on from the first unfinished unit, and a
+    unit whose saved entries turn out to be damaged is simply scanned again.
+    Loose episode files are grouped with their show only in ``result()``.
+    """
 
-    def add_show(folder, eps, title, year, ident):
-        key = make_key(src_idx, "s:" + ident)
-        shows[key] = {"key": key, "kind": "show", "title": title, "year": year,
-                      "folder": folder, "src": src_idx,
-                      "oid": os.path.join(root, ident),
-                      "episodes": _sort_episodes(eps)}
+    def __init__(self, src_idx, root, state=None, tick=None):
+        state = state or {}
+        self.src, self.root = src_idx, root
+        self.shows = dict(state.get("shows") or {})
+        self.movies = dict(state.get("movies") or {})
+        self.loose = {k: [v[0], v[1], list(v[2])] for k, v in (state.get("loose") or {}).items()}
+        self.done = dict(state.get("done") or {})
+        self._tick = tick or (lambda: None)
 
-    def visit(folder, in_movies):
+    def state(self):
+        """JSON-ready progress, for saving and resuming."""
+        return {"shows": self.shows, "movies": self.movies, "loose": self.loose,
+                "done": self.done}
+
+    def run(self, on_unit=None):
+        self._visit(self.root, False, on_unit or (lambda: None))
+
+    def _add_movie(self, path, ident, title, year, folder):
+        key = make_key(self.src, "m:" + ident)
+        self.movies[key] = {"key": key, "kind": "movie", "title": title, "year": year,
+                            "path": path, "folder": folder, "src": self.src,
+                            "added": _mtime(path),
+                            "oid": os.path.join(self.root, ident)}
+        return key
+
+    def _add_show(self, folder, eps, title, year, ident, into=None):
+        key = make_key(self.src, "s:" + ident)
+        (self.shows if into is None else into)[key] = {
+            "key": key, "kind": "show", "title": title, "year": year,
+            "folder": folder, "src": self.src,
+            "oid": os.path.join(self.root, ident),
+            "episodes": _sort_episodes(eps)}
+        return key
+
+    def _visit(self, folder, in_movies, on_unit):
         try:
             names = sorted(os.listdir(folder), key=natural_key)
         except OSError:
             return
+        self._tick()
         for nm in names:
             if nm.startswith("."):
                 continue
             full = os.path.join(folder, nm)
-            rel = os.path.relpath(full, root)
-            if os.path.isdir(full):
-                low = nm.lower()
-                if low in EXTRAS_DIRS:
+            rel = os.path.relpath(full, self.root)
+            if rel in self.done:
+                continue                       # finished before a restart
+            low = nm.lower()
+            is_dir = os.path.isdir(full)
+            if not is_dir and low.endswith(VIDEO_EXTS):
+                if _SAMPLE.search(nm):
                     continue
-                if low in CATEGORY_DIRS:
-                    visit(full, in_movies or low in MOVIE_DIRS)
-                    continue
-                vids = _videos_under(full)
-                if not vids:
-                    continue
+                season, number, _ = parse_episode(nm)
+                title, year = clean_title(nm)
+                if in_movies or number is None:
+                    self.done[rel] = {"keys": [self._add_movie(full, rel, title, year, folder)]}
+                else:
+                    group = self.loose.setdefault(_norm(title), [title, year, []])
+                    group[2].append(dict(_episode(full, folder), unit=rel))
+                    self.done[rel] = {"keys": [], "loose": _norm(title)}
+                on_unit()
+                continue
+            if not is_dir or low in EXTRAS_DIRS:
+                continue
+            if low in CATEGORY_DIRS:
+                self._visit(full, in_movies or low in MOVIE_DIRS, on_unit)
+                continue
+            vids = _videos_under(full, self._tick)
+            keys = []
+            if vids:
                 title, year = clean_title(nm)
                 marked = any(parse_episode(os.path.basename(v))[1] is not None
                              for v in vids)
                 if in_movies or (len(vids) == 1 and not marked):
-                    add_movie(_largest(vids), rel, title, year, full)
+                    keys.append(self._add_movie(_largest(vids), rel, title, year, full))
                 else:
-                    add_show(full, [_episode(v, full) for v in vids],
-                             title, year, rel)
-            elif nm.lower().endswith(VIDEO_EXTS) and not _SAMPLE.search(nm):
-                season, number, _ = parse_episode(nm)
-                title, year = clean_title(nm)
-                if in_movies or number is None:
-                    add_movie(full, rel, title, year, folder)
-                else:
-                    loose.setdefault(_norm(title), (title, year, []))[2].append(
-                        _episode(full, folder))
+                    keys.append(self._add_show(full, [_episode(v, full) for v in vids],
+                                               title, year, rel))
+            self.done[rel] = {"keys": keys}
+            on_unit()
 
-    visit(root, False)
+    def result(self):
+        """(shows, movies) with loose episode files joined to their show.
+        Leaves the scan state untouched, so it can be called mid-scan."""
+        shows, movies = dict(self.shows), dict(self.movies)
+        by_name = {_norm(sh["title"]): k for k, sh in shows.items()}
+        for norm, (title, year, eps) in self.loose.items():
+            eps = [{k: v for k, v in e.items() if k != "unit"} for e in eps]
+            target = by_name.get(norm)
+            if target:
+                show = dict(shows[target])
+                for e in eps:
+                    e["rel"] = os.path.relpath(e["path"], show["folder"])
+                show["episodes"] = _sort_episodes(list(show["episodes"]) + eps)
+                shows[target] = show
+            elif eps:
+                self._add_show(os.path.dirname(eps[0]["path"]), eps, title, year,
+                               "~" + norm, into=shows)
+        return shows, movies
 
-    by_name = {_norm(s["title"]): s for s in shows.values()}
-    for norm, (title, year, eps) in loose.items():
-        target = by_name.get(norm)
-        if target:
-            for e in eps:
-                e["rel"] = os.path.relpath(e["path"], target["folder"])
-            target["episodes"] = _sort_episodes(target["episodes"] + eps)
+
+def scan_source(src_idx, root):
+    """Group one source root into (shows, movies). Pure filesystem walk."""
+    scan = SourceScan(src_idx, root)
+    scan.run()
+    return scan.result()
+
+
+def _valid_item(it):
+    """A saved show or movie that can be used as is."""
+    if not isinstance(it, dict) or not isinstance(it.get("key"), str):
+        return False
+    if not isinstance(it.get("title"), str) or not isinstance(it.get("src"), int):
+        return False
+    if it.get("kind") == "movie":
+        return isinstance(it.get("path"), str)
+    if it.get("kind") == "show":
+        eps = it.get("episodes")
+        return (isinstance(eps, list) and bool(eps) and isinstance(it.get("folder"), str)
+                and all(isinstance(e, dict) and isinstance(e.get("path"), str) for e in eps))
+    return False
+
+
+def repair_state(state):
+    """Drop damaged entries from saved progress; their units are scanned
+    again. Returns a clean state (possibly empty) and how many were dropped."""
+    if not isinstance(state, dict):
+        return {}, 1
+    dropped = 0
+    shows = {k: v for k, v in (state.get("shows") or {}).items() if _valid_item(v)} \
+        if isinstance(state.get("shows"), dict) else {}
+    movies = {k: v for k, v in (state.get("movies") or {}).items() if _valid_item(v)} \
+        if isinstance(state.get("movies"), dict) else {}
+    loose = {}
+    raw_loose = state.get("loose") if isinstance(state.get("loose"), dict) else {}
+    for norm, group in raw_loose.items():
+        if (isinstance(group, list) and len(group) == 3 and isinstance(group[0], str)
+                and isinstance(group[2], list)):
+            eps = [e for e in group[2] if isinstance(e, dict) and isinstance(e.get("path"), str)
+                   and isinstance(e.get("unit"), str)]
+            dropped += len(group[2]) - len(eps)
+            loose[norm] = [group[0], group[1], eps]
         else:
-            add_show(os.path.dirname(eps[0]["path"]), eps, title, year, "~" + norm)
-    return shows, movies
+            dropped += 1
+    loose_units = {e["unit"] for g in loose.values() for e in g[2]}
+    done = {}
+    raw_done = state.get("done") if isinstance(state.get("done"), dict) else {}
+    for rel, unit in raw_done.items():
+        keys = unit.get("keys") if isinstance(unit, dict) else None
+        ok = isinstance(keys, list) and all(k in shows or k in movies for k in keys)
+        if ok and unit.get("loose") is not None:
+            ok = rel in loose_units
+        if ok:
+            done[rel] = unit
+        else:
+            dropped += 1
+            for k in keys if isinstance(keys, list) else []:
+                shows.pop(k, None); movies.pop(k, None)
+    # entries no finished unit vouches for are dropped (and so rescanned)
+    owned = {k for u in done.values() for k in u["keys"]}
+    for d in (shows, movies):
+        for k in [k for k in d if k not in owned]:
+            del d[k]; dropped += 1
+    for g in loose.values():
+        g[2][:] = [e for e in g[2] if e["unit"] in done]
+    return {"shows": shows, "movies": movies, "loose": loose, "done": done}, dropped
 
 
 # ── Title overrides ────────────────────────────────────────────────────────
@@ -487,6 +603,24 @@ def _cache_signature(sources):
     return hashlib.sha256(repr(clean).encode()).hexdigest()
 
 
+def _remove_stale_temps(folder, older_than=600):
+    """Temp files left by a save that was killed part-way (the real file was
+    never touched: saves are renamed into place only when complete)."""
+    cutoff = time.time() - older_than
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    for name in names:
+        if name.startswith(".scan-"):
+            path = os.path.join(folder, name)
+            try:
+                if os.path.getmtime(path) < cutoff:
+                    os.unlink(path)
+            except OSError:
+                pass
+
+
 def _spawn(fn):
     threading.Thread(target=fn, name="library-scan", daemon=True).start()
 
@@ -496,12 +630,23 @@ class Library:
     from the current history so it is always fresh.
 
     Once any scan exists (in memory, or the last one saved to disk) requests
-    are answered from it at once; a stale scan is refreshed in the background.
-    Only the very first scan, a source change, or an explicit refresh waits."""
+    are answered from it at once; a stale scan, or an explicit refresh, is
+    redone in the background (one at a time).
+
+    A first scan (or one after the sources change) can take a long time on a
+    big NAS. With ``background_first`` it runs in the background too: what's
+    found so far is shown every few seconds, and progress is saved to disk
+    every ``checkpoint_s`` so a crash, a dropped connection or closing the app
+    loses only the last few seconds. The next start shows the saved part at
+    once and carries on from the first unfinished folder. Without
+    ``background_first`` (tests, callers that need the answer) it waits.
+    """
 
     def __init__(self, sources=None, resolve=source_path, load_history=history.load,
                  clock=time.monotonic, ttl=SCAN_TTL, overrides=library_overrides,
-                 cache_path=None, spawn=_spawn):
+                 cache_path=None, spawn=_spawn, background_first=False,
+                 ticker=time.monotonic, checkpoint_s=CHECKPOINT_S,
+                 publish_s=PUBLISH_S, stall_s=STALL_S):
         self._sources = sources          # callable -> list, default config
         self._overrides = overrides      # callable -> {oid: {title, year}}
         self._resolve = resolve
@@ -510,6 +655,9 @@ class Library:
         self._ttl = ttl
         self._cache_path = cache_path    # None: keep the scan in memory only
         self._spawn = spawn
+        self._background_first = background_first
+        self._ticker = ticker            # checkpoints, progress, stall detection
+        self._checkpoint_s, self._publish_s, self._stall_s = checkpoint_s, publish_s, stall_s
         self._lock = threading.Lock()
         self._scan_lock = threading.Lock()
         self._items = None               # {key: show|movie}
@@ -517,6 +665,10 @@ class Library:
         self._scanned_at = None          # None: loaded from disk, not yet rescanned
         self._sources_seen = None
         self._background = False
+        self._complete = False           # the items in memory are a finished scan
+        self._resume = None              # saved progress to carry on from
+        self._progress = None            # {"src", "name", "found"} while partial
+        self._last_tick = None           # last sign of life from the scan
 
     def _source_list(self):
         if self._sources is not None:
@@ -530,18 +682,21 @@ class Library:
             return self._background
 
     def scan(self, force=False):
-        if not force:
-            signature = repr(list(self._source_list()))
-            with self._lock:
-                have = self._items is not None and signature == self._sources_seen
-                stale = have and (self._scanned_at is None
-                                  or self._clock() - self._scanned_at >= self._ttl)
-            if not have and self._load_cache():
-                have, stale = True, True
-            if have:
-                if stale:
-                    self._refresh_in_background()
-                return
+        signature = repr(list(self._source_list()))
+        with self._lock:
+            have = self._items is not None and signature == self._sources_seen
+            stale = have and (self._scanned_at is None or not self._complete
+                              or self._clock() - self._scanned_at >= self._ttl)
+            running = self._background
+        if not have and not force and not running and self._load_cache():
+            have, stale = True, True
+        if have:
+            if stale or force:
+                self._refresh_in_background()   # no-op if one is already running
+            return
+        if self._background_first:
+            self._refresh_in_background()       # show results as they're found
+            return
         self._scan_now()
 
     def _refresh_in_background(self):
@@ -549,6 +704,7 @@ class Library:
             if self._background:
                 return
             self._background = True
+            self._last_tick = self._ticker()
 
         def run():
             try:
@@ -565,65 +721,178 @@ class Library:
                 self._background = False
             raise
 
+    def _tick(self):
+        self._last_tick = self._ticker()
+
     def _scan_now(self):
         with self._scan_lock:
+            started = time.monotonic()
             # Read sources inside the lock so a scan never saves an old list.
             sources = list(self._source_list())
-            items, errors = {}, []
+            sig = _cache_signature(sources)
+            with self._lock:
+                resume, self._resume = self._resume, None
+                # Replacing a finished scan: keep showing it until this one is
+                # done, and leave its saved copy alone if this one is cut short.
+                show_progress = not (self._complete and self._sources_seen == repr(sources))
+            if resume and resume["sig"] != sig:
+                resume = None
+            items, errors, finished = {}, [], []
+            last = {"save": self._ticker(), "publish": self._ticker()}
             for idx, src in enumerate(sources):
+                name = src.get("name", "")
+                if resume and idx in resume["finished"]:
+                    items.update(resume["items"][idx])
+                    finished.append(idx)
+                    continue
+                self._tick()
                 try:
                     root = self._resolve(src)
                 except Exception:
-                    errors.append({"src": idx, "name": src.get("name", ""),
-                                   "error": "Source is not available"})
-                    continue
+                    root = None
                 if not root or not os.path.isdir(root):
-                    errors.append({"src": idx, "name": src.get("name", ""),
+                    errors.append({"src": idx, "name": name,
                                    "error": "Source is not available"})
                     continue
-                shows, movies = scan_source(idx, os.path.realpath(root))
+                state = resume["partial"].get(idx) if resume else None
+                job = SourceScan(idx, os.path.realpath(root), state, tick=self._tick)
+
+                def on_unit(idx=idx, name=name, job=job):
+                    self._tick()
+                    if not show_progress:
+                        return
+                    now = self._ticker()
+                    if now - last["publish"] >= self._publish_s:
+                        last["publish"] = now
+                        self._publish_partial(sources, items, job, errors, idx, name)
+                    if now - last["save"] >= self._checkpoint_s:
+                        last["save"] = now
+                        self._save_cache(sources, items, errors, finished=finished,
+                                         partial={idx: job.state()})
+                job.run(on_unit)
+                shows, movies = job.result()
                 items.update(shows)
                 items.update(movies)
+                finished.append(idx)
             with self._lock:
                 self._items, self._errors = items, errors
                 self._scanned_at = self._clock()
                 self._sources_seen = repr(sources)
+                self._complete = True
+                self._progress = None
+            log.info("library: scanned %d source(s), %d shows and movies, in %.1f s",
+                     len(sources), len(items), time.monotonic() - started)
             self._save_cache(sources, items, errors)
 
+    def _publish_partial(self, sources, items, job, errors, idx, name):
+        """Let requests see what's been found so far."""
+        shows, movies = job.result()
+        shown = dict(items); shown.update(shows); shown.update(movies)
+        with self._lock:
+            self._items, self._errors = shown, list(errors)
+            self._sources_seen = repr(sources)
+            self._complete = False
+            self._progress = {"src": idx, "name": name, "found": len(shown)}
+
     def _load_cache(self):
-        """Adopt the scan saved on disk if it was made from the current sources."""
+        """Adopt the scan saved on disk if it was made from the current
+        sources. A scan saved part-way is shown as far as it got, and the next
+        scan carries on from there; damaged entries are dropped and scanned
+        again. An unreadable file is moved aside and ignored."""
         if not self._cache_path:
             return False
         try:
             with open(self._cache_path, encoding="utf-8") as f:
                 data = json.load(f)
+        except FileNotFoundError:
+            return False
         except (OSError, ValueError):
+            self._set_aside_cache()
             return False
         sources = list(self._source_list())
-        if (not isinstance(data, dict) or data.get("v") != 1
-                or data.get("sig") != _cache_signature(sources)
-                or not isinstance(data.get("items"), dict)):
+        sig = _cache_signature(sources)
+        if (not isinstance(data, dict) or data.get("v") not in (1, 2)
+                or data.get("sig") != sig or not isinstance(data.get("items"), dict)):
             return False
+        complete = data.get("v") == 1 or data.get("complete") is True
+        raw = data["items"]
+        items = {k: v for k, v in raw.items() if _valid_item(v)}
+        resume = None
+        if complete:
+            if len(items) != len(raw):          # shown without them; rescanned now
+                log.warning("library: %d damaged entries in the saved scan",
+                            len(raw) - len(items))
+        else:
+            finished = {i for i in data.get("finished") or [] if isinstance(i, int)}
+            by_src = {}
+            for k, v in items.items():
+                by_src.setdefault(v["src"], {})[k] = v
+            # a finished source with a damaged entry is scanned again
+            for i in list(finished):
+                if any(v.get("src") == i and not _valid_item(v) for v in raw.values()):
+                    finished.discard(i)
+            partial, dropped = {}, 0
+            for i, st in (data.get("partial") or {}).items():
+                try:
+                    i = int(i)
+                except (TypeError, ValueError):
+                    continue
+                partial[i], n = repair_state(st)
+                dropped += n
+            if dropped or len(items) != len(raw):
+                log.warning("library: repaired the saved partial scan (%d damaged entries)",
+                            dropped + len(raw) - len(items))
+            resume = {"sig": sig, "finished": finished,
+                      "items": {i: by_src.get(i, {}) for i in finished},
+                      "partial": partial}
+            items = {}
+            for i in finished:
+                items.update(resume["items"][i])
+            for i, st in partial.items():
+                if i not in finished:
+                    shows, movies = SourceScan(i, "", st).result()
+                    items.update(shows)
+                    items.update(movies)
         with self._lock:
             if self._items is not None and self._sources_seen == repr(sources):
                 return True              # a scan finished meanwhile
-            self._items = data["items"]
+            self._items = items
             self._errors = list(data.get("errors") or [])
             self._scanned_at = None
             self._sources_seen = repr(sources)
+            self._complete = complete
+            self._resume = resume
+            if not complete:
+                self._progress = {"src": None, "name": "", "found": len(items)}
         return True
 
-    def _save_cache(self, sources, items, errors):
+    def _set_aside_cache(self):
+        """Keep one copy of an unreadable scan file for diagnosis."""
+        try:
+            os.replace(self._cache_path, self._cache_path + ".damaged")
+            log.warning("library: the saved scan was unreadable; kept it as %s.damaged "
+                        "and scanning again", self._cache_path)
+        except OSError:
+            pass
+
+    def _save_cache(self, sources, items, errors, finished=None, partial=None):
+        """Write the scan atomically (temp file, then rename), so a crash
+        leaves the previous save intact. ``partial`` marks it unfinished."""
         if not self._cache_path:
             return
         tmp = None
         try:
             folder = os.path.dirname(self._cache_path)
             os.makedirs(folder, exist_ok=True)
+            _remove_stale_temps(folder)
             fd, tmp = tempfile.mkstemp(prefix=".scan-", dir=folder)
+            record = {"v": 2, "sig": _cache_signature(sources), "complete": partial is None,
+                      "items": items, "errors": errors}
+            if partial is not None:
+                record["finished"] = list(finished or [])
+                record["partial"] = {str(i): st for i, st in partial.items()}
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump({"v": 1, "sig": _cache_signature(sources),
-                           "items": items, "errors": errors}, f)
+                json.dump(record, f)
             os.replace(tmp, self._cache_path)
             tmp = None
         except OSError:
@@ -634,6 +903,20 @@ class Library:
                     os.unlink(tmp)
                 except OSError:
                     pass
+
+    def status(self):
+        """What a running scan is doing, for the library header."""
+        with self._lock:
+            progress = dict(self._progress) if self._progress else None
+            running, last = self._background, self._last_tick
+        if not running:
+            return {"scanning": False}
+        out = {"scanning": True}
+        if progress:
+            out["progress"] = progress
+        if last is not None and self._ticker() - last >= self._stall_s:
+            out["stalled"] = int(self._ticker() - last)
+        return out
 
     def _snapshot(self, refresh=False):
         """Scanned items with overrides applied (cheap; recomputed per call so
@@ -676,7 +959,7 @@ class Library:
         movies.sort(key=lambda m: natural_key(m["title"]))
         cont.sort(key=lambda x: x["last_ts"], reverse=True)
         return {"ok": True, "continue": cont[:continue_limit], "shows": shows,
-                "movies": movies, "errors": errors, "scanning": self.scanning}
+                "movies": movies, "errors": errors, **self.status()}
 
     def show(self, key):
         """Show detail with seasons, per-episode progress and next-up."""
@@ -690,4 +973,4 @@ class Library:
         return out
 
 
-LIBRARY = Library(cache_path=SCAN_CACHE)
+LIBRARY = Library(cache_path=SCAN_CACHE, background_first=True)

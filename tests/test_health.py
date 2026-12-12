@@ -32,3 +32,27 @@ def test_each_entry_has_a_consequence_string():
     cfg = {"targets": [{"type": "cast"}, {"type": "vlc"}]}
     for tool, why in health.missing(cfg, _fake_has(set()), vlc_present=lambda: False):
         assert isinstance(why, str) and why
+
+
+def test_how_to_fix_matches_the_install_method():
+    linux = health.how_to_fix("go-chromecast", system="linux", flatpak=False)
+    assert "install.sh" in linux and health.GO_CHROMECAST_RELEASES in linux
+    assert "RPM Fusion" in health.how_to_fix("vlc", system="linux", flatpak=False)
+    assert "package manager" in health.how_to_fix("ffmpeg", system="linux", flatpak=False)
+    # The Flatpak and the Windows installer bundle the tools: reinstall.
+    for tool in ("go-chromecast", "ffmpeg", "vlc"):
+        assert "Flatpak" in health.how_to_fix(tool, system="linux", flatpak=True)
+    assert "installer again" in health.how_to_fix("ffmpeg", system="win32", flatpak=False)
+    # ...except VLC, which Windows users install themselves.
+    assert "videolan.org" in health.how_to_fix("vlc", system="win32", flatpak=False)
+    assert "brew" in health.how_to_fix("ffmpeg", system="darwin", flatpak=False)
+
+
+def test_report_lists_each_tool_with_its_consequence_and_fix():
+    cfg = {"targets": [{"type": "cast"}, {"type": "vlc"}]}
+    miss = health.missing(cfg, _fake_has(set()), vlc_present=lambda: False)
+    text = health.report(miss, system="linux", flatpak=False)
+    for tool, why in miss:
+        assert f"• {tool}: {why}." in text
+        assert health.how_to_fix(tool, "linux", False) in text
+    assert "restart VizGui" in text and "Test connection" in text

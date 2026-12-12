@@ -6,6 +6,50 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **Debian/Ubuntu install:** the installer asked for a `python3-pyside6`
+  package that doesn't exist. It now installs the split PySide6 packages. On
+  releases without them (Debian 12, Ubuntu 22.04/24.04) it stops before
+  installing anything and explains the Flatpak and pipx routes.
+- **Missing tools are shown at startup:** a missing go-chromecast, ffmpeg or
+  VLC now stays visible in the status bar with how to fix it.
+- **Setup no longer drops a found or paired TV:** Cancel, Esc or closing the
+  window with unsaved changes asks Save / Discard / Cancel.
+- **Cast scan errors say what went wrong:** go-chromecast missing, timed out
+  or failed is reported as such, not as "no TVs found". This applies on the
+  desktop and on the phone.
+- **Damaged watch history is kept, not replaced:** it's renamed to
+  `history.json.damaged-<time>`, and saves are atomic.
+- **Large libraries load fast:** each load re-read the artwork metadata once
+  per item (21 s for 4,000 titles); it's now read once (0.04 s).
+- **First library scans survive restarts:** progress is saved as the scan
+  goes, titles appear as they're found, and after a crash, a NAS disconnect
+  or closing VizGui the scan resumes where it stopped. A source that stops
+  answering is reported.
+- **Small screens and high scaling:** the main window fits 1366×768 and
+  1080p at 150–200%. The TV keys scroll when space is short; Play/Pause and
+  the rest of the transport always stay on screen.
+- **Phone remote connection feedback:**
+  - It says when it can't reach VizGui, and recovers by itself.
+  - It explains an expired pairing.
+  - It reports failed commands and pairing errors.
+  - It polls less while disconnected and stops while the tab is hidden.
+
+### Changed
+- **Accessibility:**
+  - Visible keyboard focus everywhere, and the D-pad works from the keyboard.
+  - Check boxes are drawn the same on every platform.
+  - Text contrast meets WCAG AA.
+  - The phone page allows pinch-zoom, labels its icon buttons, and has
+    44 px touch targets.
+- **Rescan runs in the background** and says it's scanning, instead of
+  greying out.
+- **Polish:**
+  - "VizGui" everywhere the name is shown.
+  - No dark boxes behind labels.
+  - An empty library offers **Add a media folder…**.
+  - "New PIN & QR" shows its ampersand.
+
 ### Security
 - **Tokens never follow a redirect.** Python's urllib copied the playback and
   admin tokens onto any redirected request, even to plain HTTP or another

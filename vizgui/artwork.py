@@ -34,6 +34,8 @@ IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
 _locks = {}
 _locks_guard = threading.Lock()
 _meta_lock = threading.Lock()
+_meta_cache = {"stamp": None, "data": {}}
+_meta_cache_lock = threading.Lock()
 
 
 def _key_lock(key):
@@ -63,29 +65,53 @@ def tmdb_key():
 
 # ── metadata cache ─────────────────────────────────────────────────────────
 
-def _load_meta():
+def _meta_snapshot():
+    """meta.json parsed once and reused until the file changes. Read-only:
+    every library load asks for each item's title, and re-parsing the whole
+    file per item made a large library take tens of seconds to load."""
+    try:
+        st = os.stat(META_PATH)
+    except OSError:
+        return {}
+    stamp = (META_PATH, st.st_mtime_ns, st.st_size, st.st_ino)
+    with _meta_cache_lock:
+        if _meta_cache["stamp"] == stamp:
+            return _meta_cache["data"]
     try:
         with open(META_PATH) as f:
             d = json.load(f)
-        return d if isinstance(d, dict) else {}
     except Exception:
-        return {}
+        d = {}
+    if not isinstance(d, dict):
+        d = {}
+    with _meta_cache_lock:
+        _meta_cache.update(stamp=stamp, data=d)
+    return d
+
+
+def _load_meta():
+    """A private copy to change and write back with _write_meta."""
+    return dict(_meta_snapshot())
+
+
+def _write_meta(d):
+    os.makedirs(ART_DIR, exist_ok=True)
+    tmp = META_PATH + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(d, f)
+    os.replace(tmp, META_PATH)
 
 
 def _save_meta_entry(key, entry):
     with _meta_lock:
         d = _load_meta()
         d[key] = entry
-        os.makedirs(ART_DIR, exist_ok=True)
-        tmp = META_PATH + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(d, f)
-        os.replace(tmp, META_PATH)
+        _write_meta(d)
 
 
 def meta(key):
     """Cached TMDB metadata (title, overview, year) or {}."""
-    return _load_meta().get(key, {})
+    return _meta_snapshot().get(key, {})
 
 
 # ── TMDB ───────────────────────────────────────────────────────────────────
@@ -227,9 +253,7 @@ def forget_misses():
                 d[k] = {}
                 changed = True
         if changed:
-            os.makedirs(ART_DIR, exist_ok=True)
-            with open(META_PATH, "w") as f:
-                json.dump(d, f)
+            _write_meta(d)
 
 
 def display_title(item):
@@ -237,7 +261,7 @@ def display_title(item):
     else the parsed one."""
     if item.get("custom"):
         return item["title"]
-    return meta(item["key"]).get("name") or item["title"]
+    return _meta_snapshot().get(item["key"], {}).get("name") or item["title"]
 
 
 def forget(key):
@@ -250,11 +274,7 @@ def forget(key):
         with _meta_lock:
             d = _load_meta()
             if d.pop(key, None) is not None:
-                os.makedirs(ART_DIR, exist_ok=True)
-                tmp = META_PATH + ".tmp"
-                with open(tmp, "w") as f:
-                    json.dump(d, f)
-                os.replace(tmp, META_PATH)
+                _write_meta(d)
 
 
 _SAFE_KEY = re.compile(r"^[0-9a-f]{16}$")

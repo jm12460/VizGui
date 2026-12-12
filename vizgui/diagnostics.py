@@ -208,6 +208,17 @@ def _library():
         return []
 
 
+def _history():
+    """Damaged watch-history files VizGui kept aside (names only)."""
+    try:
+        from . import history
+        folder, name = os.path.split(history.HISTORY_PATH)
+        kept = sorted(f for f in os.listdir(folder) if f.startswith(name + ".damaged-"))
+    except Exception:
+        return []
+    return [f"- damaged watch history kept as: {', '.join(kept)}"] if kept else []
+
+
 def collect(mode="standalone", cfg=None, log_lines=60, caster_lines=20):
     """The full report (already redacted)."""
     cfg = cfg if cfg is not None else config.CFG
@@ -227,7 +238,7 @@ def collect(mode="standalone", cfg=None, log_lines=60, caster_lines=20):
         session = os.environ.get("XDG_SESSION_TYPE", "?")
         lines.append(f"- desktop: {desktop} ({session})")
     lines += ["", "## Tools"] + _tools()
-    lines += ["", "## Setup"] + _setup(cfg) + _service() + _library()
+    lines += ["", "## Setup"] + _setup(cfg) + _service() + _library() + _history()
     lines += ["", f"## Recent log (last {log_lines} lines)", "```"]
     lines += _tail(LOG_PATH, log_lines) + ["```"]
     lines += ["", f"## Player output (last {caster_lines} lines)", "```"]

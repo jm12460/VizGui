@@ -22,7 +22,7 @@ def main():
 
     try:
         from . import config
-        from .ui import QSS, MainWindow
+        from .ui import MainWindow
         from .server_client import ServerClient
     except RuntimeError as exc:
         message(
@@ -41,7 +41,8 @@ def main():
         app.exec()
         return 1
 
-    app.setStyleSheet(QSS)
+    from .ui.theme import apply_theme
+    apply_theme(app)
     _smoke_test(app)
     client = ServerClient()
     connected = client.available()

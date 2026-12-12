@@ -37,6 +37,12 @@ On **Fedora**, VLC and the full ffmpeg build come from
 [RPM Fusion](https://rpmfusion.org/): enable it, then
 `sudo dnf install vlc ffmpeg`.
 
+On **Debian and Ubuntu** the script needs Debian 13 (trixie) or Ubuntu 25.10
+or newer, the first releases that package PySide6. On Debian 12, Ubuntu 24.04
+and older it stops before installing anything and explains the two
+alternatives: the [Flatpak](#flatpak-any-distro), or a `pipx` install (see
+[Other distros / manual](#other-distros--manual)).
+
 To update, run `bash ~/Projects/vizgui/install.sh --update`. It updates the
 checkout and refreshes the launcher and icons, but skips dependencies and never
 restarts a running server. (A plain `git pull` updates only the source. For a
@@ -82,10 +88,13 @@ start). The background server is Linux-only.
 
 ### Other distros / manual
 
-Install `python3`, `PySide6`, `ffmpeg`, `vlc`, `playerctl`, `gvfs` (for SMB)
-and the [`go-chromecast`](https://github.com/vishen/go-chromecast) binary on
-your `PATH`, then `pipx install git+https://github.com/jm12460/VizGui.git`, or
-run `python -m vizgui` from a clone. Missing tools are reported in the app.
+Install `python3`, `ffmpeg`, `vlc`, `playerctl`, `gvfs` (for SMB) and the
+[`go-chromecast`](https://github.com/vishen/go-chromecast) binary on your
+`PATH`, then `pipx install git+https://github.com/jm12460/VizGui.git` (pipx
+downloads PySide6 and VizGui's other Python packages; on Debian/Ubuntu also
+install `libxcb-cursor0`). Or install PySide6, `qrcode` and `cryptography`
+yourself and run `python -m vizgui` from a clone. Missing tools are reported
+in the app.
 
 ## Getting started
 

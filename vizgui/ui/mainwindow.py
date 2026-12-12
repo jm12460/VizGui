@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QWidget, QMainWindow, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QGridLayout,
     QFrame, QTreeView, QSplitter, QSizePolicy, QFileSystemModel, QProgressBar, QComboBox,
     QDialog, QDialogButtonBox, QMessageBox, QCheckBox, QListWidget, QListWidgetItem, QMenu,
-    QLineEdit, QStackedWidget,
+    QLineEdit, QStackedWidget, QApplication,
 )
 
 from .. import config
@@ -61,6 +61,18 @@ def qr_pixmap(data, box=8, border=3):
 UPDATE_CHECK_DELAY_MS = 8000     # after startup settles
 HANDOFF_POLL_MS = 3000   # check for a VizGui server waiting for our port
 
+class _HideWhenEmpty(QLabel):
+    """A status line that takes no space while it has nothing to say."""
+
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        self.setVisible(bool(text))
+
+    def setText(self, text):
+        super().setText(text)
+        self.setVisible(bool(text))
+
+
 class MainWindow(QMainWindow):
     def __init__(self, remote_controller=None, playback_role="owner",
                  observer_client=None):
@@ -70,7 +82,7 @@ class MainWindow(QMainWindow):
         self.observer_controller = None
         self._observer_snapshot = None
         self._observer_online = False
-        self.setWindowTitle("vizgui")
+        self.setWindowTitle("VizGui")
         self.resize(980, 640)
         # All playback control + state lives in the Qt-free Engine; this window is a
         # view that drives it (timers, button clicks) and renders its state via the
@@ -111,6 +123,10 @@ class MainWindow(QMainWindow):
             tag = "  (SMB)" if s.get("kind") == "smb" else ""
             self.source_box.addItem((s.get("name") or s.get("path", "?")) + tag, s)
         self.source_box.currentIndexChanged.connect(self._source_changed)
+        # long source names elide instead of widening the window
+        self.source_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.source_box.setMinimumContentsLength(6)
+        self.source_box.setToolTip("Media source to browse")
         self.b_continue = QPushButton("▶ Recent watching")
         self.b_continue.setToolTip("Resume something you were watching")
         self.b_continue.clicked.connect(self.show_continue)
@@ -188,8 +204,13 @@ class MainWindow(QMainWindow):
             ServerProvider(self.remote_controller.client,
                            lambda: (self.remote_controller.snapshot or {}).get("server"))
             if self.connected_mode
-            else LocalProvider(), self)
+            else LocalProvider(), self,
+            add_label="Manage server sources…" if self.connected_mode
+            else "Add a media folder…")
         self.library.play_requested.connect(self._library_play)
+        self.library.add_media.connect(
+            self.open_server_sources if self.connected_mode
+            else lambda: self.open_setup(tab="Sources"))
         self.media_stack = QStackedWidget()
         self.media_stack.addWidget(self.library)
         self.media_stack.addWidget(files_page)
@@ -213,8 +234,11 @@ class MainWindow(QMainWindow):
             self.engine.init_target()
             self.target_box.setCurrentIndex(self.engine.target_index)
         self.target_box.currentIndexChanged.connect(self._target_changed)
+        self.target_box.setAccessibleName("Play on")
+        self.source_box.setAccessibleName("Media source")
         row.addWidget(self.b_cast)
-        row.addWidget(QLabel("→"))
+        arrow = QLabel("→"); arrow.setAccessibleName("plays on")
+        row.addWidget(arrow)
         row.addWidget(self.target_box)
         row.addStretch(1)
         bl.addLayout(row)
@@ -268,14 +292,18 @@ class MainWindow(QMainWindow):
         hint = QLabel("Playback controls are on the remote ◀")
         hint.setObjectName("dim")
         nl.addWidget(hint)
-        self.web_label = QLabel(""); self.web_label.setObjectName("dim")
+        self.web_label = _HideWhenEmpty(""); self.web_label.setObjectName("dim")
         self.web_label.setAlignment(Qt.AlignCenter)
         self.web_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         bl.addWidget(self.web_label)
 
         split.addWidget(now)
         split.setSizes([460, 150])
+        split.setStretchFactor(0, 1)          # extra height goes to the library,
+        split.setStretchFactor(1, 0)          # Now Playing keeps its natural size
+        split.setChildrenCollapsible(False)   # Now Playing can't be dragged away
         outer.addWidget(split, 1)
+        self._fit_to_screen()
 
         # ---- phone remote (LAN web server) ----
         self.web_bridge = WebBridge()
@@ -289,9 +317,18 @@ class MainWindow(QMainWindow):
             except Exception as e:
                 self.web_label.setText(f"phone remote off ({e})")
 
+        # Missing external tools: a permanent status-bar button (filled in by
+        # _health_check), so later status messages can't hide it.
+        self._missing_tools = []
+        self.b_missing = QPushButton()
+        self.b_missing.setObjectName("missing")
+        self.b_missing.clicked.connect(self._show_missing_tools)
+        self.b_missing.hide()
+        self.statusBar().addPermanentWidget(self.b_missing)
+
         # ---- playback updates ----
         if self.connected_mode:
-            self.setWindowTitle("vizgui — Connected")
+            self.setWindowTitle("VizGui — Connected")
             self.remote_controller.status_changed.connect(
                 self._render_remote)
             self.remote_controller.status_changed.connect(
@@ -900,16 +937,22 @@ class MainWindow(QMainWindow):
             app.quit()
 
     def _health_check(self):
+        """Show missing tools as a permanent status-bar button: status
+        messages ("Ready", playback notes) replace each other, this doesn't."""
         miss = health.missing(config.CFG)
+        self._missing_tools = miss
         if miss:
             names = ", ".join(m[0] for m in miss)
-            self._status(f"⚠ Missing: {names} — hover for details", 0)
-            detail = "Some tools aren't installed:\n" + \
-                     "\n".join(f"  • {t} — {why}" for t, why in miss)
-            self.statusBar().setToolTip(detail)
+            self.b_missing.setText(f"⚠ Missing: {names} — how to fix…")
+            self.b_missing.setToolTip("; ".join(f"{t}: {why}" for t, why in miss))
+            self.b_missing.setAccessibleName(f"Missing tools: {names}. Show how to fix")
             log.warning("health: missing tools: %s", miss)
-        else:
-            self.statusBar().setToolTip("")
+        self.b_missing.setVisible(bool(miss))
+
+    def _show_missing_tools(self):
+        if self._missing_tools:
+            message(self, "Missing tools", health.report(self._missing_tools),
+                    QMessageBox.Warning)
 
     # ---- media actions ----
     def _sel_path(self):
@@ -1184,14 +1227,29 @@ class MainWindow(QMainWindow):
     def _refresh_remote_enabled(self):
         self._render()   # remote gating + TV pill are part of the full render
 
-    def open_setup(self):
+    def _fit_to_screen(self):
+        """Open no larger than the screen: on a small or high-scale display the
+        default size would put Now Playing below the bottom edge."""
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is None:
+            return
+        avail = screen.availableGeometry()
+        frame = 40      # title bar, roughly; the window manager adds it outside
+        self.resize(min(self.width(), avail.width()),
+                    min(self.height(), max(avail.height() - frame, 1)))
+
+    def open_setup(self, tab=None):
         attribute = "_setup_dialog"
         dlg = getattr(self, attribute, None)
         if dlg is not None and dlg.isVisible():
             dlg.raise_()
             dlg.activateWindow()
+            if tab:
+                dlg.select_tab(tab)
             return
         dlg = SetupDialog(self, server=self.remote_controller if self.connected_mode else None)
+        if tab:
+            dlg.select_tab(tab)
         setattr(self, attribute, dlg)
 
         def completed(result):
@@ -1201,6 +1259,7 @@ class MainWindow(QMainWindow):
                 self._reload_sources()
                 self._reload_targets()
                 self._target_changed(self.target_box.currentIndex())
+                self._health_check()       # the targets, so the tools needed, may have changed
 
         show_dialog(dlg, completed)
 
@@ -1373,6 +1432,15 @@ class MainWindow(QMainWindow):
         return self.engine.stop()
 
     def closeEvent(self, event):
+        setup = getattr(self, "_setup_dialog", None)
+        if setup is not None and setup.isVisible() and setup.has_unsaved_changes():
+            # Don't drop a found or paired TV with the window: Setup asks
+            # Save / Discard / Cancel, then the user closes VizGui again.
+            event.ignore()
+            setup.raise_()
+            setup.activateWindow()
+            setup.reject()
+            return
         dismiss_dialogs(self)
         if self.observer_controller is not None:
             self.observer_controller.close()

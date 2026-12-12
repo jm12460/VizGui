@@ -1,31 +1,43 @@
 <!doctype html><html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>viz remote</title>
+<title>VizGui remote</title>
 <style>
-:root{--bg:#0d0f13;--card:#171a20;--btn:#232832;--btn2:#1b2029;--bd:#2a313c;--txt:#e9ebef;--dim:#8b929e;--ac:#3f7bff;--red:#e5484d}
+/* --ac: lines, progress, active tab text. --acbg: fills behind white text (5.1:1, WCAG AA). */
+:root{--bg:#0d0f13;--card:#171a20;--btn:#232832;--btn2:#1b2029;--bd:#2a313c;--txt:#e9ebef;--dim:#8b929e;--ac:#3f7bff;--acbg:#2d66e3;--red:#e5484d;--focus:#8fb0ff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 body{margin:0;background:var(--bg);color:var(--txt);padding-bottom:72px}
 select,button{color:var(--txt);background:var(--btn);border:1px solid var(--bd);border-radius:11px;font-size:15px}
-select{padding:9px 10px}
+select{padding:9px 10px;min-height:44px}
+::placeholder{color:var(--dim);opacity:1}
+/* keyboard / switch-access focus; touch taps don't show it */
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 button:active{background:#313a48}
-button.ac{background:var(--ac);border-color:#5a8dff;color:#fff;font-weight:700}
+button.ac{background:var(--acbg);border-color:#5a8dff;color:#fff;font-weight:700}
 /* sticky top: header + now-playing/transport bar */
 #topbar{position:sticky;top:0;z-index:6;background:var(--bg);box-shadow:0 1px 0 #20262f}
 header{padding:12px 16px 6px;display:flex;align-items:center;gap:10px}
 header .t{font-weight:800;font-size:17px}
 #target{flex:1;min-width:0}
-#gear{width:44px;flex:none;font-size:17px;padding:9px 0}
-#cont{flex:none;padding:9px 12px;font-size:14px;white-space:nowrap}
+#gear{width:44px;min-height:44px;flex:none;font-size:17px;padding:9px 0}
+#cont{flex:none;min-height:44px;padding:9px 12px;font-size:14px;white-space:nowrap}
+/* narrow phones: drop the name so the TV picker keeps room for its text */
+@media (max-width:370px){header .t{display:none}header{gap:8px}}
 #npbar{padding:2px 16px 12px}
 .np-top{display:flex;align-items:center}
 .np-title{font-size:15px;font-weight:600;word-break:break-word;flex:1}
 .badge{display:none;background:var(--red);color:#fff;font-size:10px;font-weight:800;border-radius:6px;padding:2px 7px;margin-left:8px}
 .bar{height:6px;background:#0f1217;border-radius:3px;margin:8px 0 3px;overflow:hidden}
 .bar>i{display:block;height:100%;width:0;background:var(--ac);border-radius:3px}
+#npbar.stale .bar>i{background:#5b6472}
+/* connection banner: one line of plain language while VizGui is unreachable */
+#conn{display:none;margin:0 16px 8px;padding:10px 12px;border-radius:10px;background:#3a2f17;color:#f5cf7a;border:1px solid #6b5420;font-size:14px;line-height:1.35}
+#conn.on{display:block}
+#toast{position:fixed;left:16px;right:16px;bottom:84px;z-index:15;display:none;padding:12px 14px;border-radius:12px;background:#232832;border:1px solid #3a4250;color:var(--txt);font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45)}
+#toast.on{display:block}
 .time{color:var(--dim);font-size:12px;text-align:right;min-height:14px}
 .trow{display:flex;gap:8px;margin-top:8px}
-.trow>button{flex:1;padding:12px 4px}
+.trow>button{flex:1;padding:12px 4px;min-height:44px}
 .ti{width:22px;height:22px;fill:currentColor;display:block;margin:0 auto}
 /* views */
 .view{display:none;padding:0 16px}
@@ -40,7 +52,7 @@ header .t{font-weight:800;font-size:17px}
 .dpad{position:relative;width:230px;height:230px;margin:6px auto 8px}
 .dpad button{position:absolute;background:var(--btn2);border:1px solid var(--bd)}
 .dpad .ring{width:230px;height:230px;border-radius:50%;left:0;top:0;font-size:0}
-.dpad .ok{width:104px;height:104px;border-radius:50%;left:63px;top:63px;background:var(--ac);border-color:#5a8dff;color:#fff;font-weight:800;font-size:17px}
+.dpad .ok{width:104px;height:104px;border-radius:50%;left:63px;top:63px;background:var(--acbg);border-color:#5a8dff;color:#fff;font-weight:800;font-size:17px}
 .dpad .ar{background:transparent;border:0;color:#c7ccd4;font-size:22px;width:60px;height:60px}
 .dpad .up{left:85px;top:6px}.dpad .dn{left:85px;bottom:6px}.dpad .lf{left:6px;top:85px}.dpad .rt{right:6px;top:85px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
@@ -68,10 +80,11 @@ header .t{font-weight:800;font-size:17px}
 .ctime{color:var(--dim);font-size:12px}
 .cx{width:46px;flex:none;color:var(--dim);font-size:16px}
 /* library */
-.lsrch{display:flex;gap:8px;margin-bottom:6px}
-.lsrch .srch{flex:1;margin:0}
-.lsrch button{flex:none;width:46px}
-.lsrch select{flex:none;max-width:30%;text-overflow:ellipsis;padding:9px 6px}
+/* search gets its own full-width row; sort, source and rescan share the next */
+.lsrch{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+.lsrch .srch{flex:1 1 100%;margin:0}
+.lsrch button{flex:none;width:46px;min-height:44px}
+.lsrch select{flex:1 1 0;min-width:0;text-overflow:ellipsis;padding:9px 6px}
 .lsec{color:#c9ced6;font-weight:800;font-size:16px;margin:16px 2px 10px}
 .lrow{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
 .lrow .tile{flex:0 0 31%;scroll-snap-align:start}
@@ -95,8 +108,8 @@ header .t{font-weight:800;font-size:17px}
 #detail .dact{display:flex;gap:8px;padding:12px 18px}
 #detail .dact button{flex:1;padding:14px;font-size:15px}
 #seasons{display:flex;gap:8px;overflow-x:auto;padding:4px 18px 10px}
-#seasons button{flex:none;padding:8px 14px;font-size:13px;border-radius:18px;white-space:nowrap}
-#seasons button.on{background:var(--ac);border-color:#5a8dff;color:#fff}
+#seasons button{flex:none;padding:8px 14px;min-height:44px;font-size:13px;border-radius:22px;white-space:nowrap}
+#seasons button.on{background:var(--acbg);border-color:#5a8dff;color:#fff}
 #eplist{padding:0 18px 90px}
 .ep{display:flex;width:100%;gap:10px;align-items:center;text-align:left;padding:12px;margin-bottom:8px;background:var(--btn2)}
 .ep .en{flex:none;width:44px;color:var(--dim);font-size:12px;font-weight:700}
@@ -105,7 +118,7 @@ header .t{font-weight:800;font-size:17px}
 .ep .cbar{margin:6px 0 0}
 .ep .es{flex:none;font-size:13px;color:#7ee08a}
 .ep.next{border-color:#5a8dff}
-#dclose{position:sticky;top:0;align-self:flex-end;margin:10px 12px 0;z-index:2;width:44px;padding:9px 0}
+#dclose{position:sticky;top:0;align-self:flex-end;margin:10px 12px 0;z-index:2;width:44px;min-height:44px;padding:9px 0}
 /* tabbar */
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#10131a;border-top:1px solid #242a33}
 nav button{flex:1;border:0;border-radius:0;background:transparent;color:var(--dim);padding:12px 0;font-size:12px;font-weight:700}
@@ -122,7 +135,7 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
 #pinmsg{color:var(--red);min-height:18px;margin-top:10px;font-size:14px}
 .set-row{margin:0 0 20px}
 .set-row>button,.set-row>select{width:100%;padding:13px}
-#anbtn.ac{background:var(--ac);border-color:#5a8dff;color:#fff}
+#anbtn.ac{background:var(--acbg);border-color:#5a8dff;color:#fff}
 #devs button{display:block;width:100%;text-align:left;padding:13px;margin-top:8px}
 #setclose{margin-top:6px;padding:14px}
 #recovery{z-index:30;background:rgba(0,0,0,.8);align-items:center;justify-content:center}
@@ -134,9 +147,9 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
 
 <div id="login" class="overlay"><div style="margin:auto;text-align:center">
  <h2>Pair this phone</h2>
- <p>Scan the QR, or enter the pairing PIN — both are in ⚙ Setup → Phone remote in the viz app.</p>
- <input id="pinin" type="tel" inputmode="numeric" maxlength="6" placeholder="------">
- <div><button class="ac" onclick="pair()">Connect</button></div><div id="pinmsg"></div>
+ <p id="loginhelp">Scan the QR, or enter the pairing PIN — both are in ⚙ Setup → Phone remote in the VizGui app.</p>
+ <input id="pinin" type="tel" inputmode="numeric" maxlength="6" placeholder="------" aria-label="Pairing PIN" autocomplete="one-time-code">
+ <div><button id="pairbtn" class="ac" onclick="pair()">Connect</button></div><div id="pinmsg" role="alert"></div>
 </div></div>
 
 <div id="recovery" class="overlay" role="dialog" aria-modal="true" aria-labelledby="recovery-heading">
@@ -149,22 +162,23 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
 
 <div id="topbar">
  <div id="recovery-error" class="msg" role="status"></div>
- <header><div class="t">viz remote</div>
-  <select id="target" onchange="setTarget(this.value)"></select>
-  <button id="cont" onclick="openContinue()" title="Recent watching">Recent</button>
-  <button id="gear" onclick="openSettings()" title="Settings"><svg class="ti" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>
+ <header><div class="t">VizGui</div>
+  <select id="target" onchange="setTarget(this.value)" aria-label="Play on"></select>
+  <button id="cont" onclick="openContinue()" title="Recent watching" aria-label="Recent watching">Recent</button>
+  <button id="gear" onclick="openSettings()" title="Settings" aria-label="Settings"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>
  </header>
+ <div id="conn" role="status" aria-live="polite"></div>
  <div id="npbar">
   <div class="np-top"><div id="np" class="np-title">Nothing playing.</div><span id="badge" class="badge">● LIVE</span></div>
   <div class="bar"><i id="prog"></i></div>
   <div id="time" class="time"></div>
   <div class="trow">
-   <button onclick="tr('prev')" title="Previous"><svg class="ti" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
-   <button id="rplaypause" class="ac" onclick="tr('playpause')" title="Play / Pause"><svg class="ti" viewBox="0 0 24 24"><path id="ppath" d="M8 5v14l11-7z"/></svg></button>
-   <button onclick="tr('next')" title="Next"><svg class="ti" viewBox="0 0 24 24"><path d="M6 6l8.5 6L6 18V6zm10 0h2v12h-2z"/></svg></button>
-   <button id="rrewind" onclick="tr('rewind')" title="Back 30s"><svg class="ti" viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/><text x="12" y="15.3" text-anchor="middle" style="font-size:7px;font-weight:800;font-family:-apple-system,sans-serif">30</text></svg></button>
-   <button id="rstop" onclick="tr('stop')" title="Stop"><svg class="ti" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
-   <button id="rforward" onclick="tr('forward')" title="Forward 30s"><svg class="ti" viewBox="0 0 24 24"><g transform="translate(24,0) scale(-1,1)"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></g><text x="12" y="15.3" text-anchor="middle" style="font-size:7px;font-weight:800;font-family:-apple-system,sans-serif">30</text></svg></button>
+   <button onclick="tr('prev')" title="Previous" aria-label="Previous"><svg class="ti" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
+   <button id="rplaypause" class="ac" onclick="tr('playpause')" title="Play / Pause" aria-label="Play or pause"><svg class="ti" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path id="ppath" d="M8 5v14l11-7z"/></svg></button>
+   <button onclick="tr('next')" title="Next" aria-label="Next"><svg class="ti" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M6 6l8.5 6L6 18V6zm10 0h2v12h-2z"/></svg></button>
+   <button id="rrewind" onclick="tr('rewind')" title="Back 30s" aria-label="Back 30 seconds"><svg class="ti" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/><text x="12" y="15.3" text-anchor="middle" style="font-size:7px;font-weight:800;font-family:-apple-system,sans-serif">30</text></svg></button>
+   <button id="rstop" onclick="tr('stop')" title="Stop" aria-label="Stop"><svg class="ti" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
+   <button id="rforward" onclick="tr('forward')" title="Forward 30s" aria-label="Forward 30 seconds"><svg class="ti" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><g transform="translate(24,0) scale(-1,1)"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></g><text x="12" y="15.3" text-anchor="middle" style="font-size:7px;font-weight:800;font-family:-apple-system,sans-serif">30</text></svg></button>
   </div>
   <div class="trow" style="margin-top:8px">
    <button id="subbtn" onclick="openSubs()" style="display:none;font-size:13px;padding:8px">Subs</button>
@@ -179,13 +193,13 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
 
 <div id="v-remote" class="view on">
  <div class="card" id="rcard">
-  <div class="pwrow" id="tvpw"><button class="pw power" onclick="key('power')">⏻</button><button class="pw" onclick="key('input')">Input</button></div>
+  <div class="pwrow" id="tvpw"><button class="pw power" onclick="key('power')" aria-label="TV power">⏻</button><button class="pw" onclick="key('input')">Input</button></div>
   <div class="dpad" id="tvpad">
-   <button class="ring" onclick="key('ok')"></button>
-   <button class="ar up" onclick="key('up')">▲</button>
-   <button class="ar dn" onclick="key('down')">▼</button>
-   <button class="ar lf" onclick="key('left')">◀</button>
-   <button class="ar rt" onclick="key('right')">▶</button>
+   <button class="ring" onclick="key('ok')" tabindex="-1" aria-hidden="true"></button>
+   <button class="ar up" onclick="key('up')" aria-label="Up">▲</button>
+   <button class="ar dn" onclick="key('down')" aria-label="Down">▼</button>
+   <button class="ar lf" onclick="key('left')" aria-label="Left">◀</button>
+   <button class="ar rt" onclick="key('right')" aria-label="Right">▶</button>
    <button class="ok" onclick="key('ok')">OK</button>
   </div>
   <div class="grid" id="tvgrid">
@@ -208,8 +222,8 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
    <video id="phonevideo" controls playsinline webkit-playsinline x-webkit-airplay="allow" style="width:100%;margin-top:10px"></video>
    <div class="msg">Press play, then choose AirPlay in the video controls. MP4, M4V and MOV only; the TV must support the video's codecs.</div>
   </div>
-  <select id="source" onchange="browse(this.value,'')" style="width:100%"></select>
-  <input id="bsearch" class="srch" type="search" placeholder="Search videos in this source…" oninput="onSearch()" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <select id="source" onchange="browse(this.value,'')" style="width:100%" aria-label="Media source"></select>
+  <input id="bsearch" class="srch" type="search" placeholder="Search videos in this source…" aria-label="Search videos in this source" oninput="onSearch()" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
   <div id="crumb" class="crumb"></div>
   <div id="list" class="list"></div>
   <div id="bmsg" class="msg"></div>
@@ -250,26 +264,27 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
   <button onclick="scanCast()">🔍 Rescan for TVs</button>
   <div id="devs"></div></div>
  <div class="set-row"><div class="sect">MEDIA SOURCE (for Browse)</div>
-  <select id="setsrc" onchange="pickSource(this.value)"></select></div>
+  <select id="setsrc" onchange="pickSource(this.value)" aria-label="Media source for Browse"></select></div>
  <button id="setclose" onclick="closeSettings()">Done</button>
 </div>
 
 <div id="v-library" class="view">
- <div class="lsrch"><input id="lsearch" class="srch" type="search" placeholder="Search shows and movies…" oninput="renderLibrary()" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><select id="lsort" onchange="try{localStorage.setItem('libsort',this.value)}catch(e){};renderLibrary()" aria-label="Sort"><option value="title">A–Z</option><option value="title_desc">Z–A</option><option value="added">Added</option><option value="watched">Watched</option><option value="year_desc">Newest</option><option value="year">Oldest</option></select><select id="lsrc" onchange="renderLibrary()" aria-label="Source"></select><button onclick="loadLibrary(true)" title="Rescan library">⟳</button></div>
+ <div class="lsrch"><input id="lsearch" class="srch" type="search" placeholder="Search shows and movies…" aria-label="Search shows and movies" oninput="renderLibrary()" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><select id="lsort" onchange="try{localStorage.setItem('libsort',this.value)}catch(e){};renderLibrary()" aria-label="Sort"><option value="title">A–Z</option><option value="title_desc">Z–A</option><option value="added">Added</option><option value="watched">Watched</option><option value="year_desc">Newest</option><option value="year">Oldest</option></select><select id="lsrc" onchange="renderLibrary()" aria-label="Source"></select><button onclick="loadLibrary(true)" title="Rescan library" aria-label="Rescan library">⟳</button></div>
  <div id="lbody"></div>
  <div id="lmsg" class="msg"></div>
 </div>
 
 <div id="detail" class="overlay" role="dialog" aria-modal="true">
- <button id="dclose" onclick="closeDetail()" title="Close">✕</button>
+ <button id="dclose" onclick="closeDetail()" title="Close" aria-label="Close">✕</button>
  <div id="dbody"></div>
 </div>
 
 <nav>
- <button id="t-library" onclick="tab('library')"><span class="ico">▦</span>Library</button>
- <button id="t-remote" class="on" onclick="tab('remote')"><span class="ico">⊕</span>Remote</button>
- <button id="t-browse" onclick="tab('browse')"><span class="ico">≣</span>Browse</button>
+ <button id="t-library" onclick="tab('library')"><span class="ico" aria-hidden="true">▦</span>Library</button>
+ <button id="t-remote" class="on" onclick="tab('remote')" aria-current="page"><span class="ico" aria-hidden="true">⊕</span>Remote</button>
+ <button id="t-browse" onclick="tab('browse')"><span class="ico" aria-hidden="true">≣</span>Browse</button>
 </nav>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
 let curSrc=0, curSub="", anState=true, lastTargets=null, lastSources=null, CHAPTERS=[], AUDIO={tracks:[],current:null}, SUBS={tracks:[],current:null}, compatRequest=null, CAPS={};
@@ -281,11 +296,46 @@ if(location.hash.indexOf('t=')>=0){try{localStorage.setItem('viztoken',decodeURI
 let QRPIN='';if(location.hash.indexOf('p=')>=0){QRPIN=decodeURIComponent(location.hash.split('p=')[1]);try{history.replaceState(null,'',location.pathname);}catch(e){}}
 let TOKEN=localStorage.getItem('viztoken')||'';
 function $(id){return document.getElementById(id);}
-function showLogin(){$('login').classList.add('on');}
+/* ---- connection: timeouts, lost/regained, pairing expiry ----
+   Polls run one at a time (setTimeout chain, never overlapping), pause while
+   the page is hidden, and back off while VizGui is unreachable. */
+const POLL_MS=1500, LOST_AFTER=3, BACKOFF_MS=[3000,5000,10000], REQUEST_MS=6000;
+const NET_MSG="Can't reach VizGui. Make sure its computer is on and this phone is on the same Wi\u2011Fi. Retrying\u2026";
+const LOGIN_FIRST='Scan the QR, or enter the pairing PIN \u2014 both are in \u2699 Setup \u2192 Phone remote in the VizGui app.';
+const LOGIN_EXPIRED="This phone isn't paired any more (its pairing was removed or replaced). Enter the current PIN from \u2699 Setup \u2192 Phone remote in the VizGui app, or scan its QR again.";
+let fails=0, lost=false, authLost=false, loopGen=0, pollTimer=null, toastT=null;
+function showLogin(expired){$('loginhelp').textContent=expired?LOGIN_EXPIRED:LOGIN_FIRST;$('login').classList.add('on');}
 function hideLogin(){$('login').classList.remove('on');}
+/* A 401 means the pairing is gone (not a network problem): stop polling and ask to pair. */
+function authExpired(){if(authLost)return;authLost=true;stopPolling();setLost(false);showLogin(!!TOKEN);}
+function setLost(on,text){lost=on;const c=$('conn');
+ if(on){c.textContent=text||NET_MSG;c.classList.add('on');}else{c.textContent='';c.classList.remove('on');}
+ $('npbar').classList.toggle('stale',on);}
+function toast(m){const t=$('toast');clearTimeout(toastT);
+ if(!(t.textContent===m&&t.classList.contains('on'))){t.textContent=m;t.classList.add('on');}
+ toastT=setTimeout(()=>t.classList.remove('on'),4000);}
+async function request(p,o,ms){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms||REQUEST_MS);
+ try{return await fetch(p,Object.assign({},o,{signal:ac.signal}));}finally{clearTimeout(t);}}
+/* Every reply is an object with ok. __net: VizGui couldn't be reached (or is
+   restarting); __401: this phone's pairing isn't valid. */
 async function api(p,o){o=o||{};o.headers=Object.assign({'X-Viz-Token':TOKEN},o.headers||{});
- try{const r=await fetch(p,o);if(r.status===401){showLogin();return{__401:true};}return await r.json();}catch(e){return{};}}
-function cmd(b){return api('/api/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});}
+ let r;try{r=await request(p,o);}catch(e){return{ok:false,__net:true,error:"Can't reach VizGui."};}
+ if(r.status===401){authExpired();return{ok:false,__401:true,error:'This phone needs to be paired again.'};}
+ let d=null;try{d=await r.json();}catch(e){}
+ if(r.status>=500&&!(d&&d.ok))return{ok:false,__net:true,error:(d&&d.error)||'VizGui is restarting. Try again in a moment.'};
+ if(!d||typeof d!=='object')return{ok:false,error:'VizGui sent a reply this page could not read.'};
+ return d;}
+/* Commands report failures in a short message; quiet callers show their own. */
+async function cmd(b,quiet){const d=await api('/api/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+ if(!d.ok&&!d.__401&&!quiet)toast(d.__net?"Not sent \u2014 can't reach VizGui.":(d.error||"VizGui couldn't do that."));
+ return d;}
+function nextDelay(){return fails<LOST_AFTER?POLL_MS:BACKOFF_MS[Math.min(fails-LOST_AFTER,BACKOFF_MS.length-1)];}
+function stopPolling(){loopGen++;clearTimeout(pollTimer);pollTimer=null;}
+function startPolling(){stopPolling();authLost=false;pollLoop(loopGen);}
+async function pollLoop(gen){if(gen!==loopGen||document.hidden||authLost)return;
+ await poll();if(gen!==loopGen||document.hidden||authLost)return;
+ pollTimer=setTimeout(()=>pollLoop(gen),nextDelay());}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPolling();else if(!authLost)startPolling();});
 /* DOM builders — untrusted names/paths go through textContent + click closures,
    never innerHTML or onclick strings, so a crafted filename can't inject script. */
 function opt(v,t,disabled=false){const o=document.createElement('option');o.value=v;o.textContent=t;o.disabled=disabled;return o;}
@@ -295,15 +345,23 @@ function listRow(icon,label,onClick){const b=document.createElement('button');
  b.appendChild(s);b.appendChild(document.createTextNode(' '+label));
  b.addEventListener('click',onClick);return b;}
 async function pair(){return pairWith($('pinin').value);}
-async function pairWith(pin){
- const r=await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin})});
- const d=await r.json().catch(_=>({}));
- if(d.ok){TOKEN=d.token;localStorage.setItem('viztoken',TOKEN);$('pinmsg').textContent='';hideLogin();poll();}
- else $('pinmsg').textContent=d.locked?'Too many tries — wait '+Math.max(1,Math.ceil((d.retry_after||60)/60))+' min, or tap New PIN & QR in the app.':(d.used&&d.error)||'Wrong PIN.';}
+async function pairWith(pin){const msg=$('pinmsg'),btn=$('pairbtn');pin=String(pin||'').trim();
+ if(!pin){showLogin(authLost);msg.textContent='Enter the PIN shown in VizGui.';return;}
+ btn.disabled=true;msg.textContent='Connecting\u2026';
+ let r,d={};
+ try{r=await request('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin})});
+  d=await r.json().catch(_=>({}));}
+ catch(e){btn.disabled=false;showLogin(authLost);msg.textContent="Can't reach VizGui. Check that this phone is on the same Wi\u2011Fi as the computer running VizGui, then try again.";return;}
+ btn.disabled=false;
+ if(d.ok){TOKEN=d.token;try{localStorage.setItem('viztoken',TOKEN);}catch(e){}msg.textContent='';hideLogin();setLost(false);startPolling();return;}
+ showLogin(authLost);
+ msg.textContent=d.locked?'Too many tries \u2014 wait '+Math.max(1,Math.ceil((d.retry_after||60)/60))+' min, or tap New PIN & QR in the app.':
+  (d.used&&d.error)||(r.status>=500?"VizGui couldn't pair right now. Try again in a moment.":'Wrong PIN. Check \u2699 Setup \u2192 Phone remote in VizGui and try again.');}
 function key(c){cmd({kind:'key',cmd:c});}
 function tr(a){cmd({kind:'transport',action:a});}
 function setTarget(i){cmd({kind:'target',index:+i});}
-function tab(n){for(const v of ['remote','browse','library']){$('v-'+v).classList.toggle('on',v===n);$('t-'+v).classList.toggle('on',v===n);}if(n==='browse')loadSources();if(n==='library')loadLibrary(false);}
+function tab(n){for(const v of ['remote','browse','library']){$('v-'+v).classList.toggle('on',v===n);$('t-'+v).classList.toggle('on',v===n);
+  if(v===n)$('t-'+v).setAttribute('aria-current','page');else $('t-'+v).removeAttribute('aria-current');}if(n==='browse')loadSources();if(n==='library')loadLibrary(false);}
 function fmt(s){s=Math.max(0,s|0);let h=s/3600|0,m=(s%3600)/60|0,x=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0');}
 function syncRecovery(d){
  const e=d&&d.interrupted, s=d&&d.server;
@@ -328,6 +386,9 @@ async function chooseRecovery(kind){const context=recoveryContext;if(!context)re
 function dismissRecovery(){return chooseRecovery('dismiss_interrupted');}
 function resumeRecovery(){return chooseRecovery('resume_interrupted');}
 async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==pollSeq)return;
+ if(d.__401)return;
+ if(d.__net){fails++;if(fails>=LOST_AFTER&&!lost)setLost(true,/restart/i.test(d.error)?'VizGui is restarting. Reconnecting\u2026':NET_MSG);return;}
+ fails=0;if(lost){setLost(false);toast('Reconnected to VizGui.');}
  syncRecovery(d);if(!d.ok)return;
  const tsel=$('target'),ts=JSON.stringify(d.targets);
  if(ts!==lastTargets){lastTargets=ts;tsel.replaceChildren(...d.targets.map(t=>opt(t.i,t.name,t.selectable===false)));}
@@ -339,6 +400,7 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  $('np').textContent=n.title||'Nothing playing.';
  $('badge').style.display=n.live?'inline-block':'none';
  const pp=$('ppath');if(pp)pp.setAttribute('d',n.state==='PLAYING'?I_PAUSE:I_PLAY);
+ $('rplaypause').setAttribute('aria-label',n.state==='PLAYING'?'Pause':'Play');
  const prog=$('prog'),tm=$('time');
  if(n.live){prog.style.width='100%';tm.textContent=fmt(n.pos)+'  ·  live';}
  else if(n.dur>0){prog.style.width=(100*Math.min(n.pos,n.dur)/n.dur)+'%';tm.textContent=fmt(n.pos)+' / '+fmt(n.dur)+(n.state&&n.state!=='PLAYING'?'  ·  '+n.state.toLowerCase():'');}
@@ -378,23 +440,25 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
 function toggleAN(){anState=!anState;cmd({kind:'autonext',on:anState});const an=$('anbtn');an.textContent='Auto-next: '+(anState?'on':'off');an.classList.toggle('ac',anState);}
 /* ---- settings ---- */
 async function openSettings(){const d=await api('/api/status');if(d.__401)return;
+ if(d.__net){toast("Can't reach VizGui. Settings need a connection.");return;}
  const s=$('setsrc');s.replaceChildren(...(d.sources||[]).map(x=>opt(x.i,x.name)));s.value=curSrc;
  $('devs').replaceChildren();$('settings').classList.add('on');}
 function closeSettings(){$('settings').classList.remove('on');}
 async function scanCast(){const box=$('devs');box.replaceChildren(msgDiv('Scanning…'));
  const d=await api('/api/scan');const devs=(d&&d.devices)||[];
- if(!devs.length){box.replaceChildren(msgDiv("No TVs found. Make sure it's on and on the same Wi-Fi."));return;}
+ if(!devs.length){box.replaceChildren(msgDiv(d.message||(d.ok===false&&d.error)||"No TVs found. Make sure it's on and on the same Wi-Fi."));return;}
  box.replaceChildren();
  for(const v of devs){const b=document.createElement('button');b.textContent=`📺 ${v.name} (${v.addr})`;
   b.addEventListener('click',()=>addCast(v));box.appendChild(b);}}
-async function addCast(v){const r=await cmd({kind:'addcast',name:v.name,addr:v.addr,cast_port:v.cast_port,uuid:v.uuid});
+async function addCast(v){const r=await cmd({kind:'addcast',name:v.name,addr:v.addr,cast_port:v.cast_port,uuid:v.uuid},true);
  if(r&&r.ok===false){$('devs').replaceChildren(msgDiv(r.error||'Could not add this TV.'));return;}
  setTimeout(poll,300);closeSettings();}
 function pickSource(i){curSrc=+i;curSub="";closeSettings();tab('browse');}
 /* ---- browse ---- */
 async function loadSources(){const d=await api('/api/status');const s=$('source');
+ if(!d.ok){if(!d.__401)$('bmsg').textContent=d.error||'Could not load sources.';return;}
  s.replaceChildren(...(d.sources||[]).map(x=>opt(x.i,x.name)));
- if((d.sources||[]).length){s.value=curSrc;browse(curSrc,curSub);}else{$('bmsg').textContent='No sources configured.';$('list').replaceChildren();}
+ if((d.sources||[]).length){s.value=curSrc;browse(curSrc,curSub);}else{$('bmsg').textContent=NO_FOLDERS;$('list').replaceChildren();}
 }
 async function browse(src,sub){curSrc=+src;curSub=sub;
  searchSeq++;clearTimeout(searchT);                 // cancel any pending search
@@ -439,9 +503,13 @@ async function loadLibrary(refresh){const seq=++libSeq;const m=$('lmsg');
  if(!LIB||refresh)m.textContent=refresh?'Rescanning…':'Loading library…';
  const d=await api('/api/library'+(refresh?'?refresh=1':''));if(seq!==libSeq||d.__401)return;
  if(!d.ok){m.textContent=d.error||'Could not load the library.';return;}
- LIB=d;m.textContent=(d.errors||[]).map(e=>(e.name||'Source '+(e.src+1))+': '+e.error).join(' · ');
+ LIB=d;m.textContent=[scanNote(d),...(d.errors||[]).map(e=>(e.name||'Source '+(e.src+1))+': '+e.error)].filter(Boolean).join(' · ');
  if(refresh)ARTS={};setLibSources(d.sources||[]);renderLibrary();
  if(d.scanning)setTimeout(()=>{if(seq===libSeq&&$('v-library').classList.contains('on'))loadLibrary(false);},3000);}
+/* A first scan of a big NAS takes a while: say how far it got, or that a source stopped answering. */
+function scanNote(d){if(!d.scanning)return '';const p=d.progress||{},n=p.name||'';
+ if(d.stalled)return (n||'A media source')+" isn't responding (nothing for "+Math.max(1,Math.floor(d.stalled/60))+' min). VizGui keeps waiting; check the NAS and network.';
+ return typeof p.found==='number'?'Scanning '+(n?n+'\u2026 ':'\u2026 ')+p.found.toLocaleString()+' shows and movies so far':'';}
 function setLibSources(srcs){const sel=$('lsrc');const keep=sel.value;
  const names=srcs.map(s=>s.name).join('\n');if(sel.dataset.names===names)return;sel.dataset.names=names;
  sel.replaceChildren(opt('',srcs.length===1?'Source: '+srcs[0].name:'All sources'));
@@ -479,6 +547,7 @@ function itemPct(it){const n=it.kind==='show'?it.next:it;return n&&n.dur&&n.pos?
 function section(title,cls,tiles){if(!tiles.length)return null;const f=document.createDocumentFragment();
  const h=document.createElement('div');h.className='lsec';h.textContent=title;f.appendChild(h);
  const g=document.createElement('div');g.className=cls;tiles.forEach(t=>g.appendChild(t));f.appendChild(g);return f;}
+const NO_FOLDERS='No media folders yet. Add one on the computer: VizGui \u2192 \u2699 Setup \u2192 Sources.';
 function renderLibrary(){const body=$('lbody');body.replaceChildren();if(!LIB)return;
  const q=$('lsearch').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
  const src=$('lsrc').value;
@@ -488,7 +557,9 @@ function renderLibrary(){const body=$('lbody');body.replaceChildren();if(!LIB)re
  const shows=sortItems(LIB.shows.filter(ok)).map(s=>tile(s,s.total+(s.total===1?' episode':' episodes'),0,s.state==='done'?'✓':'',()=>openShow(s.key)));
  const movies=sortItems(LIB.movies.filter(ok)).map(m=>tile(m,m.year?String(m.year):'',m.finished?0:itemPct(m),m.finished?'✓':'',()=>openMovie(m)));
  for(const sec of [section('Continue watching','lrow',cont),section('Shows','lgrid',shows),section('Movies','lgrid',movies)])if(sec)body.appendChild(sec);
- if(!body.children.length)body.appendChild(msgDiv(q.length?'No matches.':'No videos found in your sources.'));}
+ if(!body.children.length&&LIB.scanning&&!q.length)return;   // first scan: titles appear as they're found
+ if(!body.children.length)body.appendChild(msgDiv(q.length?'No matches.':(LIB.sources||[]).length?
+  'No videos found yet. Add a media folder on the computer (VizGui \u2192 \u2699 Setup \u2192 Sources), or copy videos in and tap \u27f3 to rescan.':NO_FOLDERS));}
 function playItem(path,resume,name){closeDetail();
  if($('playmode').value==='phone'){tab('browse');castFile(path,name);return;}
  cmd({kind:'cast',path:path,resume:resume||0});setTimeout(poll,400);tab('remote');}
@@ -544,12 +615,12 @@ async function castFile(path,name){const b=$('bmsg');
  await cmd({kind:'cast',path:path});setTimeout(poll,400);}
 async function resetCompatibility(){const request=compatRequest;if(!request||!request.id)return;
  const b=$('compatbtn');b.disabled=true;
- const result=await cmd({kind:'compatibility_reset',request_id:request.id});
+ const result=await cmd({kind:'compatibility_reset',request_id:request.id},true);
  if(!result||!result.ok)$('compatmsg').textContent=(result&&result.error)||'Could not clear the saved choice.';
  setTimeout(poll,250);setTimeout(()=>{b.disabled=false;},1000);}
 async function retryAt1080p(){const request=compatRequest;if(!request||!request.id)return;
  const b=$('retry1080btn');b.disabled=true;
- const result=await cmd({kind:'compatibility_retry',request_id:request.id});
+ const result=await cmd({kind:'compatibility_retry',request_id:request.id},true);
  if(!result||!result.ok)$('compatmsg').textContent=(result&&result.error)||'Could not retry at 1080p.';
  setTimeout(poll,250);setTimeout(()=>{b.disabled=false;},1000);}
 /* ---- chapters (overlay) ---- */
@@ -597,12 +668,13 @@ function contRow(it){
   const tm=document.createElement('div');tm.className='ctime';tm.textContent='Watched';main.appendChild(tm);
  }
  main.addEventListener('click',()=>resumeItem(it));
- const x=document.createElement('button');x.className='cx';x.textContent='✕';x.title='Forget';
+ const x=document.createElement('button');x.className='cx';x.textContent='✕';x.title='Forget';x.setAttribute('aria-label','Forget '+(it.title||'this item'));
  x.addEventListener('click',()=>forgetItem(it.path));
  wrap.appendChild(main);wrap.appendChild(x);return wrap;
 }
 async function loadContinue(){const d=await api('/api/history');const items=(d&&d.items)||[];
  const list=$('clist'),msg=$('cmsg');msg.textContent='';list.replaceChildren();
+ if(!d.ok){$('cclear').style.display='none';msg.textContent=d.error||'Could not load recent watching.';return;}
  $('cclear').style.display=items.length?'':'none';
  if(!items.length){msg.textContent='Nothing to continue yet — play something and it\'ll show up here.';return;}
  for(const it of items)list.appendChild(contRow(it));
@@ -610,7 +682,10 @@ async function loadContinue(){const d=await api('/api/history');const items=(d&&
 function resumeItem(it){cmd({kind:'cast',path:it.path,resume:it.finished?0:(it.pos||0)});setTimeout(poll,400);closeContinue();}
 async function forgetItem(path){await cmd({kind:'forget',path:path});loadContinue();}
 async function clearContinue(){await cmd({kind:'clear'});loadContinue();}
-/* Already paired? Then a re-scanned QR doesn't add this phone twice. */
-if(QRPIN){const p=QRPIN;QRPIN='';(TOKEN?api('/api/status'):Promise.resolve({})).then(d=>{if(d&&d.ok)poll();else pairWith(p);});}else poll();
-setInterval(poll,1500);
+/* Already paired? Then a re-scanned QR doesn't pair again. Unreachable: poll
+   (the banner explains); not paired or pairing expired: pair with the QR's PIN. */
+if(QRPIN){const p=QRPIN;QRPIN='';
+ (TOKEN?request('/api/status',{headers:{'X-Viz-Token':TOKEN}}).then(r=>r.status!==401,()=>true):Promise.resolve(false))
+ .then(paired=>{if(paired)startPolling();else pairWith(p);});}
+else startPolling();
 </script></body></html>
