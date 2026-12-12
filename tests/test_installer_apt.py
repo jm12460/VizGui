@@ -49,8 +49,9 @@ def apt_system(tmp_path):
     script("go-chromecast", "exit 0\n")         # already installed: no download
     script("update-desktop-database", "exit 0\n")
     # No pacman or dnf: the script must take the apt branch.
-    for name in ("curl", "wget", "systemctl", "python", "python3"):
+    for name in ("curl", "wget", "systemctl", "python"):
         script(name, "exit 99\n")
+    script("python3", "exit 0\n")             # only the final import check runs it
 
     env = {"HOME": str(home), "VIZGUI_DEST": str(repo), "TEST_LOG": str(log),
            "PATH": str(commands), "XDG_CONFIG_HOME": str(home / ".config"),
@@ -83,6 +84,8 @@ def test_installs_split_pyside6_packages(apt_system):
     assert all(p in TRIXIE for p in packages), packages
     assert (home / ".local/bin/viz-gui").exists()
     assert (home / ".local/share/applications/vizgui.desktop").exists()
+    assert [c for c in calls if c.startswith("python3")] == [
+        "python3 -c import PySide6.QtWidgets, qrcode, cryptography"]
 
 
 @pytest.mark.parametrize("available", [

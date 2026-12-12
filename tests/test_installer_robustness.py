@@ -43,6 +43,7 @@ def box(tmp_path):
     fake("git")
     fake("update-desktop-database")
     fake("systemctl")
+    fake("python3")                                  # the final "can it start?" check
     fake("uname", 'echo "${FAKE_ARCH:-x86_64}"\n')
     # curl "downloads" a small file to the path after -o
     fake("curl", 'while [ $# -gt 0 ]; do [ "$1" = -o ] && { printf fake > "$2"; exit 0; }; shift; done\nexit 0\n')
