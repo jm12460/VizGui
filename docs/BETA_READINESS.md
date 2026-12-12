@@ -34,7 +34,29 @@ P1-10 are fixed, with automated tests. Still open before a limited beta:
 | 1 | P0-1, P0-2 | Fixed, uncommitted. |
 | 2 | P1-1, P1-2, P1-3, P1-5, P1-6 | Fixed, uncommitted. |
 | 3 | P1-4, P1-7, P1-8, P1-9, P1-10, plus P2-1, P2-2, P2-3 | Fixed, uncommitted. |
+| Field fix | Large NAS library: slow loads, Rescan greyed out, first scan lost on restart | Fixed, uncommitted (`library-speed.patch`, `resumable-scan.patch`). |
 | Later | P1-11 to P1-14, other P2 items | Not started; see the checklist. |
+
+**Field fix: a ~15 TB library on a NAS (standalone client).**
+
+- **Cause:**
+  - Every library load re-read `meta.json` once per item. That took 21 s for
+    4,000 items, and the load repeats every 60 s, with Rescan disabled
+    meanwhile.
+  - The scan was saved only when it finished.
+- **Now:**
+  - A load takes 0.04 s.
+  - Rescan runs in the background.
+  - A first scan shows titles as it finds them and saves progress every 15 s.
+  - After a crash, a disconnect or closing VizGui, it resumes from the first
+    unfinished folder. Damaged entries are rescanned, an unreadable save is
+    kept aside as `scan.json.damaged`, and a source silent for 60 s is
+    reported as not responding.
+- **Verified:**
+  - Unit tests.
+  - A real SIGKILL test with a fresh process resuming (300 shows,
+    simulated slow NAS).
+- **Manual:** a real NAS over gvfs SMB.
 
 Each item below has a **Status** line that separates what automated tests
 verified from what still needs a person, a real desktop or a real TV.

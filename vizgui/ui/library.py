@@ -234,6 +234,24 @@ class PosterGrid(QListView):
         self.fit()
 
 
+def scan_note(result):
+    """One line about a running scan: how far it got, or that a source has
+    stopped answering. Empty when there's nothing to say."""
+    if not result.get("scanning"):
+        return ""
+    prog = result.get("progress") or {}
+    name = prog.get("name") or ""
+    if result.get("stalled"):
+        mins = max(1, int(result["stalled"]) // 60)
+        who = name or "A media source"
+        return (f"{who} isn't responding (nothing for {mins} min). VizGui keeps "
+                "waiting; check that the NAS and network are up.")
+    if "found" in prog:
+        found = f"{prog['found']:,} shows and movies so far"
+        return f"Scanning {name}… {found}" if name else f"Scanning… {found}"
+    return ""
+
+
 class LibraryView(QWidget):
     """Home (rows + grids) and show page in a stack."""
     play_requested = Signal(str, int)      # path, resume seconds
@@ -389,8 +407,9 @@ class LibraryView(QWidget):
             self.data = result
             errs = [f"{e.get('name') or 'Source %d' % (e.get('src', 0) + 1)}: {e.get('error')}"
                     for e in result.get("errors", [])]
-            self.msg.setText(" · ".join(errs))
-            self.msg.setVisible(bool(errs))
+            note = scan_note(result)
+            self.msg.setText(" · ".join(([note] if note else []) + errs))
+            self.msg.setVisible(bool(note or errs))
             if result.get("scanning"):
                 # Shown from the last scan; reload once the rescan behind it ends.
                 QTimer.singleShot(SCAN_POLL_MS, lambda: seq == self._seq and self.load())
@@ -478,11 +497,12 @@ class LibraryView(QWidget):
         self._fill("shows", shows)
         self._fill("movies", movies)
         nothing = not (cont or shows or movies)
-        self.empty.setVisible(nothing and not words)
+        scanning = bool(self.data.get("scanning"))   # a first scan: more is coming
+        self.empty.setVisible(nothing and not words and not scanning)
         if nothing and words:
             self.msg.setText("No matches.")
             self.msg.setVisible(True)
-        elif nothing:
+        elif nothing and not scanning:
             self._show_empty()
 
     def _show_empty(self):

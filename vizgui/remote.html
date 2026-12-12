@@ -503,9 +503,13 @@ async function loadLibrary(refresh){const seq=++libSeq;const m=$('lmsg');
  if(!LIB||refresh)m.textContent=refresh?'Rescanning…':'Loading library…';
  const d=await api('/api/library'+(refresh?'?refresh=1':''));if(seq!==libSeq||d.__401)return;
  if(!d.ok){m.textContent=d.error||'Could not load the library.';return;}
- LIB=d;m.textContent=(d.errors||[]).map(e=>(e.name||'Source '+(e.src+1))+': '+e.error).join(' · ');
+ LIB=d;m.textContent=[scanNote(d),...(d.errors||[]).map(e=>(e.name||'Source '+(e.src+1))+': '+e.error)].filter(Boolean).join(' · ');
  if(refresh)ARTS={};setLibSources(d.sources||[]);renderLibrary();
  if(d.scanning)setTimeout(()=>{if(seq===libSeq&&$('v-library').classList.contains('on'))loadLibrary(false);},3000);}
+/* A first scan of a big NAS takes a while: say how far it got, or that a source stopped answering. */
+function scanNote(d){if(!d.scanning)return '';const p=d.progress||{},n=p.name||'';
+ if(d.stalled)return (n||'A media source')+" isn't responding (nothing for "+Math.max(1,Math.floor(d.stalled/60))+' min). VizGui keeps waiting; check the NAS and network.';
+ return typeof p.found==='number'?'Scanning '+(n?n+'\u2026 ':'\u2026 ')+p.found.toLocaleString()+' shows and movies so far':'';}
 function setLibSources(srcs){const sel=$('lsrc');const keep=sel.value;
  const names=srcs.map(s=>s.name).join('\n');if(sel.dataset.names===names)return;sel.dataset.names=names;
  sel.replaceChildren(opt('',srcs.length===1?'Source: '+srcs[0].name:'All sources'));
@@ -553,6 +557,7 @@ function renderLibrary(){const body=$('lbody');body.replaceChildren();if(!LIB)re
  const shows=sortItems(LIB.shows.filter(ok)).map(s=>tile(s,s.total+(s.total===1?' episode':' episodes'),0,s.state==='done'?'✓':'',()=>openShow(s.key)));
  const movies=sortItems(LIB.movies.filter(ok)).map(m=>tile(m,m.year?String(m.year):'',m.finished?0:itemPct(m),m.finished?'✓':'',()=>openMovie(m)));
  for(const sec of [section('Continue watching','lrow',cont),section('Shows','lgrid',shows),section('Movies','lgrid',movies)])if(sec)body.appendChild(sec);
+ if(!body.children.length&&LIB.scanning&&!q.length)return;   // first scan: titles appear as they're found
  if(!body.children.length)body.appendChild(msgDiv(q.length?'No matches.':(LIB.sources||[]).length?
   'No videos found yet. Add a media folder on the computer (VizGui \u2192 \u2699 Setup \u2192 Sources), or copy videos in and tap \u27f3 to rescan.':NO_FOLDERS));}
 function playItem(path,resume,name){closeDetail();

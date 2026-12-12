@@ -66,3 +66,12 @@ def _no_cast_discovery(monkeypatch):
     from vizgui.ui import dialogs
     monkeypatch.setattr(dialogs, "discover_cast_devices",
                         lambda *a, **k: {"devices": [], "error": None, "message": ""})
+
+
+@pytest.fixture(autouse=True)
+def _library_scans_inline(monkeypatch):
+    """The app's shared library scans a first time in a background thread; in
+    tests that thread could outlive the widgets that asked for it. Tests of
+    background scanning build their own Library."""
+    from vizgui import library
+    monkeypatch.setattr(library.LIBRARY, "_background_first", False)

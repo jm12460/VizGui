@@ -250,3 +250,19 @@ assert.match(h.$('lbody').textContent,/No media folders yet/);
 await h.run("loadSources()");
 assert.match(h.$('bmsg').textContent,/Setup \\u2192 Sources/);
 """)
+
+
+def test_library_scan_progress_and_stall_are_explained():
+    run("""
+const h=load({token:'t'});
+await h.advance(0);
+h.server.routes['/api/library']=()=>({body:{ok:true,shows:[],movies:[],continue:[],
+  sources:[{i:0,name:'NAS'}],scanning:true,progress:{name:'NAS',found:1240}}});
+await h.run("loadLibrary(false)");
+assert.match(h.$('lmsg').textContent,/^Scanning NAS\\u2026 1.240 shows and movies so far$/);
+assert.equal(h.$('lbody').textContent,'','no "No videos found" while the first scan runs');
+h.server.routes['/api/library']=()=>({body:{ok:true,shows:[],movies:[],continue:[],
+  sources:[{i:0,name:'NAS'}],scanning:true,stalled:125,progress:{name:'NAS',found:1240}}});
+await h.run("loadLibrary(false)");
+assert.match(h.$('lmsg').textContent,/^NAS isn't responding \\(nothing for 2 min\\)/);
+""")
