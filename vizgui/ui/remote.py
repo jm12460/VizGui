@@ -1,9 +1,9 @@
 """The remote panel: SmartCast TV keys + media transport, wired to the window."""
 from functools import partial
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (QFrame, QLabel, QPushButton, QVBoxLayout,
-                               QHBoxLayout, QGridLayout)
+                               QHBoxLayout, QGridLayout, QScrollArea, QWidget)
 
 from ..smartcast import sc_key, KEYS
 from ..paths import log
@@ -11,15 +11,42 @@ from ..qtasync import run_async
 from .dpad import DPad
 
 
+class _KeysArea(QScrollArea):
+    """Scrolls the TV keys only when the window is too short for them, and
+    otherwise asks for their full height so tall windows never scroll."""
+
+    def sizeHint(self):
+        w = self.widget()
+        return QSize(super().sizeHint().width(),
+                     w.sizeHint().height() if w else 0)
+
+    def minimumSizeHint(self):
+        return QSize(super().minimumSizeHint().width(), 96)
+
+
 class RemotePanel(QFrame):
+    """TV keys on top (they scroll in a short window) and the media transport
+    pinned underneath, so Play/Pause/Stop stay on screen at any window size."""
+
     def __init__(self, win):
         super().__init__()
         self.win = win
         self.setObjectName("remote")
         self.setFixedWidth(208)
-        v = QVBoxLayout(self)
-        v.setContentsMargins(20, 20, 20, 18)
-        v.setSpacing(12)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(20, 16, 20, 16)
+        outer.setSpacing(10)
+        keys = QWidget(); keys.setObjectName("remotekeys")
+        v = QVBoxLayout(keys)
+        v.setContentsMargins(0, 2, 0, 2)
+        v.setSpacing(10)
+        self.keys_area = _KeysArea()
+        self.keys_area.setObjectName("flat")
+        self.keys_area.setFrameShape(QFrame.NoFrame)
+        self.keys_area.setWidgetResizable(True)
+        self.keys_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.keys_area.setWidget(keys)
+        outer.addWidget(self.keys_area, 1)
         self._tv = []   # TV-only widgets, disabled when no SmartCast TV is paired
         self._vol = []  # volume keys: SmartCast TV, or the Cast receiver itself
 
@@ -33,6 +60,7 @@ class RemotePanel(QFrame):
         top = QHBoxLayout()
         self.b_power = QPushButton("⏻"); self.b_power.setObjectName("power")
         self.b_power.setFixedSize(46, 46); self.b_power.setToolTip("Power")
+        self.b_power.setAccessibleName("TV power")
         self.b_power.clicked.connect(partial(self.send, "power"))
         self._tv.append(self.b_power)
         top.addWidget(self.b_power); top.addStretch(1); top.addWidget(rkey("Input", "input"))
@@ -40,6 +68,7 @@ class RemotePanel(QFrame):
 
         # circular clickpad
         self.dpad = DPad(146)
+        self.dpad.setAccessibleName("TV navigation: arrow keys move, Enter is OK")
         self.dpad.pressed.connect(self.send)
         self._tv.append(self.dpad)
         drow = QHBoxLayout(); drow.addStretch(1); drow.addWidget(self.dpad); drow.addStretch(1)
@@ -65,31 +94,34 @@ class RemotePanel(QFrame):
         v.addLayout(volr)
 
         # ---- media transport (always enabled - drives the cast session) ----
+        v = outer        # pinned below the scrolling keys: always on screen
         div = QFrame(); div.setObjectName("divider"); div.setFixedHeight(1)
         v.addWidget(div)
         self.tgt_lbl = QLabel(""); self.tgt_lbl.setObjectName("dim")
         self.tgt_lbl.setAlignment(Qt.AlignCenter); self.tgt_lbl.setWordWrap(True)
         v.addWidget(self.tgt_lbl)
 
+        # \ufe0e asks for the plain text glyph, not a colour emoji, so all six
+        # transport keys match
         def mbtn(glyph, fn, tip, cls=None):
-            b = QPushButton(glyph); b.setToolTip(tip)
+            b = QPushButton(glyph); b.setToolTip(tip); b.setAccessibleName(tip)
             if cls:
                 b.setProperty("class", cls)
             b.clicked.connect(fn)
             return b
 
         skip = QHBoxLayout(); skip.setSpacing(10)
-        skip.addWidget(mbtn("⏮", win.go_prev, "Previous"))
-        self.b_playpause = mbtn("⏯", lambda: win._transport(win._t_playpause), "Play / Pause", "accent")
+        skip.addWidget(mbtn("⏮\ufe0e", win.go_prev, "Previous"))
+        self.b_playpause = mbtn("⏯\ufe0e", lambda: win._transport(win._t_playpause), "Play / Pause", "accent")
         skip.addWidget(self.b_playpause)
-        skip.addWidget(mbtn("⏭", win.go_next, "Next"))
+        skip.addWidget(mbtn("⏭\ufe0e", win.go_next, "Next"))
         v.addLayout(skip)
         tr = QHBoxLayout(); tr.setSpacing(10)
-        self.b_rewind = mbtn("⏪", lambda: win._transport(win._t_rewind), "Back 30s")
+        self.b_rewind = mbtn("⏪\ufe0e", lambda: win._transport(win._t_rewind), "Back 30s")
         tr.addWidget(self.b_rewind)
-        self.b_stop = mbtn("⏹", lambda: win._transport(win._t_stop), "Stop")
+        self.b_stop = mbtn("⏹\ufe0e", lambda: win._transport(win._t_stop), "Stop")
         tr.addWidget(self.b_stop)
-        self.b_forward = mbtn("⏩", lambda: win._transport(win._t_forward), "Forward 30s")
+        self.b_forward = mbtn("⏩\ufe0e", lambda: win._transport(win._t_forward), "Forward 30s")
         tr.addWidget(self.b_forward)
         v.addLayout(tr)
 

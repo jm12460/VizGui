@@ -125,7 +125,7 @@ class SetupDialog(QDialog):
         self.server = server
         self._server_context = None
         self.win = parent
-        self.setWindowTitle("viz-gui Appearance" if appearance_only else "viz-gui Setup")
+        self.setWindowTitle("VizGui Appearance" if appearance_only else "VizGui Setup")
         self.resize(560, 470)
         self.sources = deepcopy(config.CFG.get("sources", []))
         self.targets = [] if server else deepcopy(config.CFG.get("targets", []))
@@ -183,6 +183,16 @@ class SetupDialog(QDialog):
                 value = getattr(widget, getter)()
                 state[name] = value.strip() if isinstance(value, str) else value
         return json.dumps(state, sort_keys=True, default=str)
+
+    def select_tab(self, name):
+        """Open on the tab with this label (e.g. "Sources"); no-op if absent."""
+        if not name:
+            return
+        tabs = self.findChild(QTabWidget)
+        for i in range(tabs.count() if tabs else 0):
+            if tabs.tabText(i).replace("&", "") == name:
+                tabs.setCurrentIndex(i)
+                return
 
     def has_unsaved_changes(self):
         return self._baseline is not None and self._edit_state() != self._baseline
@@ -960,7 +970,7 @@ class SetupDialog(QDialog):
             self.fwhint.setText("Your firewall blocks this by default. Run this once in a "
                                 "terminal to allow only your home network (it also opens "
                                 f"port {secure}, which other computers use to reach a "
-                                "VizGui server; changes apply when you restart viz-gui):")
+                                "VizGui server; changes apply when you restart VizGui):")
             self.web_cmd.setText(cmd); self.web_cmd.show()
         else:
             self.fwhint.setText("No active firewall detected — your phone should reach this "

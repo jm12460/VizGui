@@ -2,8 +2,9 @@
 
 Audit of VizGui 0.6.1 plus the unreleased security fixes (`main` at `9f734d1`),
 done on 2026-12-11 before a small external beta and a later public showcase.
-It reviews the product as a new user would meet it. No production code,
-configuration or running service was changed. This file is the only change.
+It reviews the product as a new user would meet it. The audit itself changed
+no production code, configuration or running service. Fixes followed in
+stages (see Progress).
 
 ## Verdict
 
@@ -19,14 +20,21 @@ The playback engine, recovery and security work are well covered by tests
 Two P0 items and about a dozen P1 items stand between the current build and a
 limited beta. Most of them are small changes.
 
+**Update, 2026-12-12, after Stages 1–3 (uncommitted):** both P0s and P1-1 to
+P1-10 are fixed, with automated tests. Still open before a limited beta:
+
+- P1-11 to P1-14;
+- the repeatable installer CI job;
+- the manual real-desktop, real-phone and real-TV checks in the checklist.
+
 ## Progress
 
 | Stage | Items | State |
 |---|---|---|
 | 1 | P0-1, P0-2 | Fixed, uncommitted. |
 | 2 | P1-1, P1-2, P1-3, P1-5, P1-6 | Fixed, uncommitted. |
-| 3 | P1-4, P1-7, P1-8, P1-9, P1-10 | Not started. |
-| Later | P1-11 to P1-14, P2 | Not started; see the checklist. |
+| 3 | P1-4, P1-7, P1-8, P1-9, P1-10, plus P2-1, P2-2, P2-3 | Fixed, uncommitted. |
+| Later | P1-11 to P1-14, other P2 items | Not started; see the checklist. |
 
 Each item below has a **Status** line that separates what automated tests
 verified from what still needs a person, a real desktop or a real TV.
@@ -45,6 +53,77 @@ The live server wasn't touched, no TV was contacted, and nothing was played.
 **Verified** below means confirmed by a reproduction, a measurement or a test.
 **Code** means read from source but not run. **Manual** means it needs real
 hardware or a real OS install.
+
+## Stage 3 visual review (offscreen renders)
+
+Before changing the UI, the real `MainWindow`, `SetupDialog` and phone page
+were rendered under a throwaway `HOME`. Fake `go-chromecast`/`vlc`/`ffmpeg`
+on `PATH` meant nothing could reach the network or a TV. The phone page was
+served by a local mock API on 127.0.0.1 and rendered in QtWebEngine. The same
+renders were repeated after the fixes.
+
+**Everything in this section is offscreen rendering**:
+
+- Qt's `offscreen` platform with the Fusion base style;
+- QtWebEngine (desktop Chromium) at phone sizes, not a phone browser;
+- no window-manager title bar, real fonts or touch input.
+
+Screen sizes are the logical area a maximised window gets after scaling,
+minus about 64 px for a panel and title bar:
+
+| Screen | Logical window area |
+|---|---|
+| 1366×768 at 100% | 1366×704 |
+| 1080p at 150% | 1280×672 |
+| 1080p at 175% | 1097×571 |
+| 1080p at 200% | 960×496 |
+| Phone | 390×844, 320×568 |
+
+Screenshots are in `review/beta-polish/stage3-screens/`, which git ignores:
+
+- `before/` and `after/`;
+- `compare/` (side by side);
+- `tools/` (the render scripts).
+
+**Before (Stage 2 code):**
+
+- **Clipping:**
+  - The main window's minimum is 767×711. It clipped at every size, even
+    1366×768, where the status bar was cut by 7 px.
+  - At 175% and 200%, Now Playing and half of the playback transport were
+    off-screen.
+  - At 200% the Files header was 991 px wide in a 960 px window.
+- **Dark boxes:** dark rectangles behind "Media", "NOW PLAYING", "→", the
+  target line, "Nothing playing." and the progress-time label. The library
+  area inside the rounded card had square corners. An empty phone-remote
+  line took a row (P2-2).
+- **Odd glyphs:** ⏪ and ⏩ rendered as colour emoji while the other four
+  transport glyphs were plain.
+- **Check boxes:** an unchecked box had no visible box at all (Setup → Phone
+  remote "Enable"). A checked one was a bare tick.
+- **Empty library:** "No videos found in your sources." in small grey text in
+  an empty panel, with no next step.
+- **Phone at 320 px:**
+  - The TV picker collapsed to just its arrow.
+  - The library search box collapsed to an empty square ("Sear" at 390 px).
+  - The sticky now-playing bar takes about half the screen when the
+    Subs/Audio row shows.
+- **Phone with the server gone:** nothing changed after 7 s, or after a key
+  press.
+
+**After:** no clipping at any of the sizes above.
+
+- Now Playing and the transport stay on screen at 200%.
+- At 1366×768 the TV keys fit without scrolling.
+- No dark boxes.
+- Consistent transport glyphs.
+- Visible check boxes and focus rings.
+- An empty-library panel with an **Add a media folder…** button.
+- On the phone: a readable header and search at 320 px, a connection banner,
+  and "Not sent" / "Reconnected" messages.
+
+The sticky phone bar at 320×568 is unchanged. It's a trade-off: it keeps the
+transport always reachable.
 
 ---
 
@@ -266,6 +345,34 @@ buttons (`tests/test_helpers.py`).
     spacing.
   - In Appearance, warn when the chosen size won't fit the current screen.
 - **Complexity:** M.
+- **Status (Stage 3): fixed, uncommitted.**
+  - **Minimum size:** the window's minimum went from 767×711 to **767×434**.
+  - **Remote panel:** the TV keys sit in a scroll area inside the remote and
+    scroll only when the window is short. The divider, target line and the
+    six transport buttons stay pinned below them, always on screen.
+  - **Library:** the show page (poster, seasons, episodes) scrolls instead of
+    setting the window's minimum height. Now Playing keeps its natural
+    height, extra height goes to the library, and the splitter can't
+    collapse Now Playing.
+  - **Opening size:** the window opens no larger than the screen.
+  - **Header:** long source names elide.
+  - **Phone-remote line:** it takes no space when empty.
+  - **Verified by tests:**
+    - `test_responsive_layout.py`: Now Playing, the progress bar, Cast and the
+      transport sit inside the window at all four sizes above.
+    - The same file also checks:
+      - no TV-key scrolling at 1366×768;
+      - the Files header fits 960 px;
+      - the window opens no larger than the screen;
+      - the minimum fits 960×480.
+    - 13 of its 17 tests fail on the Stage 2 code.
+  - **Manual:**
+    - Check on real KDE, GNOME and Windows at these scales, where fonts,
+      title bars and panels differ.
+    - Check 4K at 200%.
+  - **Not done:** the Appearance tab doesn't warn when the chosen size can't
+    fit. VizGui's own 200% on a 1366×768 screen gives 683×384 logical px,
+    narrower than the 767 px minimum width.
 
 ### P1-5. "New PIN & QR" buttons render as "New PIN  QR"
 
@@ -343,6 +450,46 @@ buttons (`tests/test_helpers.py`).
   - Catch errors in `pairWith`.
 - **Complexity:** M (JavaScript has no automated tests today; see the test
   gap below).
+- **Status (Stage 3): fixed, uncommitted.** Behaviour now:
+  - **Requests:** every request has a 6 s timeout, so a sleeping computer
+    can't hang the page.
+  - **Disconnect banner:** after **3** failed polls (about 4.5 s, or longer if
+    requests time out), an amber banner says "Can't reach VizGui. Make sure
+    its computer is on and this phone is on the same Wi-Fi. Retrying…".
+    - The now-playing bar greys out.
+    - A 5xx reply says "VizGui is restarting. Reconnecting…" instead.
+  - **Polling:**
+    - Polls never overlap.
+    - They back off to 3, 5 and then 10 s while unreachable (about 7 a minute
+      instead of 40).
+    - They stop while the tab is hidden and resume at once when it's shown
+      (P2-9, first half).
+    - There's no fixed-rate `setInterval` any more.
+  - **Recovery:** the first good poll clears the banner and shows
+    "Reconnected to VizGui." once, for 4 s.
+  - **Pairing expired (401):** this is not shown as a network problem.
+    Polling stops and the pairing screen explains that this phone isn't paired
+    any more. A first visit gets the normal pairing text.
+  - **Commands:**
+    - A failed command shows the server's reason in a single message that
+      replaces itself and never stacks.
+    - A command that couldn't be sent says "Not sent — can't reach VizGui."
+    - Add-TV and the compatibility buttons keep reporting in place.
+  - **Pairing errors:** Connect reports an unreachable server, a server error,
+    a wrong PIN, a lockout, or an empty PIN, and can be retried.
+  - **Other views:** Browse, Library and Recent watching say "Can't reach
+    VizGui." instead of looking empty.
+  - **Verified by tests:**
+    - `test_phone_connection.py` (16 tests) runs the page's real script in
+      Node through `tests/phone_harness.js`. The harness provides a fake DOM,
+      a manual clock and a mocked `fetch`; no sockets are opened.
+    - 15 of the 16 fail on the Stage 2 page.
+    - The existing `test_remote_request_status.py` stubs gained the two new
+      state variables. Their assertions are unchanged.
+  - **Manual:**
+    - Real phones (iOS Safari, Android Chrome): Wi-Fi off and on, the computer
+      asleep, the server restarting, a tab left in the background.
+    - Real network timeouts differ from the mocked ones.
 
 ### P1-8. Phone remote accessibility basics
 
@@ -360,6 +507,30 @@ buttons (`tests/test_helpers.py`).
 - **Fix:** drop `maximum-scale`/`user-scalable`, and add `aria-label` to those
   buttons.
 - **Complexity:** S. VoiceOver/TalkBack need a manual check.
+- **Status (Stage 3): fixed, uncommitted.**
+  - **Zoom:** pinch-zoom is allowed (`width=device-width, initial-scale=1`).
+  - **Button names:** every icon-only button has an `aria-label`:
+    - transport, ⚙, ⏻, the arrows, ✕, ⟳ and the per-item "Forget …" buttons;
+    - Play/Pause follows the state.
+    - The decorative D-pad ring is hidden from screen readers, since OK is
+      its own button.
+  - **Field labels:** every field and drop-down has a label.
+  - **Announcements:** the banner and messages are `aria-live`, and PIN errors
+    are `role=alert`.
+  - **Navigation:** the bottom nav marks the current tab.
+  - **Focus:** keyboard and switch-access users get a 2 px `:focus-visible`
+    ring.
+  - **Touch targets:** drop-downs, season chips, Subs/Audio, ⚙, Recent, ✕
+    and ⟳ are at least 44 px tall.
+  - **Narrow phones:**
+    - Below 370 px the header drops the name so the TV picker has room.
+    - Library search gets its own row, with sort, source and ⟳ beneath.
+  - **Verified by tests:** `test_theme_a11y.py`, a static check of the page,
+    which fails on the Stage 2 page. The 390 and 320 px offscreen renders
+    were looked at.
+  - **Manual:**
+    - VoiceOver and TalkBack.
+    - Pinch-zoom and on-screen keyboard behaviour on real phones.
 
 ### P1-9. Keyboard focus isn't always visible on the desktop
 
@@ -376,6 +547,32 @@ buttons (`tests/test_helpers.py`).
   `QPushButton`, `QComboBox` and `QListView`/`QTreeView`, and an explicit
   `QCheckBox::indicator` style.
 - **Complexity:** S.
+- **Status (Stage 3): fixed, uncommitted.**
+  - **Focus rings:** 2 px rings on buttons, TV keys, drop-downs, text fields
+    and the file tree. Accent buttons get a light ring and ⏻ a white ring.
+  - **Check boxes:** a small proxy style (`theme.VizStyle`) draws every
+    check box the same way on Breeze, Windows and Fusion: a visible box, an
+    accent tick, and a focus ring.
+  - **D-pad:** it now takes keyboard focus, answers the arrow keys and
+    Enter/Space, and draws a ring.
+  - **Behaviour change:** buttons and check boxes now take focus from Tab but
+    not from a mouse click, as on macOS and Windows. The ring then means "the
+    keyboard is here", and Qt has no `:focus-visible`.
+  - **Accessible names:** desktop transport, ⏻ and the D-pad have them.
+  - **Verified by tests:** `test_keyboard_focus.py` checks:
+    - a pixel difference when each of 10 control types takes focus;
+    - that Tab reaches every main control and cycles back with no trap;
+    - D-pad keys;
+    - the unchecked box is drawn;
+    - in Setup, arrow keys switch tabs, Tab reaches Save, Cancel and Add
+      folder, and Esc closes.
+    - 5 of its 6 tests fail on the Stage 2 code.
+  - **Manual:**
+    - Native Breeze and Windows 11 styles. The proxy wraps the platform
+      style, and offscreen renders only cover Fusion.
+    - Orca or NVDA reading the accessible names.
+    - The focused Setup tab is shown only by white, underlined text, which is
+      subtle.
 
 ### P1-10. Secondary text fails WCAG contrast
 
@@ -388,6 +585,24 @@ buttons (`tests/test_helpers.py`).
     7.1:1.
 - **Fix:** lighten `#dim` to about #8b929e (the `#status` colour).
 - **Complexity:** S.
+- **Status (Stage 3): fixed, uncommitted.** The blue stays #3f7bff for lines,
+  progress, active tabs and focus rings. Fills behind white text use a deeper
+  #2d66e3. Ratios (AA: 4.5 for text, 3 for rings and borders):
+
+  | Pair | Before | After |
+  |---|---|---|
+  | Secondary text (`#dim`) on a card / the window | 3.81 / 4.19 | 5.56 / 6.12 |
+  | White on accent buttons, selected rows, D-pad OK (desktop and phone) | 3.83 | 5.10 (hover 4.66, pressed 6.33) |
+  | Phone placeholder text on a card | 3.78 (browser default) | 5.56 |
+  | Unchecked check-box border on a card | not drawn | 4.56 |
+  | Focus ring on a card / on a button | none on drop-downs | 4.55 / 3.86 |
+  | Phone focus ring on the page / on a button | browser default | 8.97 / 6.91 |
+  | Phone "can't reach" banner | (none) | 8.81 |
+
+  - **Verified by tests:** `test_theme_a11y.py` reads the colours from the
+    real stylesheet and page, so a later change that drops below AA fails.
+    It caught one miss during the work: the first hover shade was 4.49.
+  - **Manual:** a look on a real (non-calibrated) laptop panel.
 
 ### P1-11. Linux installer robustness and removal
 
@@ -464,15 +679,15 @@ buttons (`tests/test_helpers.py`).
 
 | # | Issue | Evidence / where | Fix | Size |
 |---|---|---|---|---|
-| P2-1 | The name appears five ways: window `vizgui`, `vizgui — Connected`, dialog `viz-gui Setup`, phone `viz remote`, login text "the viz app", firewall hint "restart viz-gui". | `mainwindow.py:73,294`; `dialogs.py:127`; `remote.html:4,137,152`; `dialogs.py` `_upd_web` | Use "VizGui" everywhere users see it. | S |
-| P2-2 | Labels draw dark rectangles inside cards ("Media", "NOW PLAYING", "Nothing playing.", "→"), visible in renders. | `theme.py`: `QMainWindow, QWidget { background: … }` also matches `QLabel` | Add `QLabel { background: transparent; }`. | S |
-| P2-3 | The empty Library says "No videos found in your sources." with no next step. The phone says "No sources configured." | `ui/library.py:449`, `remote.html` `loadSources` | Add "Add a folder in ⚙ Setup → Sources" with a button. | S |
+| P2-1 | **Done (stage 3):** "VizGui" in window, Setup, phone title, login and firewall text. Was: the name appears five ways: window `vizgui`, `vizgui — Connected`, dialog `viz-gui Setup`, phone `viz remote`, login text "the viz app", firewall hint "restart viz-gui". | `mainwindow.py:73,294`; `dialogs.py:127`; `remote.html:4,137,152`; `dialogs.py` `_upd_web` | Use "VizGui" everywhere users see it. | S |
+| P2-2 | **Done (stage 3):** labels, check boxes, stack pages, scroll bodies and poster grids are transparent. Was: labels draw dark rectangles inside cards ("Media", "NOW PLAYING", "Nothing playing.", "→"), visible in renders. | `theme.py`: `QMainWindow, QWidget { background: … }` also matches `QLabel` | Add `QLabel { background: transparent; }`. | S |
+| P2-3 | **Done (stage 3):** desktop panel ("No media folders yet" / "No videos found yet", naming the folders) with **Add a media folder…** (opens Setup → Sources; connected: Manage server sources…); the phone says where to add one. Was: the empty Library says "No videos found in your sources." with no next step. The phone says "No sources configured." | `ui/library.py:449`, `remote.html` `loadSources` | Add "Add a folder in ⚙ Setup → Sources" with a button. | S |
 | P2-4 | Default sources include `~/Music` (rarely holds video) and `~/Downloads` (large, untidy). | `platforms/linux.py:36-42` (`default_media_dirs`) | Default to Videos only, and suggest the others in Setup. | S |
 | P2-5 | First-run Setup opens on Sources, while the Cast discovery result appears on Playback targets. | `SetupDialog.__init__`, `_autoscan` | On first run, open on Playback targets after discovery, or show a summary line above the tabs. | S |
 | P2-6 | Disabled TV keys (Back/Home/Menu/Exit/Input/Info) don't say why. | `ui/remote.py` `set_tv_enabled` clears the tooltip | Tooltip: "Pair the TV in Setup → Playback targets → Pair TV remote…". | S |
 | P2-7 | Raw errors shown to users: "phone remote off ([Errno 98] Address already in use)" and "Command ['gio', 'mount', …] timed out after 30 seconds". | `mainwindow.py` web server start; `platforms/linux.py:75-95` | Translate the common errno and `TimeoutExpired` cases into plain sentences. | S |
 | P2-8 | No keyboard shortcuts for playback (Space, ←/→ seek, Ctrl+, for Setup). Desktop transport buttons are glyph-only, with a tooltip but no accessible name. | `ui/remote.py`, `mainwindow.py`; no `QShortcut` anywhere | Add `QShortcut`s and `setAccessibleName`. | M |
-| P2-9 | The phone polls every 1.5 s even when the tab is hidden (battery). Season chips are about 33 px tall (under the 44 px touch-target guideline). | `remote.html:615`, `#seasons button` | Pause on `visibilitychange`; add padding. | S |
+| P2-9 | **Half done (stage 3):** polling pauses while hidden. Was: the phone polls every 1.5 s even when the tab is hidden (battery). Season chips are about 33 px tall (under the 44 px touch-target guideline). | `remote.html:615`, `#seasons button` | Pause on `visibilitychange`; add padding. | S |
 | P2-10 | A corrupt `config.json` correctly stops startup without touching the file, but offers no way forward. | `app.py` configuration-error dialog | Add "Open config folder" and "Move it aside and start fresh" buttons. | S–M |
 
 ---
@@ -500,18 +715,27 @@ config):
   `test_pairing_revocation`, `test_securelink`, `test_redirect_credentials`,
   `test_vizgui_*security*`).
 - **Phone remote HTTP API and phone media links:** `test_webremote`,
-  `test_phone_media`. The page's JavaScript itself is **not** tested.
+  `test_phone_media`. Before Stage 3, only the page's render and recovery
+  functions were checked (`test_remote_request_status`,
+  `test_remote_interrupted`). Stage 3 added whole-script tests through
+  `tests/phone_harness.js` (`test_phone_connection`). They skip if Node.js
+  is missing.
 - **Installer and service:** the `--update` path with a fake HOME and fake
   commands, systemd unit rendering and service control
   (`test_installer_update`, `test_service*`); Windows process handling with
   mocks (`test_windows_processes`).
 
-**Found in this audit and now covered by tests:** P0-1, P0-2, P1-1, P1-2,
-P1-3, P1-5 and P1-6 (see each item's Status). Setup's Cast discovery is now
-stubbed for every test, so the suite never runs a real `go-chromecast ls`.
+**Found in this audit and now covered by tests:** P0-1, P0-2, P1-1 to P1-10,
+and P2-1 to P2-3 (see each item's Status). Setup's Cast discovery is stubbed
+for every test, so the suite never runs a real `go-chromecast ls`.
 
-**Found in this audit, not yet covered by tests:** P1-4 (minimum size), P1-9
-(combo-box focus) and P1-10 (contrast). Each fix should add the matching test.
+Suite after Stage 3: **1039 passed, 1 skipped**. That's 943 at the audit, 952
+after Stage 1, 990 after Stage 2, and 49 new.
+
+**Limits of the automated checks:**
+
+- Layout and focus are checked under Qt's `offscreen` platform with Fusion.
+- The phone script runs in Node with a fake DOM, not a browser.
 
 **Needs manual or real-device testing:**
 
@@ -583,17 +807,26 @@ Declare the limited beta ready when every box is ticked.
       without being touched.
 - [ ] Damaged history and config are explained in the app, not only in the
       log and diagnostics (P2-10).
-- [ ] P1-7 fixed; the phone shows a disconnected state within about 5 s of
-      the server going away, and recovers by itself.
+- [x] P1-7 fixed; the phone shows a disconnected state within about 5 s of
+      the server going away, and recovers by itself (automated, mocked
+      network).
+- [ ] P1-7 checked on real iOS and Android phones: Wi-Fi off and on, the
+      computer asleep, the server restarting.
 - [ ] The real-device network-failure cases above have each been tried once,
       with the result written down.
 
 **Display and accessibility**
-- [ ] P1-4 fixed; the main window fits 1366×768 and 1080p at 150%.
+- [x] P1-4 fixed; the main window fits 1366×768 and 1080p at 150%, 175% and
+      200% (automated and offscreen renders).
+- [ ] P1-4 checked on a real 1366×768 laptop and on 1080p at 150–200% under
+      KDE, GNOME and Windows.
 - [x] P1-5 fixed.
-- [ ] P1-8, P1-9, P1-10 fixed.
-- [ ] Keyboard-only pass: Setup and the main window can be used without a
-      mouse, and the focus is always visible.
+- [x] P1-8, P1-9, P1-10 fixed (automated).
+- [x] Keyboard-only pass, automated: Tab reaches every main-window control
+      and cycles; Setup tabs, Save, Cancel and Esc work; focus changes
+      pixels on every control type.
+- [ ] Keyboard-only pass by a person on native Breeze and Windows 11 styles;
+      Orca or NVDA, VoiceOver and TalkBack.
 
 **Support**
 - [ ] P1-13: Troubleshooting section published.
@@ -603,8 +836,8 @@ Declare the limited beta ready when every box is ticked.
 
 **Before the public showcase (beyond the limited beta)**
 - [ ] P1-14: `SECURITY.md` and issue templates.
-- [ ] P2 naming and visual polish (P2-1, P2-2, P2-3) done; screenshots
-      retaken afterwards.
+- [x] P2 naming and visual polish (P2-1, P2-2, P2-3) done.
+- [ ] README and store screenshots retaken after the visual changes.
 - [ ] Beta feedback triaged; no open P0/P1.
 
 ---
@@ -622,7 +855,7 @@ Declare the limited beta ready when every box is ticked.
 - **The library scan doesn't follow symlinks:** `os.walk` defaults to
   `followlinks=False`, so link loops can't hang it, and unreadable folders
   are skipped.
-- **Setup's own size:** its minimum is 672×458, which fits every screen above
-  at 100%.
+- **Setup's own size:** its minimum is 672×458, which fits every screen above,
+  including 1080p at 200% (960×496 logical; offscreen render).
 - **Corrupt `current_playback.json` or library scan cache:** both are
   discarded safely; neither holds user data that can't be rebuilt.

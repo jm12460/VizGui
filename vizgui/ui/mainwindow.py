@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QWidget, QMainWindow, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QGridLayout,
     QFrame, QTreeView, QSplitter, QSizePolicy, QFileSystemModel, QProgressBar, QComboBox,
     QDialog, QDialogButtonBox, QMessageBox, QCheckBox, QListWidget, QListWidgetItem, QMenu,
-    QLineEdit, QStackedWidget,
+    QLineEdit, QStackedWidget, QApplication,
 )
 
 from .. import config
@@ -61,6 +61,18 @@ def qr_pixmap(data, box=8, border=3):
 UPDATE_CHECK_DELAY_MS = 8000     # after startup settles
 HANDOFF_POLL_MS = 3000   # check for a VizGui server waiting for our port
 
+class _HideWhenEmpty(QLabel):
+    """A status line that takes no space while it has nothing to say."""
+
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        self.setVisible(bool(text))
+
+    def setText(self, text):
+        super().setText(text)
+        self.setVisible(bool(text))
+
+
 class MainWindow(QMainWindow):
     def __init__(self, remote_controller=None, playback_role="owner",
                  observer_client=None):
@@ -70,7 +82,7 @@ class MainWindow(QMainWindow):
         self.observer_controller = None
         self._observer_snapshot = None
         self._observer_online = False
-        self.setWindowTitle("vizgui")
+        self.setWindowTitle("VizGui")
         self.resize(980, 640)
         # All playback control + state lives in the Qt-free Engine; this window is a
         # view that drives it (timers, button clicks) and renders its state via the
@@ -111,6 +123,10 @@ class MainWindow(QMainWindow):
             tag = "  (SMB)" if s.get("kind") == "smb" else ""
             self.source_box.addItem((s.get("name") or s.get("path", "?")) + tag, s)
         self.source_box.currentIndexChanged.connect(self._source_changed)
+        # long source names elide instead of widening the window
+        self.source_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.source_box.setMinimumContentsLength(6)
+        self.source_box.setToolTip("Media source to browse")
         self.b_continue = QPushButton("▶ Recent watching")
         self.b_continue.setToolTip("Resume something you were watching")
         self.b_continue.clicked.connect(self.show_continue)
@@ -188,8 +204,13 @@ class MainWindow(QMainWindow):
             ServerProvider(self.remote_controller.client,
                            lambda: (self.remote_controller.snapshot or {}).get("server"))
             if self.connected_mode
-            else LocalProvider(), self)
+            else LocalProvider(), self,
+            add_label="Manage server sources…" if self.connected_mode
+            else "Add a media folder…")
         self.library.play_requested.connect(self._library_play)
+        self.library.add_media.connect(
+            self.open_server_sources if self.connected_mode
+            else lambda: self.open_setup(tab="Sources"))
         self.media_stack = QStackedWidget()
         self.media_stack.addWidget(self.library)
         self.media_stack.addWidget(files_page)
@@ -213,8 +234,11 @@ class MainWindow(QMainWindow):
             self.engine.init_target()
             self.target_box.setCurrentIndex(self.engine.target_index)
         self.target_box.currentIndexChanged.connect(self._target_changed)
+        self.target_box.setAccessibleName("Play on")
+        self.source_box.setAccessibleName("Media source")
         row.addWidget(self.b_cast)
-        row.addWidget(QLabel("→"))
+        arrow = QLabel("→"); arrow.setAccessibleName("plays on")
+        row.addWidget(arrow)
         row.addWidget(self.target_box)
         row.addStretch(1)
         bl.addLayout(row)
@@ -268,14 +292,18 @@ class MainWindow(QMainWindow):
         hint = QLabel("Playback controls are on the remote ◀")
         hint.setObjectName("dim")
         nl.addWidget(hint)
-        self.web_label = QLabel(""); self.web_label.setObjectName("dim")
+        self.web_label = _HideWhenEmpty(""); self.web_label.setObjectName("dim")
         self.web_label.setAlignment(Qt.AlignCenter)
         self.web_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         bl.addWidget(self.web_label)
 
         split.addWidget(now)
         split.setSizes([460, 150])
+        split.setStretchFactor(0, 1)          # extra height goes to the library,
+        split.setStretchFactor(1, 0)          # Now Playing keeps its natural size
+        split.setChildrenCollapsible(False)   # Now Playing can't be dragged away
         outer.addWidget(split, 1)
+        self._fit_to_screen()
 
         # ---- phone remote (LAN web server) ----
         self.web_bridge = WebBridge()
@@ -300,7 +328,7 @@ class MainWindow(QMainWindow):
 
         # ---- playback updates ----
         if self.connected_mode:
-            self.setWindowTitle("vizgui — Connected")
+            self.setWindowTitle("VizGui — Connected")
             self.remote_controller.status_changed.connect(
                 self._render_remote)
             self.remote_controller.status_changed.connect(
@@ -1199,14 +1227,29 @@ class MainWindow(QMainWindow):
     def _refresh_remote_enabled(self):
         self._render()   # remote gating + TV pill are part of the full render
 
-    def open_setup(self):
+    def _fit_to_screen(self):
+        """Open no larger than the screen: on a small or high-scale display the
+        default size would put Now Playing below the bottom edge."""
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is None:
+            return
+        avail = screen.availableGeometry()
+        frame = 40      # title bar, roughly; the window manager adds it outside
+        self.resize(min(self.width(), avail.width()),
+                    min(self.height(), max(avail.height() - frame, 1)))
+
+    def open_setup(self, tab=None):
         attribute = "_setup_dialog"
         dlg = getattr(self, attribute, None)
         if dlg is not None and dlg.isVisible():
             dlg.raise_()
             dlg.activateWindow()
+            if tab:
+                dlg.select_tab(tab)
             return
         dlg = SetupDialog(self, server=self.remote_controller if self.connected_mode else None)
+        if tab:
+            dlg.select_tab(tab)
         setattr(self, attribute, dlg)
 
         def completed(result):

@@ -208,6 +208,7 @@ class PosterGrid(QListView):
         self.setTextElideMode(Qt.ElideRight)
         self.setSelectionMode(QListView.SingleSelection)
         self.setFrameShape(QFrame.NoFrame)
+        self.setObjectName("posters")      # transparent: posters sit on the card
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         if row:
             self.setFlow(QListView.LeftToRight)
@@ -237,8 +238,9 @@ class LibraryView(QWidget):
     """Home (rows + grids) and show page in a stack."""
     play_requested = Signal(str, int)      # path, resume seconds
     status = Signal(str)
+    add_media = Signal()                   # the empty state's "add a folder" button
 
-    def __init__(self, provider, parent=None):
+    def __init__(self, provider, parent=None, add_label="Add a media folder…"):
         super().__init__(parent)
         self.provider = provider
         self.data = None
@@ -285,8 +287,21 @@ class LibraryView(QWidget):
         hv.addWidget(self.msg)
         scroll = QScrollArea(); scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setObjectName("flat")
         body = QWidget(); self.body = QVBoxLayout(body)
         self.body.setContentsMargins(0, 0, 6, 0)
+        # empty state: what to do next, not just "nothing here"
+        self.empty = QFrame(); self.empty.setObjectName("empty")
+        ev = QVBoxLayout(self.empty); ev.setContentsMargins(4, 18, 4, 18); ev.setSpacing(8)
+        self.empty_head = QLabel(); self.empty_head.setObjectName("emptyhead")
+        self.empty_body = QLabel(); self.empty_body.setObjectName("status")
+        self.empty_body.setWordWrap(True)
+        self.b_add_media = QPushButton(add_label); self.b_add_media.setProperty("class", "accent")
+        self.b_add_media.clicked.connect(self.add_media)
+        erow = QHBoxLayout(); erow.addWidget(self.b_add_media); erow.addStretch(1)
+        ev.addWidget(self.empty_head); ev.addWidget(self.empty_body); ev.addLayout(erow)
+        self.empty.hide()
+        self.body.addWidget(self.empty)
         self.sections = {}
         for name, title, row in (("continue", "Continue watching", True),
                                  ("shows", "Shows", False),
@@ -342,7 +357,14 @@ class LibraryView(QWidget):
         self.episodes.itemActivated.connect(lambda it: self._play_episode(it.data(DATA_ROLE)))
         self.episodes.itemDoubleClicked.connect(lambda it: self._play_episode(it.data(DATA_ROLE)))
         pv.addWidget(self.episodes, 1)
-        self.stack.addWidget(page)
+        self.episodes.setMinimumHeight(140)
+        # In a short window the show page scrolls rather than forcing the
+        # main window taller than the screen.
+        page_scroll = QScrollArea(); page_scroll.setObjectName("flat")
+        page_scroll.setWidgetResizable(True); page_scroll.setFrameShape(QFrame.NoFrame)
+        page_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        page_scroll.setWidget(page)
+        self.stack.addWidget(page_scroll)
         self._movie = None
 
     # ── loading ──
@@ -445,9 +467,28 @@ class LibraryView(QWidget):
         self._fill("continue", cont)
         self._fill("shows", shows)
         self._fill("movies", movies)
-        if not (cont or shows or movies):
-            self.msg.setText("No matches." if words else "No videos found in your sources.")
+        nothing = not (cont or shows or movies)
+        self.empty.setVisible(nothing and not words)
+        if nothing and words:
+            self.msg.setText("No matches.")
             self.msg.setVisible(True)
+        elif nothing:
+            self._show_empty()
+
+    def _show_empty(self):
+        """The library has no videos: say why, and offer the fix."""
+        names = [s.get("name") or "?" for s in (self.data or {}).get("sources") or []]
+        if not names:
+            self.empty_head.setText("No media folders yet")
+            self.empty_body.setText(
+                "Tell VizGui where your videos are: a folder on this computer, "
+                "an external drive or a NAS share.")
+        else:
+            shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+            self.empty_head.setText("No videos found yet")
+            self.empty_body.setText(
+                f"VizGui looked in {shown} and found no video files. Add another "
+                "folder, or copy videos in and click ⟳ Rescan.")
 
     def _tile_text(self, it, section):
         if it["kind"] == "show":
