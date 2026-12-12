@@ -48,6 +48,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   history is explained in the app.
 - **Windows:** Setup says the firewall command needs an Administrator
   terminal.
+- **Rare desktop freezes:** Python's garbage collector could run on a
+  background thread and deadlock with the window over Qt's signal lock.
+  Collection now runs only on the GUI thread. Found by CI, confirmed with gdb.
+- **Large-window crash:** the file browser's model could be freed from a
+  background thread; it now belongs to the window.
 
 ### Added
 - `install.sh --uninstall`: removes the menu entry, launcher, icons and
