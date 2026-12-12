@@ -263,3 +263,16 @@ def test_real_popup_flow_close_then_discard(env, monkeypatch):
     _choose(prompt, QMessageBox.Discard)
     assert not dialog.isVisible() and dialog.result() == QDialog.Rejected
     saved.assert_not_called()
+
+
+@pytest.mark.parametrize("platform,phrase", [("win32", "an Administrator terminal"),
+                                             ("linux", "Run this once in a terminal")])
+def test_firewall_hint_says_where_to_run_the_command(env, monkeypatch, platform, phrase):
+    # Windows' netsh rule only works from an elevated prompt (P1-12).
+    monkeypatch.setattr(dialogs.platforms, "firewall_allow_cmd", lambda *a: "netsh ... rule")
+    monkeypatch.setattr(dialogs.sys, "platform", platform)
+    setup = env[0]
+    dialog = setup()
+    dialog._upd_web()
+    assert phrase in dialog.fwhint.text()
+    dialog.done(0)

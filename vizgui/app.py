@@ -25,19 +25,9 @@ def main():
         from .ui import MainWindow
         from .server_client import ServerClient
     except RuntimeError as exc:
-        message(
-            None,
-            "VizGui Configuration Error",
-            chr(10).join([
-                "VizGui could not load its configuration.",
-                "",
-                str(exc),
-                "",
-                "Your existing configuration has not been replaced. "
-                "Check the file and its permissions before trying again.",
-            ]), QMessageBox.Critical,
-            finished=lambda _: app.quit(),
-        )
+        from .paths import CONFIG_PATH
+        app.setQuitOnLastWindowClosed(False)     # quit only when a choice is made
+        show_dialog(config_error_dialog(exc, CONFIG_PATH), lambda _: None)
         app.exec()
         return 1
 
@@ -92,6 +82,51 @@ def main():
         if config.FRESH_INSTALL:
             app._main_window.open_setup()
     app.exec()
+
+
+def config_error_dialog(exc, config_path, open_folder=None, quit_app=None):
+    """The settings file can't be used: say why, and offer a way forward
+    (open its folder, or set it aside and start fresh), never changing it
+    without being asked."""
+    import time
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
+    folder = os.path.dirname(config_path)
+    open_folder = open_folder or (lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(folder)))
+    quit_app = quit_app or (lambda: QApplication.instance().quit())
+    box = QMessageBox(QMessageBox.Critical, "VizGui can't read its settings",
+                      "VizGui couldn't load its settings, so it didn't start.")
+    box.setInformativeText(
+        f"{exc}\n\nThe file hasn't been changed. You can fix it by hand, or set it "
+        "aside and start fresh: VizGui then sets up again from the beginning "
+        "(media folders, TVs and phone pairing), and the old file is kept.")
+    b_open = box.addButton("Open settings folder", QMessageBox.ActionRole)
+    b_fresh = box.addButton("Set it aside and start fresh", QMessageBox.DestructiveRole)
+    box.setEscapeButton(box.addButton("Quit", QMessageBox.RejectRole))
+
+    def chosen(_):
+        if box.property("vizgui_answered"):      # finished can arrive twice
+            return
+        box.setProperty("vizgui_answered", True)
+        clicked = box.clickedButton()
+        if clicked is b_open:
+            open_folder()
+        elif clicked is b_fresh:
+            kept = f"{config_path}.damaged-{time.strftime('%Y%m%d-%H%M%S')}"
+            try:
+                os.replace(config_path, kept)
+            except OSError as move_error:
+                text = (f"VizGui couldn't move the settings file ({move_error}). Move or "
+                        f"delete it yourself, then start VizGui again:\n{config_path}")
+            else:
+                text = ("Done. Start VizGui again to set it up fresh. The old settings "
+                        f"are kept as:\n{kept}")
+            message(None, "VizGui settings", text, QMessageBox.Information,
+                    finished=lambda _: quit_app())
+            return
+        quit_app()
+    box.finished.connect(chosen)
+    return box
 
 
 def _smoke_test(app):

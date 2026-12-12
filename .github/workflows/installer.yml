@@ -1,0 +1,48 @@
+name: Installer
+
+# Runs install.sh in clean distro containers: it must install, start VizGui
+# (offscreen) and uninstall on releases that package PySide6, and refuse with
+# instructions on those that don't. Weekly too: distro packages change.
+on:
+  push:
+    branches: [main]
+    paths: [install.sh, packaging/ci/install-check.sh, .github/workflows/installer.yml]
+  pull_request:
+    branches: [main]
+    paths: [install.sh, packaging/ci/install-check.sh, .github/workflows/installer.yml]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: debian:trixie
+            expect: install
+          - image: ubuntu:25.10
+            expect: install
+          - image: fedora:latest
+            expect: install
+          - image: archlinux:latest
+            expect: install
+          - image: ubuntu:24.04
+            expect: refuse
+          - image: debian:bookworm
+            expect: refuse
+    name: ${{ matrix.image }} (${{ matrix.expect }})
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: install.sh in a fresh ${{ matrix.image }} container
+        run: |
+          docker run --rm -e EXPECT=${{ matrix.expect }} \
+            -v "$PWD:/src:ro" -w /src docker.io/library/${{ matrix.image }} \
+            bash /src/packaging/ci/install-check.sh /src

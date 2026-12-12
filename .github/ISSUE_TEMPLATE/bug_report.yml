@@ -1,0 +1,52 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! For a security problem, please use
+        [private reporting](https://github.com/jm12460/VizGui/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install VizGui?
+      options:
+        - Linux install script (install.sh)
+        - Flatpak
+        - Windows installer
+        - pipx
+        - From a git checkout
+        - Other / not sure
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and desktop
+      placeholder: e.g. Fedora 43 KDE, Ubuntu 25.10 GNOME, Windows 11
+    validations:
+      required: true
+  - type: input
+    id: tv
+    attributes:
+      label: TV or playback target
+      placeholder: e.g. Chromecast with Google TV, Vizio M-series, VLC on this PC
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: |
+        In VizGui: Setup → **Copy diagnostics…**, then paste here. Passwords,
+        tokens and PINs are removed. If VizGui won't start, attach the newest
+        log instead (see "Files and logs" in the README).
+      render: text
+    validations:
+      required: true

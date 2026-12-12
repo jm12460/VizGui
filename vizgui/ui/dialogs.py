@@ -1,6 +1,7 @@
 """Setup wizard and the Add-SMB-share dialog."""
 import json
 import os
+import sys
 from copy import deepcopy
 
 from PySide6.QtCore import Qt
@@ -967,8 +968,11 @@ class SetupDialog(QDialog):
             secure = None
         cmd = platforms.firewall_allow_cmd(lan_cidr(), port, secure)
         if cmd:
-            self.fwhint.setText("Your firewall blocks this by default. Run this once in a "
-                                "terminal to allow only your home network (it also opens "
+            where = ("an Administrator terminal (right-click Terminal or Command "
+                     "Prompt → Run as administrator)" if sys.platform == "win32"
+                     else "a terminal")
+            self.fwhint.setText("Your firewall blocks this by default. Run this once in "
+                                f"{where} to allow only your home network (it also opens "
                                 f"port {secure}, which other computers use to reach a "
                                 "VizGui server; changes apply when you restart VizGui):")
             self.web_cmd.setText(cmd); self.web_cmd.show()

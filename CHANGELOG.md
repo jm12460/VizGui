@@ -35,6 +35,30 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - It reports failed commands and pairing errors.
   - It polls less while disconnected and stops while the tab is hidden.
 
+- **Installer:**
+  - A failed Fedora `dnf install` now stops the installer instead of
+    reporting success.
+  - RPM Fusion's ffmpeg is kept.
+  - go-chromecast is downloaded for the machine's processor and checked
+    against its published checksum.
+  - A folder that isn't a VizGui install is refused before anything is
+    installed.
+- **A damaged settings file no longer leaves you stuck:** the error offers to
+  open its folder, or to set it aside (kept) and start fresh. A damaged watch
+  history is explained in the app.
+- **Windows:** Setup says the firewall command needs an Administrator
+  terminal.
+
+### Added
+- `install.sh --uninstall`: removes the menu entry, launcher, icons and
+  background server, and keeps the app folder and settings (with the commands
+  to delete them).
+- README **Troubleshooting**, **Reporting a problem** and **Uninstall**
+  sections. `SECURITY.md` and a bug-report form that asks for the
+  diagnostics.
+- An installer check that runs `install.sh` in clean Debian, Ubuntu, Fedora
+  and Arch containers (weekly in CI).
+
 ### Changed
 - **Accessibility:**
   - Visible keyboard focus everywhere, and the D-pad works from the keyboard.

@@ -16,6 +16,8 @@ HISTORY_PATH = os.path.join(CONFIG_DIR, "history.json")
 CURRENT_PATH = os.path.join(CONFIG_DIR, "current_playback.json")
 
 _FINISHED = 0.92   # watched >= 92% -> treat as finished
+DAMAGED = []       # set aside but not yet shown to the user
+on_damaged = None  # callable(kept_path), set by the window; any thread
 _MIN_POS = 20      # ignore the first few seconds (not worth resuming)
 
 
@@ -63,8 +65,22 @@ def _preserve_damaged(path):
             return False
         log.warning("history: %s was damaged; kept it as %s and started a new "
                     "history (earlier resume points are in that file)", path, kept)
+        if on_damaged is None:
+            DAMAGED.append(kept)             # told when a window opens
+        else:
+            try:
+                on_damaged(kept)
+            except Exception:                # e.g. that window is gone
+                DAMAGED.append(kept)
         return True
     return False
+
+
+def take_damaged():
+    """Files set aside so far that nobody has been told about yet."""
+    out = list(DAMAGED)
+    DAMAGED.clear()
+    return out
 
 
 def load():
