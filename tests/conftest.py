@@ -84,3 +84,14 @@ def _history_notices_reset(monkeypatch):
     from vizgui import history
     monkeypatch.setattr(history, "on_damaged", None)
     monkeypatch.setattr(history, "DAMAGED", [])
+
+
+@pytest.fixture(autouse=True)
+def _hang_watchdog():
+    """A test stuck for two minutes dumps every thread's stack and ends the
+    run, so a hang in CI is a readable failure instead of a silent timeout."""
+    import faulthandler
+    import sys
+    faulthandler.dump_traceback_later(120, exit=True, file=sys.__stderr__)
+    yield
+    faulthandler.cancel_dump_traceback_later()
