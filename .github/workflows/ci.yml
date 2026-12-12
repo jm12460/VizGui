@@ -37,4 +37,9 @@ jobs:
       - name: Run tests
         env:
           QT_QPA_PLATFORM: offscreen
+          VIZGUI_HANG_LOG: ${{ runner.temp }}/hang.txt
         run: pytest -q
+
+      - name: Stacks of a hung test (if any)
+        if: failure()
+        run: cat "${{ runner.temp }}/hang.txt" 2>/dev/null || echo "no hang recorded"

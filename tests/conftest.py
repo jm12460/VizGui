@@ -91,7 +91,14 @@ def _hang_watchdog():
     """A test stuck for two minutes dumps every thread's stack and ends the
     run, so a hang in CI is a readable failure instead of a silent timeout."""
     import faulthandler
+    import os
     import sys
-    faulthandler.dump_traceback_later(120, exit=True, file=sys.__stderr__)
+    # pytest captures stderr at the file level, so CI names a file to read
+    # afterwards (VIZGUI_HANG_LOG); locally the dump goes to the terminal.
+    target = os.environ.get("VIZGUI_HANG_LOG")
+    out = open(target, "w") if target else sys.__stderr__
+    faulthandler.dump_traceback_later(120, exit=True, file=out)
     yield
     faulthandler.cancel_dump_traceback_later()
+    if target:
+        out.close()
