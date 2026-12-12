@@ -13,8 +13,10 @@ SRC="${1:-$PWD}"
 EXPECT="${EXPECT:-install}"
 export DEBIAN_FRONTEND=noninteractive
 export VIZGUI_REPO="$SRC" VIZGUI_DEST="$HOME/vizgui"
-# The mounted checkout belongs to another user; let git clone from it.
-export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
+# The mounted checkout belongs to another user (on CI; rootless podman maps it
+# to root), and git refuses to clone from it unless told it's safe. Written
+# to the global config file because git isn't installed yet.
+printf '[safe]\n\tdirectory = *\n' >> "$HOME/.gitconfig"
 
 step() { printf '\n### %s\n' "$*"; }
 
