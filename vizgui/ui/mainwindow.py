@@ -133,8 +133,9 @@ class MainWindow(QMainWindow):
         self.source_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.source_box.setMinimumContentsLength(6)
         self.source_box.setToolTip("Media source to browse")
-        self.b_continue = QPushButton("▶ Recent watching")
-        self.b_continue.setToolTip("Resume something you were watching")
+        self.b_continue = QPushButton("▶ Recent")   # short: the header must fit 960 px
+        self.b_continue.setToolTip("Recent watching: resume something you were watching")
+        self.b_continue.setAccessibleName("Recent watching")
         self.b_continue.clicked.connect(self.show_continue)
         self.b_setup = QPushButton("⚙ Setup"); self.b_setup.clicked.connect(self.open_setup)
         self.b_sources = QPushButton("Sources", browser)
