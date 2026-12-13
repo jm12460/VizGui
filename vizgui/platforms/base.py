@@ -77,9 +77,20 @@ def has_vlc():
     return has_tool("vlc")
 
 
-def mount_share(server, share, user="", domain="", password="", guest=False, timeout=30):
-    """Mount an SMB share and return a local path. Overridden per-OS."""
+def mount_share(server, share, user="", domain="", password=None, guest=False, timeout=30,
+                system_login=False):
+    """Mount an SMB share and return a local path. Overridden per-OS.
+
+    ``password`` None means "none given"; "" is a deliberately empty one.
+    ``system_login``: send no login and let the OS use one it already has
+    (only where ``system_login_supported()``)."""
     raise NotImplementedError("Mounting SMB shares is not supported on this platform")
+
+
+def system_login_supported():
+    """True where ``mount_share(system_login=True)`` has a documented,
+    predictable meaning on this OS."""
+    return False
 
 
 def find_mount(server, share):

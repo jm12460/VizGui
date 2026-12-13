@@ -27,15 +27,33 @@ P1-10 are fixed, with automated tests. Still open before a limited beta:
 - the repeatable installer CI job;
 - the manual real-desktop, real-phone and real-TV checks in the checklist.
 
+**Update, 2026-12-12, release-candidate validation:** all stages are
+committed and CI is green. The validation found three more problems, each
+fixed in a focused patch with tests: a memory leak in every background task
+(RC-1), an installer that could report success with a Python that can't run
+VizGui (RC-2), and public IPv6 addresses left in diagnostics (RC-3). See
+[Release-candidate validation](#release-candidate-validation-2026-12-12).
+**Recommendation: go for a small private pilot of Linux testers on `main`**
+once RC-1 to RC-3 are merged, **without a release tag.** Install-script
+testers already run `main` (the installer clones it; `--update` pulls it), and
+every diagnostics report names the exact commit. A `v*` tag would publish to
+the stable Flatpak channel, attach a Windows installer and become the GitHub
+"latest" release, which every installed VizGui offers as an update. Windows
+and Flatpak testers wait for real-platform validation
+([MANUAL_TESTS.md](MANUAL_TESTS.md)) and for prerelease handling in the
+release workflows.
+
 ## Progress
 
 | Stage | Items | State |
 |---|---|---|
-| 1 | P0-1, P0-2 | Fixed, uncommitted. |
-| 2 | P1-1, P1-2, P1-3, P1-5, P1-6 | Fixed, uncommitted. |
-| 3 | P1-4, P1-7, P1-8, P1-9, P1-10, plus P2-1, P2-2, P2-3 | Fixed, uncommitted. |
-| Field fix | Large NAS library: slow loads, Rescan greyed out, first scan lost on restart | Fixed, uncommitted (`library-speed.patch`, `resumable-scan.patch`). |
+| 1 | P0-1, P0-2 | Fixed, committed. |
+| 2 | P1-1, P1-2, P1-3, P1-5, P1-6 | Fixed, committed. |
+| 3 | P1-4, P1-7, P1-8, P1-9, P1-10, plus P2-1, P2-2, P2-3 | Fixed, committed. |
+| Field fix | Large NAS library: slow loads, Rescan greyed out, first scan lost on restart | Fixed, committed. |
 | 4 | P1-11, P1-12, P1-13, P1-14, P2-10 | Done (2026-12-12); manual checks remain. |
+| CI | A desktop freeze (garbage collection on a worker thread) and a file-browser crash, found by CI | Fixed, committed (`171d4ad`, `aa8727a`). |
+| RC | RC-1, RC-2, RC-3 | Fixed, uncommitted patches. |
 | Later | Other P2 items | Not started; see the checklist. |
 
 **Field fix: a ~15 TB library on a NAS (standalone client).**
@@ -61,6 +79,110 @@ P1-10 are fixed, with automated tests. Still open before a limited beta:
 
 Each item below has a **Status** line that separates what automated tests
 verified from what still needs a person, a real desktop or a real TV.
+
+## Release-candidate validation (2026-12-12)
+
+Validation of `main` at `2d109f3` before a small private beta: stability,
+installers, packaging and beta documents. Throwaway `HOME`/`XDG_*` paths,
+fake TVs and no network throughout; the live server, real config and real
+TVs weren't touched.
+
+**Stability**
+
+- **The CI freeze fix addresses the cause.** The gdb capture shows a pool
+  worker collecting garbage, disconnecting a Qt signal and waiting for the
+  GIL, while the GUI thread held the GIL and waited for Qt's connection lock.
+  Collection now runs only on the GUI thread (`qtasync`), checked on
+  Python 3.11 and 3.14 (3.14's collector works differently). It bounds
+  garbage as before.
+- **RC-1 (P1, fixed): every background task leaked memory.**
+  - **Cause:** each `run_async` call created a QObject that its own queued
+    connection pointed back to, a cycle through C++ that Python can't
+    collect. About 3 KB leaked per call, plus everything the callback held.
+  - **Impact:** a client connected to a server polls every 2 s, so it grew
+    by about 135 MB a day. Every closed Setup dialog stayed in memory.
+  - **Also:** fire-and-forget jobs released their closures on the worker
+    thread, which is the same hazard as the freeze.
+  - **Fix:** one long-lived dispatcher on the GUI thread, which also
+    releases each job's callables.
+  - **Result:** about 11 bytes per call, allocator noise. After 20 Setup
+    open/close cycles, 1 dialog is left alive instead of 20.
+  - **Tests:** `test_qtasync_release` (fails on the old code).
+- **Stress:** a script opened and closed the main window, Setup on every
+  tab, the library and file views, and background rescans of a
+  360-file tree with real worker threads, then quit.
+  - **Runs:** 20 runs (5 seeds × Python 3.10, 3.12, 3.13, 3.14), 40 cycles
+    each, about 800 windows, 700 Setup openings and 640 rescans.
+  - **Result:** no crash, no hang, no leftover thread, exit code 0.
+  - **Guard:** the script refused every network connection. The only
+    attempts were the local-IP probe and the check for a local server
+    (127.0.0.1:8950).
+- **Full suite, repeated:**
+
+  | Environment | Python / PySide6 | Runs | Result |
+  |---|---|---|---|
+  | Arch (host) | 3.14 / 6.12.1 | 5 | all passed |
+  | uv venv | 3.12 / 6.12.1 | 4 | all passed |
+  | uv venv | 3.10 / 6.12.1 | 4 | 1 environment failure each run* |
+  | uv venv | 3.13 / 6.12.1 | 3 | 4 dev-only AirPlay tests need aiohttp† |
+  | Debian 13 container, distro packages | 3.13 / 6.8.2 | 2 | same † only |
+  | Fedora container, distro packages | 3.15 / 6.12.1 | 2 | same † only |
+  | Installed Flatpak runtime, no network | 3.13 / 6.11.3 | 1 | same †, plus tests that need git or assume a non-Flatpak host‡ |
+
+  \* `test_installed_package_uses_selected_venv_without_checkout` creates a
+  venv from inside a uv-built 3.10 venv, which is broken in that build in
+  general. It passes with a plain 3.10 interpreter.
+  † dev branch only; `main` doesn't have these tests.
+  ‡ run with `FLATPAK_ID` unset so the host code paths are tested on the
+  Flatpak's Python, Qt and PySide6.
+- **Not verified:** PySide6 below 6.8 (`pyproject.toml` allows 6.5), macOS,
+  real desktops and screen readers.
+
+**Installers and packaging**
+
+- **Installer CI:** run 48956221592 passed on GitHub on all six images
+  (install: Debian 13, Ubuntu 25.10, Fedora, Arch; refuse: Ubuntu 24.04,
+  Debian 12).
+- **Failures exit nonzero:** a new fake-command matrix
+  (`test_installer_failures`) breaks one step at a time:
+  - the package manager: pacman, `apt-get update`, `apt-get install`, dnf,
+    or none found;
+  - the go-chromecast download, checksum or unpack;
+  - the git clone, or a clone with missing files.
+
+  Each exits nonzero, stops at that step and never prints "Done!".
+- **RC-2 (P1, fixed): the launcher's `python3` was never checked.** The
+  launcher runs the first `python3` on PATH. With conda or pyenv first, the
+  installer said "Done!" and VizGui wouldn't start. A fresh install now
+  imports PySide6, qrcode and cryptography with that `python3`, and stops
+  with an explanation if it can't.
+  - It runs no code from the checkout.
+  - `--update` still runs only git and the desktop tools, as its tests
+    require.
+  - Container installs pass with the check on Debian 13, Fedora and Arch.
+- **Flatpak:** the workflow builds, signs and publishes. It never starts the
+  app. The published repo is 0.6.1, which has none of the beta fixes.
+- **Windows:** the workflow builds and smoke-tests `VizGui.exe` offscreen. It
+  never runs the Inno Setup installer or uninstaller. The last build is
+  v0.6.1, also without the beta fixes.
+- **Nothing here is a hardware check.** No real Windows, Flatpak-on-desktop
+  or phone run has happened; see [MANUAL_TESTS.md](MANUAL_TESTS.md).
+
+**Beta preparation**
+
+- [BETA_TESTING.md](BETA_TESTING.md) is a one-page guide for testers.
+- A feature-request form was added. The bug form now warns that file names
+  stay in the diagnostics.
+- `SECURITY.md` links GitHub private vulnerability reporting, which is now on.
+- **Diagnostics redaction** was re-checked against adversarial text: secrets
+  from the config, the home path (also inside `file://` URLs), the user name
+  (also in JSON-escaped Windows paths), the host name, e-mail addresses and
+  public IPv4 are removed.
+  - **RC-3 (P2, fixed):** public IPv6 addresses were kept, and so were
+    secrets stored as a list. LAN IPv6, times and MAC addresses are kept.
+  - **Still kept, by design:** file and show names, which is why the report
+    is shown for review.
+  - **Cosmetic:** a 6-digit PIN is also blanked inside longer numbers.
 
 ## How this was checked
 
@@ -708,8 +830,8 @@ buttons (`tests/test_helpers.py`).
     Copy diagnostics output.
 - **Complexity:** S. Optional for a small invite-only beta; needed before the
   public showcase.
-- **Status: files added.** Private vulnerability reporting still needs turning
-  on in the repository settings.
+- **Status: done.** Files added; private vulnerability reporting is on. A
+  feature-request form followed with the release-candidate validation.
 
 ---
 
@@ -881,15 +1003,24 @@ Declare the limited beta ready when every box is ticked.
       (mDNS), NAS logins, large libraries, playback and scaling.
 - [x] Beta testers know how to send Copy diagnostics, and where (README
       "Reporting a problem" and the bug-report form).
-- [ ] Testers have been told where to report (send them the issues link).
+- [ ] Testers have been told where to report (send them the issues link
+      and [BETA_TESTING.md](BETA_TESTING.md)).
+- [ ] The Linux pilot's commit on `main` is recorded and passes CI; testers
+      are told to update (`install.sh --update`) only when asked.
+- [ ] Before Windows or Flatpak testers: beta tags (e.g. `v0.7.0-beta.1`)
+      become GitHub prereleases and never reach the stable Flatpak channel.
+      The update check already ignores prereleases; the Flatpak and release
+      workflows don't yet. (Published builds are still 0.6.1.)
+- [ ] [MANUAL_TESTS.md](MANUAL_TESTS.md) has been run once on Windows 11,
+      KDE, GNOME, iOS Safari and Android Chrome.
 - [x] Full suite plus `git diff --check` clean; CHANGELOG lists the beta
       fixes.
 
 **Before the public showcase (beyond the limited beta)**
 - [x] P1-14: `SECURITY.md` and issue templates (bug form asks for install
       method, system and diagnostics).
-- [ ] GitHub private vulnerability reporting turned on (SECURITY.md links to
-      it; it's off).
+- [x] GitHub private vulnerability reporting turned on (SECURITY.md links to
+      it).
 - [x] P2 naming and visual polish (P2-1, P2-2, P2-3) done.
 - [ ] README and store screenshots retaken after the visual changes.
 - [ ] Beta feedback triaged; no open P0/P1.

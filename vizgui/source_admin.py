@@ -17,7 +17,7 @@ try:
 except ImportError:  # Windows has no local Linux peer-credential channel.
     fcntl = None
 
-from . import config, devices, library, sandbox, server_identity
+from . import config, devices, library, sandbox, server_identity, smb
 from .source_management import keep_smb_credentials, public_sources, validate_new_source
 
 MAX_REQUEST = 65536
@@ -269,6 +269,9 @@ def dispatch(controller, manager, request, *, local):
         deadline = time.monotonic() + 10
         return controller.call(manager.handle, request, source, deadline, local,
                                timeout=12)
+    except smb.SmbInputError as exc:
+        # Names the field, never its value (smb.py), so the client can say what to fix.
+        return {"ok": False, "error": str(exc)}
     except (ValueError, TypeError):
         return {"ok": False, "error": "Invalid source or request"}
     except TimeoutError:

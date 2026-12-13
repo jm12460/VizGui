@@ -2,19 +2,19 @@
 
 OS-specific mounting is delegated to the platform layer.
 """
-from . import platforms
+from . import platforms, smb
 
 
-def smb_mount(server, share, user="", domain="", password="", guest=False, timeout=30):
-    """Mount an SMB share and return a local path (platform-specific)."""
-    return platforms.mount_share(server, share, user, domain, password, guest, timeout)
+def mount_smb_entry(entry, timeout=30):
+    """Mount a saved SMB entry ({"server", "share", ...}) the way it is set to
+    sign in (smb.mount_arguments) and return a local path. Never changes the
+    entry, whether the mount works or not."""
+    return platforms.mount_share(**smb.mount_arguments(entry), timeout=timeout)
 
 
 def source_path(source):
     """Resolve a source config entry to a local filesystem path (mounting an SMB
     share on demand). Raises on failure."""
     if source.get("kind") == "smb":
-        s = source.get("smb", {})
-        return smb_mount(s.get("server", ""), s.get("share", ""), s.get("user", ""),
-                         s.get("domain", ""), s.get("password", ""), s.get("guest", False))
+        return mount_smb_entry(source.get("smb", {}))
     return source.get("path")

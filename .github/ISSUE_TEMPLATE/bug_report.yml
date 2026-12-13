@@ -45,7 +45,9 @@ body:
       label: Diagnostics
       description: |
         In VizGui: Setup → **Copy diagnostics…**, then paste here. Passwords,
-        tokens and PINs are removed. If VizGui won't start, attach the newest
+        tokens, PINs, your user name, home folder and public IP addresses are
+        removed; file and show names from the log stay in, so read it before
+        posting (issues are public). If VizGui won't start, attach the newest
         log instead (see "Files and logs" in the README).
       render: text
     validations:

@@ -272,6 +272,22 @@ case ":$PATH:" in
     *) printf '\n\033[1;33mNote:\033[0m add %s to your PATH to run `viz-gui` from a terminal.\n' "$BIN" ;;
 esac
 
+# The launcher runs the first python3 on PATH; a conda or pyenv python there
+# won't see the packages installed above. (This checks this shell's PATH; the
+# app menu uses the desktop session's. Only those packages are imported: no
+# code from the checkout runs here.)
+if [ "$UPDATE_ONLY" -eq 0 ] &&
+        ! python3 -c 'import PySide6.QtWidgets, qrcode, cryptography' >/dev/null 2>&1; then
+    py="$(command -v python3 || echo "no python3 on PATH")"
+    echo >&2
+    echo "VizGui's files are in place, but $py can't load PySide6, qrcode or" >&2
+    echo "cryptography, so 'viz-gui' won't start from this terminal. If that isn't" >&2
+    echo "your system Python (conda, pyenv...), start VizGui with the system one:" >&2
+    echo "  /usr/bin/python3 $BIN/viz-gui" >&2
+    echo "Otherwise install those packages and run this installer again." >&2
+    exit 1
+fi
+
 if [ "$UPDATE_ONLY" -eq 1 ]; then
     say "VizGui updated. Desktop launcher and icons refreshed."
 else

@@ -70,6 +70,83 @@ def test_linux_find_mount_handles_url_encoded_spaces():
         assert linux.find_mount("nas", "all Videos") == "/tmp/fakegvfs/smb-share:server=nas,share=all%20videos"
 
 
+@pytest.fixture
+def gvfs(tmp_path):
+    """A fake gvfs directory: real subdirectories named as gvfs names them."""
+    def make(*names):
+        for n in names:
+            (tmp_path / n).mkdir()
+        return tmp_path
+    with mock.patch.object(linux, "_gvfs_dir", return_value=str(tmp_path)):
+        yield make
+
+
+def found(base, name):
+    return os.path.join(str(base), name)
+
+
+def test_linux_find_mount_does_not_confuse_overlapping_share_names(gvfs):
+    d = gvfs("smb-share:server=nas,share=media2")
+    assert linux.find_mount("nas", "media") is None
+    assert linux.find_mount("nas", "med") is None
+    assert linux.find_mount("nas", "media2") == found(d, "smb-share:server=nas,share=media2")
+    gvfs("smb-share:server=nas,share=media")
+    assert linux.find_mount("nas", "media") == found(d, "smb-share:server=nas,share=media")
+    assert linux.find_mount("nas", "media2") == found(d, "smb-share:server=nas,share=media2")
+
+
+def test_linux_find_mount_does_not_confuse_overlapping_server_names(gvfs):
+    d = gvfs("smb-share:server=nas2,share=media", "smb-share:server=mynas,share=media")
+    assert linux.find_mount("nas", "media") is None
+    assert linux.find_mount("nas2", "media") == found(d, "smb-share:server=nas2,share=media")
+    assert linux.find_mount("mynas", "media") == found(d, "smb-share:server=mynas,share=media")
+
+
+def test_linux_find_mount_ignores_user_and_domain_fields_and_case(gvfs):
+    name = "smb-share:domain=WG,server=nas,share=media,user=bob"
+    d = gvfs(name)
+    assert linux.find_mount("NAS", "Media") == found(d, name)
+
+
+@pytest.mark.parametrize("share, encoded", [
+    ("a,b=c", "a%2Cb%3Dc"),                 # ',' and '=' inside a value
+    ("50% off", "50%25%20off"),
+    ("films#1", "films%231"),
+    ("Ünï Vidéos", "Ünï%20Vidéos"),         # gvfs leaves UTF-8 unescaped
+    ("Ünï Vidéos", "%C3%9Cn%C3%AF%20Vid%C3%A9os"),
+    ("media$", "media$"),
+])
+def test_linux_find_mount_decodes_each_field(gvfs, share, encoded):
+    name = f"smb-share:server=nas,share={encoded}"
+    d = gvfs(name)
+    assert linux.find_mount("nas", share) == found(d, name)
+
+
+def test_linux_find_mount_comma_in_share_is_not_a_field_separator(gvfs):
+    """Share "media,user=x" (encoded) must not be read as share "media"."""
+    gvfs("smb-share:server=nas,share=media%2Cuser%3Dx")
+    assert linux.find_mount("nas", "media") is None
+    assert linux.find_mount("nas", "media,user=x") is not None
+
+
+def test_linux_find_mount_ignores_other_mount_kinds_and_malformed_names(gvfs):
+    gvfs("sftp:host=nas,share=media", "smb-server:server=nas", "smb-share:garbage",
+         "smb-share:server=nas,,share=media", "smb-share-x:server=nas,share=media")
+    assert linux.find_mount("nas", "media") is None
+
+
+def test_linux_find_mount_ipv6_bracketed_or_bare(gvfs):
+    d = gvfs("smb-share:server=%5Bfd00%3A%3A1%5D,share=media")
+    assert linux.find_mount("fd00::1", "media") == found(
+        d, "smb-share:server=%5Bfd00%3A%3A1%5D,share=media")
+    assert linux.find_mount("fd00::2", "media") is None
+
+
+def test_linux_find_mount_needs_a_directory(gvfs, tmp_path):
+    (tmp_path / "smb-share:server=nas,share=media").write_text("")
+    assert linux.find_mount("nas", "media") is None
+
+
 def test_base_find_tool_prefers_path():
     with mock.patch.object(base.shutil, "which", return_value="/usr/bin/ffmpeg"):
         assert base.find_tool("ffmpeg") == "/usr/bin/ffmpeg"
@@ -331,9 +408,23 @@ def test_windows_config_dir_uses_appdata():
 
 
 def test_windows_lan_cidr_via_powershell():
+    rows = ('[{"IPAddress":"10.0.0.2","PrefixLength":8},'
+            '{"IPAddress":"192.168.1.50","PrefixLength":23}]')
     with mock.patch.object(windows.subprocess, "run",
-                           return_value=types.SimpleNamespace(stdout="23\n", returncode=0)):
+                           return_value=types.SimpleNamespace(stdout=rows, returncode=0)) as run:
         assert windows.lan_cidr("192.168.1.50") == "192.168.0.0/23"
+    command = run.call_args.args[0][-1]
+    assert "192.168" not in command            # fixed PowerShell text; nothing interpolated
+    single = '{"IPAddress":"192.168.1.50","PrefixLength":24}'
+    with mock.patch.object(windows.subprocess, "run",
+                           return_value=types.SimpleNamespace(stdout=single, returncode=0)):
+        assert windows.lan_cidr("192.168.1.50") == "192.168.1.0/24"
+
+
+def test_windows_lan_cidr_never_runs_powershell_for_a_non_address():
+    with mock.patch.object(windows.subprocess, "run") as run:
+        assert windows.lan_cidr("1.2.3.4'; Remove-Item x; '") .endswith("/24")
+    run.assert_not_called()
 
 
 def test_windows_lan_cidr_fallback():
@@ -341,22 +432,7 @@ def test_windows_lan_cidr_fallback():
         assert windows.lan_cidr("10.1.2.3") == "10.1.2.0/24"
 
 
-def test_windows_mount_guest_uses_empty_string_arg():
-    # guest arg must be "" (not '""', which subprocess would escape to \"\"),
-    # and the net-use call must suppress a console window.
-    calls = {}
-
-    def fake_run(cmd, **kw):
-        calls["cmd"] = cmd
-        calls["flags"] = kw.get("creationflags")
-        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
-
-    # isdir False first (not mounted) -> net use -> True (now mounted)
-    with mock.patch.object(windows.subprocess, "run", fake_run), \
-         mock.patch.object(windows.os.path, "isdir", side_effect=[False, True]):
-        windows.mount_share("nas", "media", guest=True)
-    assert '""' not in calls["cmd"] and "" in calls["cmd"]
-    assert calls["flags"] == windows._CREATE_NO_WINDOW
+# Windows mounting (WNetAddConnection2W, no net use): tests/test_smb_windows.py
 
 
 def test_windows_firewall_cmd_is_netsh():
@@ -427,13 +503,7 @@ def test_macos_hw_encode_videotoolbox():
     assert a and "h264_videotoolbox" in a[1]
 
 
-def test_macos_mount_share_via_osascript():
-    with mock.patch.object(macos.subprocess, "run",
-                           return_value=types.SimpleNamespace(returncode=0, stdout="", stderr="")) as run, \
-         mock.patch.object(macos, "find_mount", side_effect=[None, "/Volumes/media"]):
-        assert macos.mount_share("nas", "media", user="u", password="p") == "/Volumes/media"
-    call = run.call_args.args[0]
-    assert call[0] == "osascript" and "mount volume" in call[2] and "smb://" in call[2]
+# macOS mounting (NetFS helper, no osascript): tests/test_smb_macos.py
 
 
 def test_macos_find_mount_matches_server_and_share():

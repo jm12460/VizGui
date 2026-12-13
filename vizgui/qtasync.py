@@ -1,57 +1,72 @@
 """Run work off the Qt UI thread and deliver the result back ON the main thread.
 
 A default/direct signal->callable connection would run the callback on the worker
-thread and crash on any widget touch; we pin the signal object to the main thread
-and use a queued connection so callbacks may safely touch widgets.
+thread and crash on any widget touch; a dispatcher living on the main thread
+receives each result over a queued connection, so callbacks may safely touch
+widgets.
 """
 from PySide6.QtCore import Qt, QObject, QRunnable, QThreadPool, Signal
 from PySide6.QtWidgets import QApplication
 
 
-class _Sig(QObject):
-    done = Signal(object)
+class _Dispatcher(QObject):
+    """Lives on the GUI thread; workers hand finished jobs to it."""
+    deliver = Signal(object)
+
+    def __init__(self):
+        super().__init__()
+        self.deliver.connect(self._deliver, Qt.QueuedConnection)
+
+    def _deliver(self, box):
+        fn, on_done, res = box
+        box.clear()          # the job's objects are released here, on the GUI thread
+        del fn
+        if on_done is not None:
+            on_done(res)
 
 
 POOL = QThreadPool.globalInstance()
-_LIVE = set()  # hold signal objects alive until their queued callback fires
+_DISPATCHER = None
 _GC_TIMER = None
 
 
+def _dispatcher():
+    global _DISPATCHER
+    if _DISPATCHER is None:
+        _DISPATCHER = _Dispatcher()
+        app = QApplication.instance()
+        if app is not None:
+            _DISPATCHER.moveToThread(app.thread())
+    return _DISPATCHER
+
+
 class _Task(QRunnable):
-    """Run a callable off the UI thread; emit its result on `done`."""
-    def __init__(self, fn, sig):
+    """Run a callable off the UI thread; hand its result to the dispatcher.
+
+    One long-lived dispatcher replaces a QObject per job: those were never
+    freed (each leaked ~3 KB), and the job's callables, which often hold
+    widgets, are passed back so the GUI thread drops the last reference to
+    them, never the worker."""
+    def __init__(self, box, dispatcher):
         super().__init__()
-        self.fn, self.sig = fn, sig
+        self.box, self.dispatcher = box, dispatcher
 
     def run(self):
+        box, self.box = self.box, None
         try:
-            res = self.fn()
+            res = box[0]()
         except Exception as e:
             res = {"error": str(e)}
-        if self.sig is not None:
-            try:
-                self.sig.done.emit(res)
-            except RuntimeError:
-                pass  # app tearing down; receiver already gone
+        box.append(res)
+        del res
+        try:
+            self.dispatcher.deliver.emit(box)
+        except RuntimeError:
+            pass  # app tearing down; receiver already gone
 
 
 def run_async(fn, on_done=None):
-    sig = None
-    if on_done is not None:
-        sig = _Sig()
-        app = QApplication.instance()
-        if app is not None:
-            sig.moveToThread(app.thread())
-        _LIVE.add(sig)
-
-        def _cb(res, _s=sig):
-            try:
-                on_done(res)
-            finally:
-                _LIVE.discard(_s)
-
-        sig.done.connect(_cb, Qt.QueuedConnection)
-    POOL.start(_Task(fn, sig))
+    POOL.start(_Task([fn, on_done], _dispatcher()))
 
 
 def collect_garbage_on_gui_thread(app, interval_ms=1000):

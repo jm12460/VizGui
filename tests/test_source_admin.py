@@ -68,7 +68,8 @@ def test_add_remove_preserves_other_config_and_never_returns_credentials(admin, 
 def test_smb_add_never_returns_password_or_mounts(admin, monkeypatch):
     identity, _, _, _ = admin
     mount = Mock(side_effect=AssertionError("unexpected mount"))
-    monkeypatch.setattr("vizgui.sources.smb_mount", mount)
+    monkeypatch.setattr("vizgui.sources.mount_smb_entry", mount)
+    monkeypatch.setattr("vizgui.platforms.mount_share", mount)
     result = source_admin.request("localhost", identity, "add", revision=0,
                                   source={"kind": "smb", "name": "New", "smb": {
                                       "server": "test", "share": "media", "password": "new-test-secret"}})
