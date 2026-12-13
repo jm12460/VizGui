@@ -938,6 +938,54 @@ class Library:
         items, _, _ = self._snapshot()
         return [k for k, it in items.items() if wanted & set(it["members"])]
 
+    def episode_order(self, path):
+        """Paths of the episodes of the scanned show that contains ``path``,
+        in the library's order (season, then episode number, across folders),
+        for Next/Previous and the play queue. Specials (season 0) are their own
+        sequence, as for next-up. Each episode number appears once, so Next
+        doesn't replay an episode another release of which is also there: the
+        file playing for its own number, the largest copy for the others.
+        None if ``path`` isn't an episode of a scanned show. Uses the scan in
+        memory and never starts one, so playback never waits on a source."""
+        with self._lock:
+            raw = dict(self._items) if self._items else None
+        if not raw:
+            return None
+        try:
+            items, _ = apply_overrides(raw, self._overrides())
+        except Exception:                      # noqa: BLE001 - playback falls back
+            log.warning("library: overrides unreadable; using folder order", exc_info=True)
+            return None
+        want = os.path.normpath(path)
+        for it in items.values():
+            if it.get("kind") != "show":
+                continue
+            eps = it.get("episodes") or []
+            cur = next((e for e in eps if os.path.normpath(e["path"]) == want), None)
+            if cur is None:
+                continue
+            special = cur["season"] == 0
+            same = [e for e in eps if (e["season"] == 0) == special]
+            copies = {}
+            for e in same:
+                if e["episode"] is not None:
+                    copies.setdefault((e["season"], e["episode"]), []).append(e["path"])
+            cur_num = (cur["season"], cur["episode"])
+            order, done = [], set()
+            for e in same:
+                if e["episode"] is None:
+                    order.append(e["path"])
+                    continue
+                num = (e["season"], e["episode"])
+                if num in done:
+                    continue
+                done.add(num)
+                paths = copies[num]
+                order.append(cur["path"] if num == cur_num
+                             else paths[0] if len(paths) == 1 else _largest(paths))
+            return order
+        return None
+
     def overview(self, refresh=False, continue_limit=20):
         """Home screen: continue-watching row, shows, movies."""
         items, errors, _ = self._snapshot(refresh)

@@ -683,3 +683,63 @@ def test_big_library_grid_only_draws_and_fetches_what_is_on_screen(monkeypatch):
     view.search.setText("movie 49"); view._render()
     assert grid.count() == sum("49" in str(i) for i in range(5000))
     view.deleteLater(); app.processEvents()
+
+
+# ── episode order for Next/Previous ─────────────────────────────────────────
+
+@pytest.fixture
+def folder_per_episode(tmp_path):
+    """One folder per episode, as many downloads come (South Park S28)."""
+    root = tmp_path / "media"
+    sp = "TV/South Park/"
+    paths = {
+        "s27e10": touch(root, sp + "South.Park.S27E10.1080p.x265-ELiTE/South.Park.S27E10.1080p.x265-ELiTE.mkv"),
+        "s28e01": touch(root, sp + "South.Park.S28E01.1080p.x265-ELiTE/South.Park.S28E01.1080p.x265-ELiTE.mkv"),
+        "s28e02": touch(root, sp + "South.Park.S28E02.1080p.x265-ELiTE/South.Park.S28E02.1080p.x265-ELiTE.mkv", 20),
+        "s28e02b": touch(root, sp + "South.Park.S28E02.720p.WEB-OTHER/south.park.s28e02.720p.mkv", 5),
+        "s28e03": touch(root, sp + "South.Park.S28E03.1080p.x265-ELiTE/South.Park.S28E03.1080p.x265-ELiTE.mkv"),
+        "s00e45": touch(root, sp + "South.Park.S00E45.The.Streaming.Wars/South.Park.S00E45.mkv"),
+        "s00e46": touch(root, sp + "South.Park.S00E46.Streaming.Wars.2/South.Park.S00E46.mkv"),
+        "other": touch(root, "TV/Other Show/Other.Show.S01E01.mkv"),
+        "movie": touch(root, "Movies/Loose.Film.2004.mp4"),
+    }
+    lib = L.Library(sources=lambda: [{"path": str(root)}], resolve=lambda s: s["path"],
+                    load_history=dict, overrides=dict)
+    lib.scan()
+    return lib, paths
+
+
+def test_episode_order_follows_the_show_across_folders(folder_per_episode):
+    lib, p = folder_per_episode
+    assert lib.episode_order(p["s28e01"]) == [p["s27e10"], p["s28e01"], p["s28e02"], p["s28e03"]]
+
+
+def test_episode_order_drops_other_copies_of_an_episode(folder_per_episode):
+    """Next goes to the largest copy of the next episode; the copy playing
+    stays for its own number."""
+    lib, p = folder_per_episode
+    order = lib.episode_order(p["s28e02b"])       # playing the other release
+    assert p["s28e02b"] in order and p["s28e02"] not in order
+    assert order.index(p["s28e03"]) == order.index(p["s28e02b"]) + 1
+
+
+def test_specials_are_their_own_sequence(folder_per_episode):
+    lib, p = folder_per_episode
+    assert lib.episode_order(p["s00e45"]) == [p["s00e45"], p["s00e46"]]
+    assert p["s00e45"] not in lib.episode_order(p["s28e03"])
+
+
+def test_episode_order_is_none_outside_a_show(folder_per_episode, tmp_path):
+    lib, p = folder_per_episode
+    assert lib.episode_order(p["movie"]) is None
+    assert lib.episode_order(str(tmp_path / "elsewhere" / "x.mkv")) is None
+    assert lib.episode_order(p["other"]) == [p["other"]]
+
+
+def test_episode_order_never_starts_a_scan():
+    def no_sources():
+        raise AssertionError("episode_order started a scan")
+
+    lib = L.Library(sources=no_sources, resolve=lambda s: s["path"], load_history=dict,
+                    overrides=dict)
+    assert lib.episode_order("/m/Show/Show.S01E01.mkv") is None

@@ -270,3 +270,50 @@ def test_sender_verification_distinguishes_unknown_from_other_stream(monkeypatch
     assert t.sender_matches_content('http://192.0.2.3:12345/video') is None
     assert t.sender_matches_content('http://192.0.2.4:12345/video') is False
     assert t.sender_matches_content('missing') is None
+
+
+# ---- Next/Previous follow the library's show order ----
+def _episode_folders(d, n):
+    """One folder per episode; returns the files in order."""
+    files = []
+    for i in range(1, n + 1):
+        folder = os.path.join(d, f"Show.S01E{i:02d}")
+        os.mkdir(folder)
+        files.append(os.path.join(folder, f"Show.S01E{i:02d}.mkv"))
+        open(files[-1], "w").close()
+    return files
+
+
+def test_next_and_prev_cross_episode_folders_in_library_order():
+    with tempfile.TemporaryDirectory() as d:
+        eps = _episode_folders(d, 3)
+        with mock.patch.object(media, "_library_order", return_value=eps):
+            assert media.next_file(eps[0]) == eps[1]
+            assert media.prev_file(eps[1]) == eps[0]
+            assert media.next_file(eps[2]) is None        # last: nothing, not a restart
+            assert media.folder_queue(eps[1]) == eps[1:]
+
+
+def test_without_the_library_each_episode_folder_is_alone():
+    with tempfile.TemporaryDirectory() as d:
+        eps = _episode_folders(d, 2)
+        with mock.patch.object(media, "_library_order", return_value=None):
+            assert media.next_file(eps[0]) is None
+            assert media.folder_queue(eps[0]) == [eps[0]]
+
+
+def test_folder_order_when_the_file_isnt_in_the_library_order():
+    with tempfile.TemporaryDirectory() as d:
+        for n in ["a.mp4", "b.mp4"]:
+            open(os.path.join(d, n), "w").close()
+        a = os.path.join(d, "a.mp4")
+        with mock.patch.object(media, "_library_order", return_value=["/elsewhere/x.mkv"]):
+            assert media.next_file(a) == os.path.join(d, "b.mp4")
+
+
+def test_queue_is_capped_but_next_still_advances():
+    eps = [f"/m/Show.S01E{i:03d}.mkv" for i in range(1, 121)]
+    with mock.patch.object(media, "_library_order", return_value=eps):
+        assert media.folder_queue(eps[0]) == eps[:media.QUEUE_LIMIT]
+        last_queued = eps[media.QUEUE_LIMIT - 1]
+        assert media.next_file(last_queued) == eps[media.QUEUE_LIMIT]

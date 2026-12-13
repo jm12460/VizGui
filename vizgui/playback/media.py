@@ -283,24 +283,39 @@ def _sorted_videos(folder):
         return []
 
 
+QUEUE_LIMIT = 50   # VLC is sent a queue one item at a time; Next doesn't need it
+
+
+def _library_order(path):
+    """The library's episode order for the show ``path`` belongs to, or None."""
+    from ..library import LIBRARY       # late: the library imports a lot
+    return LIBRARY.episode_order(path)
+
+
+def _sequence(path):
+    """(files in play order, index of ``path`` in them). A library episode
+    follows its show's order, whichever folders the episodes are in (one
+    folder per episode is common); anything else follows its folder."""
+    want = os.path.normpath(path)
+    for files in (_library_order(path), _sorted_videos(os.path.dirname(path))):
+        for i, f in enumerate(files or ()):
+            if os.path.normpath(f) == want:
+                return files, i
+    return [path], 0
+
+
 def folder_queue(path):
-    """Sorted playable files in path's folder, from `path` to the end."""
-    files = _sorted_videos(os.path.dirname(path))
-    try:
-        return files[files.index(path):]
-    except ValueError:
-        return [path]
+    """What to play from ``path`` on: the rest of its show (library order) or
+    of its folder, at most QUEUE_LIMIT items."""
+    files, i = _sequence(path)
+    return files[i:i + QUEUE_LIMIT]
 
 
 def next_file(path):
-    q = folder_queue(path)
-    return q[1] if len(q) > 1 else None
+    files, i = _sequence(path)
+    return files[i + 1] if i + 1 < len(files) else None
 
 
 def prev_file(path):
-    files = _sorted_videos(os.path.dirname(path))
-    try:
-        i = files.index(path)
-        return files[i - 1] if i > 0 else None
-    except ValueError:
-        return None
+    files, i = _sequence(path)
+    return files[i - 1] if i > 0 else None
