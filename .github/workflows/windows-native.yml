@@ -82,13 +82,15 @@ jobs:
           python -m pytest -v -rA --tb=short -p no:cacheprovider -o faulthandler_timeout=420 `
             tests/test_windows_native.py --junitxml="$env:REPORTS\native.xml"
 
-      # Must pass: pure logic, written to run on any OS.
+      # Must pass: pure logic, written to run on any OS. A file that can't
+      # even be imported is reported as an error, and the other files still
+      # run (--continue-on-collection-errors); so does the full suite.
       - name: SMB and platform tests
         if: success() || failure()
         timeout-minutes: 10
         run: |
           $env:APPDATA = $env:TEST_APPDATA; $env:LOCALAPPDATA = $env:TEST_LOCALAPPDATA
-          python -m pytest -q -rfEs -p no:cacheprovider `
+          python -m pytest -q -rfEs -p no:cacheprovider --continue-on-collection-errors `
             tests/test_smb_validation.py tests/test_smb_credentials.py tests/test_smb_macos.py `
             tests/test_smb_windows.py tests/test_platforms.py tests/test_static_guards.py `
             --junitxml="$env:REPORTS\smb.xml"
@@ -131,7 +133,7 @@ jobs:
         run: |
           $env:APPDATA = $env:TEST_APPDATA; $env:LOCALAPPDATA = $env:TEST_LOCALAPPDATA
           python -m pytest -q -rfE -p no:cacheprovider -o faulthandler_timeout=300 `
-            --junitxml="$env:REPORTS\full.xml"
+            --continue-on-collection-errors --junitxml="$env:REPORTS\full.xml"
 
       - name: Summary
         if: always()

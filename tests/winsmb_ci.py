@@ -100,7 +100,12 @@ def powershell(script, params=None, timeout=120):
             f.write(PRELUDE + script + "\nexit 0\n")
         with open(params_path, "w", encoding="utf-8") as f:
             json.dump(params or {}, f, ensure_ascii=False)
-        env = dict(os.environ, VIZGUI_PS_PARAMS=params_path)
+        # The workflow's steps run in PowerShell 7, whose PSModulePath a
+        # Windows PowerShell 5.1 child inherits; 5.1 then tries PowerShell
+        # 7's modules and can't load them (seen: ConvertTo-SecureString).
+        # Without the variable, 5.1 uses its own default module path.
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+        env["VIZGUI_PS_PARAMS"] = params_path
         r = subprocess.run(["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
                             "-ExecutionPolicy", "Bypass", "-File", script_path],
                            capture_output=True, timeout=timeout, env=env)
@@ -227,6 +232,7 @@ def guard_hosts(monkeypatch, allowed):
                 refused.append(host)
                 raise RuntimeError("test guard: host not allowed")
             return fn(resource_ref, password, user, flags)
+        guarded.__wrapped__ = fn          # the real binding, for tests that inspect it
         return guarded
 
     monkeypatch.setattr(windows, "_mount_once", mount_once)

@@ -98,6 +98,7 @@ def _define(text, name):
 
 def test_mpr_binding_loads_with_vizguis_signature():
     fn = windows._wnet_add_connection()
+    fn = getattr(fn, "__wrapped__", fn)          # past this file's host guard
     assert fn.restype is ctypes.c_uint32
     assert len(fn.argtypes) == 4 and fn.argtypes[2] is ctypes.c_wchar_p
     observe("binding", python=sys.version.split()[0],
