@@ -26,14 +26,14 @@ in stages and records each one; the first failure ends it:
     check      - PowerShell's New-SmbMapping (independent of VizGui) mounts
                  the share on 127.0.0.1 and reads the marker; then the
                  mapping is removed again
-    addresses  - which other loopback addresses (127.0.0.2..., ::1) reach
-                 port 445, and whether Windows treats two of them as
-                 separate servers (New-SmbMapping as one account on the
-                 first, as the other on the second: both must hold their
-                 own sign-in, no 1219). Each live test then signs in on an
-                 address nobody has used, so no earlier session can be
-                 reused. If they aren't independent, that's an environment
-                 limitation: the live tests don't run
+    addresses  - which of the runner's own names sign in (127.0.0.1,
+                 localhost, its computer name, its IPv4 address, ::1;
+                 127.0.0.2 and up don't work with Windows' SMB client), and
+                 whether Windows treats two of them as separate servers
+                 (New-SmbMapping as one account on the first, as the other
+                 on the second: both must hold their own sign-in, no 1219).
+                 If not, that's an environment limitation: the live tests
+                 don't run
     done       - the details for the tests go to $GITHUB_ENV
 
 The passwords are only ever in files under $RUNNER_TEMP\\vizgui-smb\\secrets
@@ -70,7 +70,6 @@ EXTRA = ["VizGui Media CI", "\u0412\u0438\u0434\u0435\u043e CI"]   # space; Cyri
 PRIVATE = "vizgui-private"           # readable by USER only (the 1219 check needs it)
 MARKER = "vizgui-marker.txt"
 ORACLE_HOST = "127.0.0.1"
-CANDIDATES = [f"127.0.0.{i}" for i in range(2, 31)] + ["::1"]
 RULES = ("vizgui-ci-block-smb-tcp", "vizgui-ci-block-smb-udp")
 # Audit subcategories by GUID (their names are localized).
 AUDIT = {"logon": "{0CCE9215-69AE-11D9-BED3-505054503030}",
@@ -309,37 +308,84 @@ def check(state):
     state["checked"] = [USER, USER2]
 
 
+def _candidates():
+    """Names and addresses this runner answers to. The first run showed that
+    127.0.0.2 and up don't work: port 445 answers, but Windows' SMB client
+    won't connect ("network location cannot be reached" / "network path was
+    not found"). So: 127.0.0.1, localhost, the computer's name, its own IPv4
+    addresses and ::1, each a different server name to Windows."""
+    names = [ORACLE_HOST, "localhost"]
+    host = os.environ.get("COMPUTERNAME", "")
+    if host:
+        names.append(host.lower())
+        try:
+            for info in socket.getaddrinfo(host, 445, socket.AF_INET):
+                addr = info[4][0]
+                if not addr.startswith(("127.", "169.254.")) and addr not in names:
+                    names.append(addr)
+        except OSError:
+            pass
+    names.append("::1")
+    return names
+
+
+def _unc_host(name):
+    return name.replace(":", "-") + ".ipv6-literal.net" if ":" in name else name
+
+
+def _wait_disconnected(name, limit=30):
+    end = time.time() + limit
+    while time.time() < end:
+        if not (ci.smb_state(_unc_host(name)).get("connections") or []):
+            return True
+        time.sleep(2)
+    return False
+
+
 def addresses(state):
-    """Which loopback addresses reach port 445, and whether Windows treats
-    two of them as separate servers. The live tests rely on that: each signs
-    in on an address of its own so no session can be reused. Checked here
-    with PowerShell only, so a 'no' is an environment limitation, never a
-    VizGui result."""
-    found = [h for h in CANDIDATES if reachable(h)]
-    v4 = [h for h in found if ":" not in h]
-    state["ipv6"] = [h for h in found if ":" in h]
-    if len(v4) < 6:
-        raise Stage(f"too few loopback addresses reach port 445 ({len(v4)})")
-    a, b = v4[0], v4[1]
-    state["aliases"] = v4[2:]             # the two probes are never handed to a test
-    state["independence_probe"] = [a, b]
+    """Which of this runner's names sign in (checked with New-SmbMapping,
+    not VizGui), and whether Windows treats two of them as separate servers
+    (one account signed in on the first, the other on the second, at the
+    same time: each must keep its own sign-in, no 1219). The live tests rely
+    on that; if it fails, that's an environment limitation."""
+    tried, usable = {}, []
+    for name in _candidates():
+        if not reachable(name):
+            tried[name] = "port 445 not reachable"
+            continue
+        try:
+            text = ci.oracle_connect(_unc_host(name), SHARE, USER, state["password_files"][USER])
+            tried[name] = "ok" if (text or "").strip() == state["marker_text"] else "wrong marker"
+        except ci.PowerShellError as e:
+            tried[name] = str(e).splitlines()[0][:160]
+        finally:
+            ci.disconnect(_unc_host(name), [SHARE])
+        if tried[name] == "ok" and _wait_disconnected(name):
+            usable.append(name)
+    state["names_tried"] = tried
+    state["names"] = usable
     save_state(state)
+    if len(usable) < 2:
+        raise Stage(f"fewer than two of the runner's own names sign in: {tried}")
+    a, b = usable[0], usable[1]
     try:
-        ci.oracle_connect(a, SHARE, USER2, state["password_files"][USER2])
-        ci.oracle_connect(b, SHARE, USER, state["password_files"][USER])
-        seen = {h: [c.get("credential") for c in ci.smb_state(h).get("connections") or []]
-                for h in (a, b)}
+        ci.oracle_connect(_unc_host(a), SHARE, USER2, state["password_files"][USER2])
+        ci.oracle_connect(_unc_host(b), SHARE, USER, state["password_files"][USER])
+        seen = {h: [c.get("credential") for c in
+                    ci.smb_state(_unc_host(h)).get("connections") or []] for h in (a, b)}
     except ci.PowerShellError as e:
-        raise Stage(f"Windows doesn't treat {a} and {b} as separate servers, or won't sign "
-                    f"in on them (checked with New-SmbMapping, not VizGui): {e}") from None
+        raise Stage(f"Windows doesn't treat {a} and {b} as separate servers (checked with "
+                    f"New-SmbMapping, not VizGui): {str(e).splitlines()[0]}") from None
     finally:
         for h in (a, b):
-            ci.disconnect(h, [SHARE])
+            ci.disconnect(_unc_host(h), [SHARE])
     as_user = lambda creds, user: any((c or "").lower().split("\\")[-1] == user.lower()  # noqa: E731
                                       for c in creds)
     if not (as_user(seen[a], USER2) and as_user(seen[b], USER)):
-        raise Stage(f"the two addresses didn't keep separate sign-ins: {seen}")
+        raise Stage(f"the two names didn't keep separate sign-ins: {seen}")
     state["independence"] = seen
+    for h in (a, b):
+        _wait_disconnected(h)
 
 
 STAGES = [("preflight", preflight), ("firewall", firewall), ("auditing", auditing),
@@ -367,8 +413,7 @@ def start():
         stop()
         return 1
     write_env(
-        VIZGUI_SMB_ALIASES=",".join(state["aliases"]),
-        VIZGUI_SMB_IPV6=",".join(state["ipv6"]),
+        VIZGUI_SMB_NAMES=",".join(state["names"]),
         VIZGUI_SMB_ORACLE_HOST=ORACLE_HOST,
         VIZGUI_SMB_USER=USER, VIZGUI_SMB_USER2=USER2,
         VIZGUI_SMB_PASSWORD_FILE=state["password_files"][USER],
@@ -379,7 +424,7 @@ def start():
         VIZGUI_SMB_EXTRA_SHARES="|".join(s for s in state["shares"] if s not in (SHARE, PRIVATE)),
         VIZGUI_SMB_MARKER=MARKER, VIZGUI_SMB_MARKER_TEXT=state["marker_text"])
     ci.observe("live: setup", status="ok", windows=state["preflight"],
-               firewall=state["firewall"], aliases=len(state["aliases"]), ipv6=state["ipv6"],
+               firewall=state["firewall"], names=state["names_tried"],
                independence=state["independence"],
                shares=state["shares"], extra_refused=state["extra_refused"],
                audit_before=state["audit"])
@@ -404,9 +449,8 @@ def stop():
             log(f"cleanup: {name} failed: {type(e).__name__}: {e}")
 
     all_shares = list(dict.fromkeys((state.get("shares") or []) + (state.get("shares_planned") or [])))
-    hosts = [ORACLE_HOST] + list(state.get("independence_probe") or []) + \
-        list(state.get("aliases") or []) + [
-        "--1.ipv6-literal.net", "0--1.ipv6-literal.net"] + list(state.get("ipv6") or [])
+    hosts = [_unc_host(n) for n in dict.fromkeys(
+        [ORACLE_HOST, *(state.get("names_tried") or {}), *(state.get("names") or [])])]
     if all_shares:
         for host in hosts:
             step(f"disconnect {host}", lambda h=host: ci.disconnect(h, all_shares))

@@ -114,10 +114,11 @@ def server_status(rows, live):
     verdict = ("All live checks passed." if not failed else
                f"{failed} live check(s) failed (experimental; see below).")
     if pre:
-        verdict += (f" {len(pre)} failed a precondition (Windows already held a connection), "
-                    "so they say nothing about VizGui.")
+        verdict += (f" {len(pre)} failed a precondition (a connection or session was still "
+                    "held), so they say nothing about VizGui.")
     return ("Ran against this runner's own SMB server (checked first with PowerShell's "
-            f"New-SmbMapping), each sign-in on an address no earlier test used. {verdict}")
+            "New-SmbMapping), with no connection or session held before each sign-in. "
+            f"{verdict}")
 
 
 def code_rows(rows):

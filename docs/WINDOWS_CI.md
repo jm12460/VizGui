@@ -85,21 +85,24 @@ itself with Windows' own SMB server. Stages, each recorded:
 6. **check:** PowerShell's `New-SmbMapping`, which doesn't go through VizGui,
    connects as each account and reads the marker. Only then is the server
    used for VizGui's tests.
-7. **addresses:** which other loopback addresses (127.0.0.2 to 127.0.0.30,
-   ::1) reach port 445, and whether Windows really treats them as separate
-   servers. That's an assumption the live tests depend on, so it's checked
-   here with PowerShell alone: one account signs in on the first address,
-   the other on the second, and each must keep its own sign-in (no 1219).
-   If not, it's an environment limitation and VizGui's live tests don't run.
-   The two probe addresses aren't used again.
+7. **addresses:** which of the runner's own names sign in: 127.0.0.1,
+   `localhost`, its computer name, its IPv4 address and `::1`. (127.0.0.2
+   and up don't: port 445 answers, but Windows' SMB client won't connect;
+   seen in the second run.) Then whether Windows really treats two of them
+   as separate servers, an assumption the live tests depend on, checked here
+   with PowerShell alone: one account signs in on the first name, the other
+   on the second, and each must keep its own sign-in (no 1219). If fewer
+   than two names sign in, or they aren't kept apart, it's an environment
+   limitation and VizGui's live tests don't run.
 
 Three outcomes, kept apart in the summary:
 
 - **Environment limitation:** a stage failed. The summary names it; VizGui's
   live tests don't run. Neither a pass nor a VizGui failure.
 - **Ran:** the live tests ran against the checked server.
-- **Precondition failure:** a test found Windows already connected to its
-  address. It says nothing about VizGui either way.
+- **Precondition failure:** a test found Windows still connected to its
+  name, or the server still holding a session for a test account. It says
+  nothing about VizGui either way.
 
 ### New sign-ins versus reused sessions
 
@@ -107,9 +110,12 @@ Windows keeps one SMB session per server name and reuses it. A sign-in test
 on a server Windows is already connected to can pass with a wrong password.
 So:
 
-- **A fresh address per test.** Every test that signs in uses a loopback
-  address no earlier test used (Windows treats 127.0.0.2 and 127.0.0.3 as
-  different servers), and checks first that Windows holds no connection to it.
+- **Nothing held before a test.** The runner has only a few names, so
+  tests take turns with them. Before each test, this machine's connections
+  to the name are removed and the server's sessions for the test accounts
+  closed (it's the runner's own disposable server), and the test checks
+  that neither remains: a precondition failure otherwise. After it, both
+  are cleared again.
 - **The server's log, tied to the test.** A 4624 counts only if it names
   the test's account, is a network logon (type 3) and was logged between the
   test's start and its check. Even then it isn't taken alone as proof of a
@@ -132,7 +138,8 @@ So:
   that refuses any host not on the test's list and fails the test. The native
   checks may reach only 192.0.2.1-3 (documentation-only addresses, RFC 5737)
   and `vizgui-ci-missing.invalid` (never resolves, RFC 2606); the live checks
-  only the runner's own loopback addresses. The exit check's child process
+  only the runner's own names (127.0.0.1, `localhost`, its computer name,
+  its IPv4 address, `::1`). The exit check's child process
   uses 192.0.2.3, hard-coded. The runner is in GitHub's network and can't
   reach a home LAN in any case.
 - Failure tracebacks in the native and live steps are short (`--tb=short`),
@@ -159,7 +166,7 @@ So:
 | W2 | An existing connection (made by PowerShell) is reused: no call, no sign-in | No call, no 4624/4625 |
 | W3 | Connected as another account: 1219, VizGui's message, the other connection left alone | Code 1219, `Get-SmbMapping` |
 | Other account's session | With Windows connected as another account, VizGui's "already connected?" check succeeds for any share that account can read, and VizGui uses it as it is | No call (recorded) |
-| W6 | Wrong password on a fresh address: refused by the server, message without the password or user name | Code 1326 or 86, 4625 |
+| W6 | Wrong password with no connection or session held: refused by the server, message without the password or user name | Code 1326 or 86, 4625 |
 | Wrong password, signed in | Observation: what VizGui and the raw call do with a wrong password when already signed in | Codes, 4624/4625 (recorded) |
 | W10a | User name without a password: refused before any network call | No call, no 4624/4625 |
 | No user name | Windows signs in as the account VizGui runs under; recorded which account the server saw | 4624/4625 (recorded) |
@@ -198,6 +205,26 @@ So:
 - **`linux.py` and `macos.py` didn't import on Windows (fixed).** `pty`
   needs `termios`, which Windows Python lacks; only the cross-platform
   tests were affected, not the app.
+- **127.0.0.2 and up aren't usable SMB servers** (second run, both runners).
+  Port 445 answers there, but `New-SmbMapping` fails ("network location
+  cannot be reached" on 2025, "network path was not found" on 2022). The
+  setup now uses the runner's other names instead.
+- **A unit test looked up a host called `nas` on Windows (fixed).**
+  `test_native_waits_do_not_block_shutdown` let its fake call end after
+  its fake `isdir` was gone, so the worker's real folder check looked `nas`
+  up on the network and kept the share claimed; two later tests failed.
+- **Config file permissions:** `config.save_config` sets mode 600, which
+  means nothing on Windows; there the profile folder's permissions protect
+  the saved passwords. The unit test only checks the mode where modes exist.
+- **GitHub masks text that merely looks like a password.** Lines such as
+  `password=SECRET,` in test source and `-Password (Read-Secret ...)` in a
+  PowerShell error showed as `***` in the log, before any password existed.
+  That's GitHub's pattern masking, not a leak; the setup no longer passes on
+  PowerShell's echo of the source line.
+- **Full suite on Windows (informational, not investigated):** 143 failures
+  on both runners, 31 not obviously Linux-only (path separators in history
+  and library tests, layout sizes, update instructions, folder pickers).
+  They're for separate work.
 
 ## Known limits of this setup
 

@@ -122,6 +122,11 @@ def powershell(script, params=None, timeout=120):
     out = r.stdout.decode("utf-8-sig", "replace").strip()
     if r.returncode != 0:
         err = r.stderr.decode("utf-8", "replace").strip() or out
+        # Keep the message and its "At line" position, not PowerShell's echo
+        # of the source line ("+ ..."): it says nothing new, and GitHub's log
+        # masker blanks anything that looks like "-Password ...", which reads
+        # like a leaked secret.
+        err = "\n".join(x for x in err.splitlines() if x.strip() and not x.lstrip().startswith("+"))
         raise PowerShellError(scrub(err)[-1500:])
     last = out.splitlines()[-1] if out else ""
     return json.loads(last) if last else None
