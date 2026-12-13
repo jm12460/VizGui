@@ -8,6 +8,7 @@ import os
 import socket
 
 from . import health, platforms
+from . import smb as smb_settings
 from .paths import VIDEO_GLOBS
 
 TCP_TIMEOUT = 3
@@ -92,9 +93,7 @@ def check_source(source):
                 "that the NAS is on and the name or address is right.")
     try:
         path = _bounded(lambda: platforms.mount_share(
-            smb.get("server", ""), smb.get("share", ""), smb.get("user", ""),
-            smb.get("domain", ""), smb.get("password", ""), smb.get("guest", False),
-            SMB_TIMEOUT), SMB_TIMEOUT + 5)
+            **smb_settings.mount_arguments(smb), timeout=SMB_TIMEOUT), SMB_TIMEOUT + 5)
     except TimeoutError:
         return (FAIL, name, f"{where} didn't answer in time.")
     except Exception as exc:

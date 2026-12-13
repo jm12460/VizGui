@@ -127,6 +127,7 @@ def validate_target(server, share):
 
 def validate_credentials(user="", domain="", password=""):
     """Check credentials without changing them; raises SmbInputError.
+    ``password`` None means "none given".
 
     User name and domain may be any text except control characters: real
     accounts use spaces, '@' (user@domain), '\\' (DOMAIN\\user) and any
@@ -135,7 +136,7 @@ def validate_credentials(user="", domain="", password=""):
     APIs take NUL-terminated strings."""
     user = _require_text(user, "User name")
     domain = _require_text(domain, "Domain")
-    password = _require_text(password, "Password")
+    password = "" if password is None else _require_text(password, "Password")
     if len(user) > MAX_USER:
         raise SmbInputError("User name is too long")
     if len(domain) > MAX_DOMAIN:
@@ -231,3 +232,50 @@ def claim_attempt(server, share, deadline):
         if remaining <= 0 or not earlier.wait(remaining):
             raise ShareBusy("An earlier attempt to connect to this share is still "
                             "running. Try again in a moment.")
+
+
+# ---- how a saved share signs in ----
+# Password and guest shares are saved exactly as before modes existed (the
+# "guest" flag plus user/domain/password). Only the new "use the login this
+# computer already has" choice adds a field, "auth": "system", and only when
+# the user picks it in the share dialog; loading or saving never adds it.
+# "password" and "guest" are also accepted as "auth" values on reading.
+AUTH_PASSWORD = "password"   # VizGui stores the login and supplies it
+AUTH_GUEST = "guest"         # no login (the server must allow guests)
+AUTH_SYSTEM = "system"       # VizGui sends no login; the OS uses one it already has
+AUTH_MODES = (AUTH_PASSWORD, AUTH_GUEST, AUTH_SYSTEM)
+
+
+def effective_mode(entry):
+    """How a saved entry signs in: "password", "guest" or "system". Raises
+    SmbInputError for an "auth" value this version doesn't know (written by a
+    newer VizGui): refusing is safer than guessing which login to send."""
+    mode = entry.get("auth")
+    if mode is None:
+        return AUTH_GUEST if entry.get("guest") else AUTH_PASSWORD
+    if mode not in AUTH_MODES:
+        raise SmbInputError("This share's sign-in setting isn't recognized; edit the share")
+    return mode
+
+
+def mount_arguments(entry):
+    """Keyword arguments for ``platforms.mount_share`` from a saved SMB entry.
+    Never changes the entry.
+
+    A blank saved password means "none given" (None), exactly as before:
+    Windows and macOS then use the OS default for that user, Linux sends gio
+    an empty answer. Accounts with a deliberately empty password aren't
+    supported apart from guest (Windows refuses blank-password network
+    sign-ins by default)."""
+    if not isinstance(entry, dict):
+        raise SmbInputError("Invalid share settings")
+    args = {"server": entry.get("server", ""), "share": entry.get("share", "")}
+    mode = effective_mode(entry)
+    if mode == AUTH_GUEST:
+        args.update(guest=True)
+    elif mode == AUTH_SYSTEM:
+        args.update(system_login=True)
+    else:
+        args.update(user=entry.get("user", ""), domain=entry.get("domain", ""),
+                    password=entry.get("password") or None, guest=False)
+    return args

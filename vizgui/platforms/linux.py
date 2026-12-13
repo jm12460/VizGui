@@ -78,11 +78,18 @@ def find_mount(server, share):
     return None
 
 
-def mount_share(server, share, user="", domain="", password="", guest=False, timeout=30):
+def mount_share(server, share, user="", domain="", password=None, guest=False, timeout=30,
+                system_login=False):
     """Mount smb://server/share via gvfs (userspace, no root). Credentials go to
     `gio mount` on stdin (user\\ndomain\\npassword\\n), one answer per line, so
     none of them may contain a line break (checked here, again)."""
     server, share = smb.validate_target(server, share)
+    if system_login:
+        # gvfs may look up a keyring login, but what gio does when it has to
+        # ask and gets no answer isn't established, so it isn't offered.
+        raise smb.SmbInputError("Using a login saved on this computer isn't available "
+                                "on Linux yet; enter the user name and password instead")
+    password = "" if password is None else password     # gio gets an empty answer either way
     smb.validate_credentials(user, domain, password)
     existing = find_mount(server, share)
     if existing:

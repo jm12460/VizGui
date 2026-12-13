@@ -191,7 +191,7 @@ class ServerSourcesDialog(QDialog):
 
     def _add_smb(self):
         context = self._context()
-        dialog = SmbDialog(self)
+        dialog = SmbDialog(self, allow_system=False)   # the server mounts it, not this computer
 
         def finished(result):
             if result == QDialog.Accepted:
@@ -210,7 +210,7 @@ class ServerSourcesDialog(QDialog):
         context = self._context()
         entry = self._entries[index]
         if entry.get("kind") == "smb":
-            dialog = SmbDialog(self, source=entry)
+            dialog = SmbDialog(self, source=entry, allow_system=False)
 
             def finished(result):
                 if result != QDialog.Accepted:

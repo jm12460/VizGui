@@ -5,7 +5,7 @@ perform authorization and serialize any eventual configuration updates.
 """
 import os
 
-from . import smb
+from . import platforms, smb
 
 
 def _text(value, field, *, required=False):
@@ -37,22 +37,36 @@ def validate_new_source(source):
     guest = raw.get("guest", False)
     if type(guest) is not bool:
         raise ValueError("Invalid guest setting")
+    auth = raw.get("auth")
+    if auth is not None and auth not in smb.AUTH_MODES:
+        raise ValueError("Invalid sign-in setting")
+    if auth == smb.AUTH_SYSTEM and not platforms.system_login_supported():
+        raise smb.SmbInputError("Using a login saved on the server's computer isn't "
+                                "available on this server")
+    if auth is not None:
+        guest = auth == smb.AUTH_GUEST
+    system = auth == smb.AUTH_SYSTEM
     user = _text(raw.get("user", ""), "username").strip()
     domain = _text(raw.get("domain", ""), "domain").strip()
     password = _text(raw.get("password", ""), "password")
     smb.validate_credentials(user, domain, password)
+    stored = not (guest or system)          # only password shares keep a login
     entry = {"server": server, "share": share, "guest": guest,
-             "user": "" if guest else user, "domain": "" if guest else domain,
-             "password": "" if guest else password}
+             "user": user if stored else "", "domain": domain if stored else "",
+             "password": password if stored else ""}
+    if system:
+        entry["auth"] = smb.AUTH_SYSTEM
     return {"name": name or share, "kind": "smb", "smb": entry}
 
 
 def keep_smb_credentials(new, old, keep):
     """An edited SMB source keeps each saved credential (username, domain,
     password) left blank. They are never sent to clients, so an edit form
-    cannot show them for re-entry; switching to guest clears them."""
+    cannot show them for re-entry; switching to guest or to the computer's
+    saved login clears them."""
     if (keep and new.get("kind") == "smb" and isinstance(old, dict)
-            and old.get("kind") == "smb" and not new["smb"].get("guest")):
+            and old.get("kind") == "smb"
+            and smb.effective_mode(new["smb"]) == smb.AUTH_PASSWORD):
         saved = old.get("smb") or {}
         new = {**new, "smb": {**new["smb"], **{
             k: saved.get(k, "") for k in ("user", "domain", "password")
@@ -70,6 +84,7 @@ def public_sources(sources):
             saved = source.get("smb") or {}
             item.update(server=saved.get("server", ""), share=saved.get("share", ""),
                         guest=bool(saved.get("guest")),
+                        system_login=saved.get("auth") == smb.AUTH_SYSTEM,
                         has_credentials=bool(saved.get("user") or saved.get("password")))
         else:
             item["path"] = source.get("path", "")

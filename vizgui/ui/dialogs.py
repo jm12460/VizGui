@@ -14,7 +14,7 @@ from ..qtpopups import (show_dialog, message, confirm, text_input, item_input,
 
 from .. import config
 from ..config import save_config
-from ..sources import smb_mount
+from ..sources import mount_smb_entry
 from ..source_management import keep_smb_credentials
 from .. import smb
 from ..chromecast import discover as discover_cast_devices
@@ -60,8 +60,19 @@ class FolderDialog(QDialog):
 class SmbDialog(QDialog):
     """Collect SMB share details; result() returns a source config entry.
     With ``source`` (an existing entry or its public listing), pre-fills it for
-    editing; a blank password then means "keep the saved one"."""
-    def __init__(self, parent=None, source=None):
+    editing; a blank password then means "keep the saved one".
+
+    ``allow_system``: offer "the login already saved on this computer"
+    (default: where this OS supports it). The server's Sources dialog passes
+    False: the share is mounted by the server, not by this computer."""
+    _HINTS = {
+        smb.AUTH_GUEST: "Connects without signing in. The server must allow guests.",
+        smb.AUTH_SYSTEM: ("VizGui stores no password for this share. Windows signs in as "
+                          "you, or with a login saved for this server in Credential "
+                          "Manager."),
+    }
+
+    def __init__(self, parent=None, source=None, allow_system=None):
         super().__init__(parent)
         self.editing = source is not None
         self.setWindowTitle("Edit SMB share" if self.editing else "Add SMB share")
@@ -69,35 +80,59 @@ class SmbDialog(QDialog):
         self.server = QLineEdit(); self.server.setPlaceholderText("nas.local or 192.168.1.50")
         self.share = QLineEdit(); self.share.setPlaceholderText("media")
         self.name = QLineEdit(); self.name.setPlaceholderText("(defaults to the share name)")
+        self.auth = QComboBox()
+        self.auth.addItem("User name and password", smb.AUTH_PASSWORD)
+        self.auth.addItem("Guest (no sign-in)", smb.AUTH_GUEST)
+        saved = {}
+        if self.editing:
+            saved = source.get("smb") if isinstance(source.get("smb"), dict) else source
+        saved_system = (saved.get("auth") == smb.AUTH_SYSTEM
+                        or source is not None and source.get("system_login") is True)
+        if allow_system is None:
+            allow_system = platforms.system_login_supported()
+        if allow_system or saved_system:      # never hide how a share is set to sign in
+            self.auth.addItem("The login already saved on this computer", smb.AUTH_SYSTEM)
         self.user = QLineEdit()
         self.domain = QLineEdit(); self.domain.setPlaceholderText("(usually blank)")
         self.password = QLineEdit(); self.password.setEchoMode(QLineEdit.Password)
-        self.guest = QCheckBox("Connect as guest (no login)")
-        self.guest.toggled.connect(lambda on: [w.setEnabled(not on) for w in
-                                               (self.user, self.domain, self.password)])
+        self.hint = QLabel(); self.hint.setObjectName("dim"); self.hint.setWordWrap(True)
         form.addRow("Server:", self.server)
         form.addRow("Share:", self.share)
         form.addRow("Name:", self.name)
+        form.addRow("Sign in:", self.auth)
         form.addRow("Username:", self.user)
         form.addRow("Domain:", self.domain)
         form.addRow("Password:", self.password)
-        form.addRow("", self.guest)
+        form.addRow(self.hint)
+        self.auth.currentIndexChanged.connect(lambda _: self._mode_changed())
         if self.editing:
-            saved = source.get("smb") if isinstance(source.get("smb"), dict) else source
             self.server.setText(saved.get("server", "")); self.share.setText(saved.get("share", ""))
             self.name.setText(source.get("name", ""))
             self.user.setText(saved.get("user", "")); self.domain.setText(saved.get("domain", ""))
-            self.guest.setChecked(bool(saved.get("guest")))
+            mode = (smb.AUTH_SYSTEM if saved_system
+                    else smb.AUTH_GUEST if saved.get("guest") else smb.AUTH_PASSWORD)
+            self.auth.setCurrentIndex(self.auth.findData(mode))
             # Saved credentials may be hidden (server listings never include
             # them): blank fields keep whatever is saved.
             for w in (self.user, self.domain, self.password):
                 w.setPlaceholderText("(unchanged — type to replace)")
+        self._mode_changed()
         self.error = QLabel(); self.error.setObjectName("error"); self.error.setWordWrap(True)
         self.error.setVisible(False)
         form.addRow(self.error)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
         form.addRow(bb)
+
+    def mode(self):
+        return self.auth.currentData()
+
+    def _mode_changed(self):
+        login = self.mode() == smb.AUTH_PASSWORD
+        for w in (self.user, self.domain, self.password):
+            w.setEnabled(login)
+        self.hint.setText(self._HINTS.get(self.mode(), ""))
+        self.hint.setVisible(not login)
 
     def validation_error(self):
         """Why the entered share can't be used (names the field, never the
@@ -109,8 +144,7 @@ class SmbDialog(QDialog):
         s = src["smb"]
         try:
             smb.validate_target(s["server"], s["share"])
-            if not s["guest"]:
-                smb.validate_credentials(s["user"], s["domain"], s["password"])
+            smb.validate_credentials(s["user"], s["domain"], s["password"])
         except smb.SmbInputError as exc:
             return str(exc)
         return None
@@ -125,7 +159,7 @@ class SmbDialog(QDialog):
 
     def keeps_credentials(self):
         """Editing: blank username/domain/password fields keep the saved ones."""
-        return self.editing and not self.guest.isChecked()
+        return self.editing and self.mode() == smb.AUTH_PASSWORD
 
     def result_source(self):
         server = self.server.text().strip().strip("/\\")
@@ -141,9 +175,14 @@ class SmbDialog(QDialog):
             server, share = smb.validate_target(server, share)
         except smb.SmbInputError:
             pass                   # accept() refuses it with the reason
-        entry = {"server": server, "share": share, "guest": self.guest.isChecked(),
-                 "user": self.user.text().strip(), "domain": self.domain.text().strip(),
-                 "password": self.password.text()}
+        mode = self.mode()
+        login = mode == smb.AUTH_PASSWORD
+        entry = {"server": server, "share": share, "guest": mode == smb.AUTH_GUEST,
+                 "user": self.user.text().strip() if login else "",
+                 "domain": self.domain.text().strip() if login else "",
+                 "password": self.password.text() if login else ""}
+        if mode == smb.AUTH_SYSTEM:
+            entry["auth"] = smb.AUTH_SYSTEM
         return {"name": self.name.text().strip() or share, "kind": "smb", "smb": entry}
 
 
@@ -1100,9 +1139,7 @@ class SetupDialog(QDialog):
                 self._refresh()
 
             try:
-                smb_mount(**{k: src["smb"].get(k, "") for k in
-                             ("server", "share", "user", "domain", "password")},
-                          guest=src["smb"].get("guest", False))
+                mount_smb_entry(src["smb"])
             except Exception as e:
                 confirm(self, "SMB", f"Couldn't connect now:\n{e}\n\nSave the share anyway?",
                         save_share)

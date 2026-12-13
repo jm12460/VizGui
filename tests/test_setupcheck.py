@@ -97,7 +97,9 @@ def test_smb_source_connects_and_lists(monkeypatch, tmp_path):
               "smb": {"server": "nas", "share": "media", "user": "u", "password": "p"}}
     status, _, detail = S.check_source(source)
     assert status == S.OK and detail.startswith("Connected.")
-    assert mount.call_args.args[:5] == ("nas", "media", "u", "", "p")
+    assert mount.call_args.kwargs == {"server": "nas", "share": "media", "user": "u",
+                                      "domain": "", "password": "p", "guest": False,
+                                      "timeout": S.SMB_TIMEOUT}
 
 
 def test_smb_failures_never_echo_the_password(monkeypatch):

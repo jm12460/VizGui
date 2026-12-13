@@ -216,7 +216,7 @@ def test_add_folder_requires_both_picker_and_name_acceptance(setup, tmp_path):
 
 @pytest.mark.parametrize("save_anyway", [True, False])
 def test_smb_failure_requires_confirmation(setup, monkeypatch, save_anyway):
-    monkeypatch.setattr(module, "smb_mount", Mock(side_effect=RuntimeError("offline")))
+    monkeypatch.setattr(module, "mount_smb_entry", Mock(side_effect=RuntimeError("offline")))
     setup._add_smb()
     smb = setup._popup_dialogs[-1]
     assert_nonmodal(smb)

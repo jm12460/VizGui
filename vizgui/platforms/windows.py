@@ -186,7 +186,14 @@ def find_mount(server, share):
     return unc if os.path.isdir(unc) else None
 
 
-def mount_share(server, share, user="", domain="", password="", guest=False, timeout=30):
+def system_login_supported():
+    # Documented: a NULL user name and password make WNetAddConnection2W use
+    # the signed-in user's credentials or a login saved for the server.
+    return True
+
+
+def mount_share(server, share, user="", domain="", password=None, guest=False, timeout=30,
+                system_login=False):
     """Connect \\\\server\\share (no drive letter, not persistent) and return
     the UNC path. An existing usable connection is reused as it is; another
     application's connection is never disconnected."""
@@ -195,11 +202,13 @@ def mount_share(server, share, user="", domain="", password="", guest=False, tim
     unc = _unc(server, share)
     if os.path.isdir(unc):
         return unc
-    if guest:
+    if system_login:
+        account, secret = None, None          # Windows' own login for this server
+    elif guest:
         account, secret = "guest", ""        # what `net use unc "" /user:guest` sent
     else:
         account = (f"{domain}\\{user}" if domain else user) if user else None
-        secret = password or None             # blank: Windows' default for that user
+        secret = password                     # None: Windows' default for that user; "": empty
     deadline = time.monotonic() + timeout
     attempt = smb.claim_attempt(server, share, deadline)
     handed_over = False

@@ -153,7 +153,14 @@ def _run_helper(request, timeout, attempt):
     return reply
 
 
-def mount_share(server, share, user="", domain="", password="", guest=False, timeout=30):
+def system_login_supported():
+    # NetFS with no login may use a Keychain item Finder saved; unverified
+    # until tested on a Mac, so not offered yet (docs/SMB_NATIVE_VALIDATION.md).
+    return False
+
+
+def mount_share(server, share, user="", domain="", password=None, guest=False, timeout=30,
+                system_login=False):
     """Mount smb://server/share with NetFS (as Finder does, under /Volumes,
     no root). Never runs AppleScript and never puts the password in a command
     line: it reaches NetFS through the helper's stdin (_netfs_mount.py).
@@ -173,10 +180,12 @@ def mount_share(server, share, user="", domain="", password="", guest=False, tim
         existing = find_mount(server, share)       # an earlier attempt may have mounted it
         if existing:
             return existing
-        request = {"url": _mount_url(server, share, user, domain, guest),
+        anonymous = guest or system_login
+        request = {"url": _mount_url(server, share, "" if system_login else user, domain,
+                                     anonymous),
                    "user": None,                 # carried in the URL, with the domain
-                   "password": None if guest or not password else password,
-                   "guest": bool(guest)}
+                   "password": None if anonymous else password,   # None: none given
+                   "guest": bool(guest) and not system_login}
         handed_over = True        # from here _run_helper ends the attempt
         reply = _run_helper(request, deadline - time.monotonic(), attempt)
     finally:
