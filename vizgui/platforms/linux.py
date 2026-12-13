@@ -59,7 +59,29 @@ def _gvfs_dir():
     return f"/run/user/{os.getuid()}/gvfs"
 
 
+def _gvfs_share_fields(name):
+    """The fields of a gvfs SMB share mount directory name, decoded, or None.
+
+    gvfs names the directory after the mount spec: ``smb-share:`` then
+    ``key=value`` pairs separated by ',' (e.g. ``domain=WG,server=nas,
+    share=media,user=u``). Values are percent-encoded, so a ',' or '=' inside
+    a value is %2C / %3D and splitting before decoding is exact."""
+    kind, colon, spec = name.partition(":")
+    if kind != "smb-share" or not colon:
+        return None
+    fields = {}
+    for item in spec.split(","):
+        key, eq, value = item.partition("=")
+        if not eq or not key:
+            return None
+        fields[urllib.parse.unquote(key)] = urllib.parse.unquote(value)
+    return fields
+
+
 def find_mount(server, share):
+    """The gvfs directory of smb://server/share, matched on the exact server
+    and share fields (case-insensitively, as SMB names are), never on
+    substrings: share "media" must not match a mount of "media2"."""
     try:
         entries = os.listdir(_gvfs_dir())
     except OSError:
@@ -68,10 +90,10 @@ def find_mount(server, share):
     # How gvfs names an IPv6 server in its mount directory is unverified;
     # accept the bracketed and the bare form.
     servers = {sv, smb.url_host(sv)}
-    for e in entries:
-        el = urllib.parse.unquote(e).lower()
-        if (el.startswith("smb-share:") and any(f"server={s}" in el for s in servers)
-                and f"share={sh}" in el):
+    for e in sorted(entries):
+        fields = _gvfs_share_fields(e)
+        if (fields and fields.get("server", "").lower() in servers
+                and fields.get("share", "").lower() == sh):
             full = os.path.join(_gvfs_dir(), e)
             if os.path.isdir(full):
                 return full

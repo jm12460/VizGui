@@ -70,6 +70,83 @@ def test_linux_find_mount_handles_url_encoded_spaces():
         assert linux.find_mount("nas", "all Videos") == "/tmp/fakegvfs/smb-share:server=nas,share=all%20videos"
 
 
+@pytest.fixture
+def gvfs(tmp_path):
+    """A fake gvfs directory: real subdirectories named as gvfs names them."""
+    def make(*names):
+        for n in names:
+            (tmp_path / n).mkdir()
+        return tmp_path
+    with mock.patch.object(linux, "_gvfs_dir", return_value=str(tmp_path)):
+        yield make
+
+
+def found(base, name):
+    return os.path.join(str(base), name)
+
+
+def test_linux_find_mount_does_not_confuse_overlapping_share_names(gvfs):
+    d = gvfs("smb-share:server=nas,share=media2")
+    assert linux.find_mount("nas", "media") is None
+    assert linux.find_mount("nas", "med") is None
+    assert linux.find_mount("nas", "media2") == found(d, "smb-share:server=nas,share=media2")
+    gvfs("smb-share:server=nas,share=media")
+    assert linux.find_mount("nas", "media") == found(d, "smb-share:server=nas,share=media")
+    assert linux.find_mount("nas", "media2") == found(d, "smb-share:server=nas,share=media2")
+
+
+def test_linux_find_mount_does_not_confuse_overlapping_server_names(gvfs):
+    d = gvfs("smb-share:server=nas2,share=media", "smb-share:server=mynas,share=media")
+    assert linux.find_mount("nas", "media") is None
+    assert linux.find_mount("nas2", "media") == found(d, "smb-share:server=nas2,share=media")
+    assert linux.find_mount("mynas", "media") == found(d, "smb-share:server=mynas,share=media")
+
+
+def test_linux_find_mount_ignores_user_and_domain_fields_and_case(gvfs):
+    name = "smb-share:domain=WG,server=nas,share=media,user=bob"
+    d = gvfs(name)
+    assert linux.find_mount("NAS", "Media") == found(d, name)
+
+
+@pytest.mark.parametrize("share, encoded", [
+    ("a,b=c", "a%2Cb%3Dc"),                 # ',' and '=' inside a value
+    ("50% off", "50%25%20off"),
+    ("films#1", "films%231"),
+    ("Ünï Vidéos", "Ünï%20Vidéos"),         # gvfs leaves UTF-8 unescaped
+    ("Ünï Vidéos", "%C3%9Cn%C3%AF%20Vid%C3%A9os"),
+    ("media$", "media$"),
+])
+def test_linux_find_mount_decodes_each_field(gvfs, share, encoded):
+    name = f"smb-share:server=nas,share={encoded}"
+    d = gvfs(name)
+    assert linux.find_mount("nas", share) == found(d, name)
+
+
+def test_linux_find_mount_comma_in_share_is_not_a_field_separator(gvfs):
+    """Share "media,user=x" (encoded) must not be read as share "media"."""
+    gvfs("smb-share:server=nas,share=media%2Cuser%3Dx")
+    assert linux.find_mount("nas", "media") is None
+    assert linux.find_mount("nas", "media,user=x") is not None
+
+
+def test_linux_find_mount_ignores_other_mount_kinds_and_malformed_names(gvfs):
+    gvfs("sftp:host=nas,share=media", "smb-server:server=nas", "smb-share:garbage",
+         "smb-share:server=nas,,share=media", "smb-share-x:server=nas,share=media")
+    assert linux.find_mount("nas", "media") is None
+
+
+def test_linux_find_mount_ipv6_bracketed_or_bare(gvfs):
+    d = gvfs("smb-share:server=%5Bfd00%3A%3A1%5D,share=media")
+    assert linux.find_mount("fd00::1", "media") == found(
+        d, "smb-share:server=%5Bfd00%3A%3A1%5D,share=media")
+    assert linux.find_mount("fd00::2", "media") is None
+
+
+def test_linux_find_mount_needs_a_directory(gvfs, tmp_path):
+    (tmp_path / "smb-share:server=nas,share=media").write_text("")
+    assert linux.find_mount("nas", "media") is None
+
+
 def test_base_find_tool_prefers_path():
     with mock.patch.object(base.shutil, "which", return_value="/usr/bin/ffmpeg"):
         assert base.find_tool("ffmpeg") == "/usr/bin/ffmpeg"
