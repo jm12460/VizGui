@@ -12,6 +12,7 @@ import logging
 import os
 import subprocess
 
+from .. import smb
 from .base import CasterHandle, find_tool, has_tool
 
 # Popen creation flags (literals, so this module imports on non-Windows too).
@@ -53,7 +54,7 @@ def has_vlc():
 
 # ---- SMB: Windows reaches shares by UNC path; `net use` carries credentials ----
 def _unc(server, share):
-    return rf"\\{server}\{share}"
+    return rf"\\{smb.unc_host(server)}\{share}"
 
 
 def find_mount(server, share):
@@ -62,6 +63,8 @@ def find_mount(server, share):
 
 
 def mount_share(server, share, user="", domain="", password="", guest=False, timeout=30):
+    server, share = smb.validate_target(server, share)
+    smb.validate_credentials(user, domain, password)
     unc = _unc(server, share)
     if os.path.isdir(unc):
         return unc

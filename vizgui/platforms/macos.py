@@ -14,6 +14,7 @@ import re
 import subprocess
 from urllib.parse import quote
 
+from .. import smb
 from .base import find_tool, has_tool
 from ._posix import launch_caster, launch_detached  # noqa: F401 - re-exported
 
@@ -76,11 +77,13 @@ def find_mount(server, share):
 
 
 def mount_share(server, share, user="", domain="", password="", guest=False, timeout=30):
+    server, share = smb.validate_target(server, share)
+    smb.validate_credentials(user, domain, password)
     existing = find_mount(server, share)
     if existing:
         return existing
     if guest or not (user or password):
-        url = f"smb://{server}/{share}"
+        url = f"smb://{smb.url_host(server)}/{share}"
     else:
         cred = ""
         if domain:
@@ -88,7 +91,7 @@ def mount_share(server, share, user="", domain="", password="", guest=False, tim
         cred += quote(user, safe="")
         if password:
             cred += ":" + quote(password, safe="")
-        url = f"smb://{cred}@{server}/{share}"
+        url = f"smb://{cred}@{smb.url_host(server)}/{share}"
     p = subprocess.run(["osascript", "-e", f'mount volume "{url}"'],
                        capture_output=True, text=True, timeout=timeout)
     if p.returncode != 0:

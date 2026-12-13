@@ -16,6 +16,7 @@ from .. import config
 from ..config import save_config
 from ..sources import smb_mount
 from ..source_management import keep_smb_credentials
+from .. import smb
 from ..chromecast import discover as discover_cast_devices
 from .. import airplay
 from ..helpers import discovery_plan
@@ -82,18 +83,45 @@ class SmbDialog(QDialog):
         form.addRow("Password:", self.password)
         form.addRow("", self.guest)
         if self.editing:
-            smb = source.get("smb") if isinstance(source.get("smb"), dict) else source
-            self.server.setText(smb.get("server", "")); self.share.setText(smb.get("share", ""))
+            saved = source.get("smb") if isinstance(source.get("smb"), dict) else source
+            self.server.setText(saved.get("server", "")); self.share.setText(saved.get("share", ""))
             self.name.setText(source.get("name", ""))
-            self.user.setText(smb.get("user", "")); self.domain.setText(smb.get("domain", ""))
-            self.guest.setChecked(bool(smb.get("guest")))
+            self.user.setText(saved.get("user", "")); self.domain.setText(saved.get("domain", ""))
+            self.guest.setChecked(bool(saved.get("guest")))
             # Saved credentials may be hidden (server listings never include
             # them): blank fields keep whatever is saved.
             for w in (self.user, self.domain, self.password):
                 w.setPlaceholderText("(unchanged — type to replace)")
+        self.error = QLabel(); self.error.setObjectName("error"); self.error.setWordWrap(True)
+        self.error.setVisible(False)
+        form.addRow(self.error)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
         form.addRow(bb)
+
+    def validation_error(self):
+        """Why the entered share can't be used (names the field, never the
+        value), or None. Blank server/share are left to the caller's
+        "required" message; blank credentials while editing mean "keep"."""
+        src = self.result_source()
+        if not src:
+            return None
+        s = src["smb"]
+        try:
+            smb.validate_target(s["server"], s["share"])
+            if not s["guest"]:
+                smb.validate_credentials(s["user"], s["domain"], s["password"])
+        except smb.SmbInputError as exc:
+            return str(exc)
+        return None
+
+    def accept(self):
+        problem = self.validation_error()
+        if problem:
+            self.error.setText(problem)
+            self.error.setVisible(True)
+            return
+        super().accept()
 
     def keeps_credentials(self):
         """Editing: blank username/domain/password fields keep the saved ones."""
@@ -109,10 +137,14 @@ class SmbDialog(QDialog):
             server = ".".join(m.groups())
         if not server or not share:
             return None
-        smb = {"server": server, "share": share, "guest": self.guest.isChecked(),
-               "user": self.user.text().strip(), "domain": self.domain.text().strip(),
-               "password": self.password.text()}
-        return {"name": self.name.text().strip() or share, "kind": "smb", "smb": smb}
+        try:                       # save the canonical form ([::1] -> ::1)
+            server, share = smb.validate_target(server, share)
+        except smb.SmbInputError:
+            pass                   # accept() refuses it with the reason
+        entry = {"server": server, "share": share, "guest": self.guest.isChecked(),
+                 "user": self.user.text().strip(), "domain": self.domain.text().strip(),
+                 "password": self.password.text()}
+        return {"name": self.name.text().strip() or share, "kind": "smb", "smb": entry}
 
 
 class SetupDialog(QDialog):

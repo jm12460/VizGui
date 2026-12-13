@@ -1,0 +1,178 @@
+"""SMB share identifiers and credentials, validated in one place.
+
+Every entry point (Setup, the server's Sources dialog, server administration)
+and every platform ``mount_share`` runs these checks, so a value is checked
+again at the operating-system boundary even when a caller already did.
+
+Validation is defence in depth: the platform layers must still never build
+executable source or command lines from these values. Error messages name
+the field, never its value, so they are safe to show and log.
+"""
+import ipaddress
+import unicodedata
+
+MAX_SERVER = 253          # a DNS name
+MAX_SHARE = 255           # Windows allows 80; Samba allows longer names
+MAX_USER = 256
+MAX_DOMAIN = 255
+MAX_PASSWORD = 4096       # the server's existing text limit
+
+# Bidirectional overrides, embeddings and isolates: never part of a real name,
+# and they make a value display differently from what it is.
+_BIDI = set("‪‫‬‭‮⁦⁧⁨⁩")
+_NAME_PUNCT = set("-._")
+
+
+class SmbInputError(ValueError):
+    """An SMB server, share or credential VizGui won't use. The message names
+    the field, never its value."""
+
+
+def _unsafe(text):
+    """Control characters (including line breaks and NUL), line/paragraph
+    separators, lone surrogates and bidi controls. Letters, marks, digits,
+    punctuation, symbols, spaces and joiners (e.g. ZWNJ) are all fine."""
+    for c in text:
+        cat = unicodedata.category(c)
+        if cat in ("Cc", "Zl", "Zp", "Cs") or c in _BIDI:
+            return True
+    return False
+
+
+def _require_text(value, label):
+    if not isinstance(value, str):
+        raise SmbInputError(f"{label} must be text")
+    return value
+
+
+def validate_server(value):
+    """Return the server as VizGui stores it: an IPv4 address, an IPv6
+    address (canonical, without brackets) or a host/NetBIOS name made of
+    letters, digits, '-', '.' and '_' (any script).
+
+    Names are limited to characters that every platform can carry in a URL
+    host or a UNC path without escaping; NetBIOS punctuation such as ' or !
+    has no portable representation there."""
+    text = _require_text(value, "Server").strip()
+    if text.startswith("[") and text.endswith("]"):
+        text = text[1:-1].strip()
+    if not text:
+        raise SmbInputError("Enter the server's name or address")
+    if len(text) > MAX_SERVER:
+        raise SmbInputError("Server name is too long")
+    if _unsafe(text):
+        raise SmbInputError("Server name contains control characters")
+    if ":" in text or "%" in text:
+        try:
+            addr = ipaddress.IPv6Address(text)
+        except ValueError:
+            raise SmbInputError(
+                "Server isn't a valid name or IPv6 address (enter it without a port)") from None
+        if addr.scope_id:
+            raise SmbInputError(
+                "IPv6 addresses with an interface (%) aren't supported; use the "
+                "server's name or another address")
+        return addr.compressed
+    try:
+        return str(ipaddress.IPv4Address(text))
+    except ValueError:
+        pass
+    name = text[:-1] if text.endswith(".") else text
+    labels = name.split(".")
+    if any(not label for label in labels):
+        raise SmbInputError("Server name has an empty part between dots")
+    for c in name:
+        if not (c.isalnum() or c in _NAME_PUNCT
+                or unicodedata.category(c).startswith("M")):
+            raise SmbInputError(
+                "Server name can contain only letters, digits, '-', '.' and '_'")
+    return name
+
+
+def validate_share(value):
+    """Return the share name (surrounding spaces removed, as Setup saves it).
+
+    Refused, with the reason:
+    - control characters: they corrupt line-based tool input and logs;
+    - '/' and '\\': path separators, so the value would name a folder
+      inside a share rather than a share;
+    - '"': not allowed in Windows share names, and VizGui refuses it as a
+      defence in depth against any quoted interpreter context;
+    - '.' and '..': path traversal, not share names.
+    Everything else (spaces, Unicode, '$' for hidden shares, '&', '#', '%')
+    is kept; platforms encode it as their URL or path syntax requires."""
+    text = _require_text(value, "Share").strip()
+    if not text:
+        raise SmbInputError("Enter the share name")
+    if len(text) > MAX_SHARE:
+        raise SmbInputError("Share name is too long")
+    if _unsafe(text):
+        raise SmbInputError("Share name contains control characters")
+    if "/" in text or "\\" in text:
+        raise SmbInputError("Enter only the share name, without '/' or '\\' "
+                            "(folders inside the share come later)")
+    if '"' in text:
+        raise SmbInputError("Share name can't contain '\"'")
+    if text in (".", ".."):
+        raise SmbInputError("Share name can't be '.' or '..'")
+    return text
+
+
+def validate_target(server, share):
+    """(server, share), normalized; raises SmbInputError."""
+    return validate_server(server), validate_share(share)
+
+
+def validate_credentials(user="", domain="", password=""):
+    """Check credentials without changing them; raises SmbInputError.
+
+    User name and domain may be any text except control characters: real
+    accounts use spaces, '@' (user@domain), '\\' (DOMAIN\\user) and any
+    script. The password may contain anything except NUL and line breaks:
+    Linux passes it to gio as one line of input, and the Windows and macOS
+    APIs take NUL-terminated strings."""
+    user = _require_text(user, "User name")
+    domain = _require_text(domain, "Domain")
+    password = _require_text(password, "Password")
+    if len(user) > MAX_USER:
+        raise SmbInputError("User name is too long")
+    if len(domain) > MAX_DOMAIN:
+        raise SmbInputError("Domain is too long")
+    if len(password) > MAX_PASSWORD:
+        raise SmbInputError("Password is too long")
+    if _unsafe(user):
+        raise SmbInputError("User name contains control characters")
+    if _unsafe(domain):
+        raise SmbInputError("Domain contains control characters")
+    if any(c in password for c in "\x00\r\n"):
+        raise SmbInputError("Password can't contain line breaks")
+    if any(unicodedata.category(c) == "Cs" for c in password):
+        raise SmbInputError("Password contains invalid characters")
+
+
+def is_ipv6(server):
+    try:
+        ipaddress.IPv6Address(server)
+        return True
+    except ValueError:
+        return False
+
+
+def url_host(server):
+    """The host part of an smb:// URL: IPv6 in brackets."""
+    return f"[{server}]" if is_ipv6(server) else server
+
+
+def unc_host(server):
+    """The host part of a Windows UNC path. UNC paths can't contain ':', so
+    IPv6 uses Windows' ipv6-literal.net transcription."""
+    if is_ipv6(server):
+        return server.replace(":", "-") + ".ipv6-literal.net"
+    return server
+
+
+def url_share_lenient(share):
+    """The share for a URL handed to gio, unchanged except for the three
+    characters that would otherwise change the URL's meaning ('%', '#', '?').
+    Every share name that worked before is passed exactly as before."""
+    return share.replace("%", "%25").replace("#", "%23").replace("?", "%3F")

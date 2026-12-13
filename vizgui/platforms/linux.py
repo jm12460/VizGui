@@ -11,6 +11,7 @@ import subprocess
 import threading
 import urllib.parse
 
+from .. import smb
 from ._posix import launch_caster, launch_detached  # noqa: F401 - re-exported
 
 
@@ -64,9 +65,13 @@ def find_mount(server, share):
     except OSError:
         return None
     sv, sh = server.lower(), share.lower()
+    # How gvfs names an IPv6 server in its mount directory is unverified;
+    # accept the bracketed and the bare form.
+    servers = {sv, smb.url_host(sv)}
     for e in entries:
         el = urllib.parse.unquote(e).lower()
-        if el.startswith("smb-share:") and f"server={sv}" in el and f"share={sh}" in el:
+        if (el.startswith("smb-share:") and any(f"server={s}" in el for s in servers)
+                and f"share={sh}" in el):
             full = os.path.join(_gvfs_dir(), e)
             if os.path.isdir(full):
                 return full
@@ -75,11 +80,14 @@ def find_mount(server, share):
 
 def mount_share(server, share, user="", domain="", password="", guest=False, timeout=30):
     """Mount smb://server/share via gvfs (userspace, no root). Credentials go to
-    `gio mount` on stdin (user\\ndomain\\npassword\\n)."""
+    `gio mount` on stdin (user\\ndomain\\npassword\\n), one answer per line, so
+    none of them may contain a line break (checked here, again)."""
+    server, share = smb.validate_target(server, share)
+    smb.validate_credentials(user, domain, password)
     existing = find_mount(server, share)
     if existing:
         return existing
-    url = f"smb://{server}/{share}"
+    url = f"smb://{smb.url_host(server)}/{smb.url_share_lenient(share)}"
     if guest:
         p = subprocess.run(["gio", "mount", "-a", url],
                            capture_output=True, text=True, timeout=timeout)
