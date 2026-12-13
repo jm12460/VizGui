@@ -1,0 +1,140 @@
+name: Windows native checks
+
+# Runs VizGui's Windows SMB code against real Windows on GitHub-hosted
+# runners: mpr.dll's WNetAddConnection2W through VizGui's ctypes binding, the
+# SDK headers, real failing calls and VizGui's timeout and attempt limits,
+# and (optionally) connections to shares served by the runner itself,
+# judged by the server's own Security log. See docs/WINDOWS_CI.md for what
+# this does and doesn't verify.
+#
+# Started by hand only (Actions -> Windows native checks -> Run workflow). It
+# builds, uploads and publishes nothing: read-only token, no secrets, no
+# artifacts, no caches. Results are in each job's summary and log.
+on:
+  workflow_dispatch:
+    inputs:
+      disposable_smb_server:
+        description: "Also share folders from the runner to itself with throwaway accounts and connect to them (experimental)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: ${{ matrix.runner }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2022, windows-2025]
+        python: ["3.12"]
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      RUNNER_LABEL: ${{ matrix.runner }}, Python ${{ matrix.python }}
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      # A fresh virtual environment, and for the test steps fresh APPDATA and
+      # LOCALAPPDATA: VizGui keeps its files there on Windows, which the test
+      # suite's XDG isolation doesn't redirect.
+      - name: Install VizGui in a fresh virtual environment
+        run: |
+          [Environment]::OSVersion.VersionString; python --version
+          python -m venv "$env:RUNNER_TEMP\venv"
+          & "$env:RUNNER_TEMP\venv\Scripts\python.exe" -m pip install --upgrade pip
+          & "$env:RUNNER_TEMP\venv\Scripts\python.exe" -m pip install -e ".[dev]"
+          "$env:RUNNER_TEMP\venv\Scripts" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          foreach ($d in 'reports', 'appdata', 'localappdata') {
+            New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\$d" | Out-Null
+          }
+          @(
+            "REPORTS=$env:RUNNER_TEMP\reports"
+            "TEST_APPDATA=$env:RUNNER_TEMP\appdata"
+            "TEST_LOCALAPPDATA=$env:RUNNER_TEMP\localappdata"
+            "VIZGUI_NATIVE_REPORT=$env:RUNNER_TEMP\observations.jsonl"
+          ) | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      # Must pass. No SMB server involved.
+      - name: Native Windows checks (mpr.dll, SDK headers, real calls, timeouts)
+        timeout-minutes: 25
+        run: |
+          $env:APPDATA = $env:TEST_APPDATA; $env:LOCALAPPDATA = $env:TEST_LOCALAPPDATA
+          $env:VIZGUI_WINDOWS_NATIVE = '1'
+          python -m pytest -v -rA --tb=short -p no:cacheprovider -o faulthandler_timeout=420 `
+            tests/test_windows_native.py --junitxml="$env:REPORTS\native.xml"
+
+      # Must pass: pure logic, written to run on any OS.
+      - name: SMB and platform tests
+        if: success() || failure()
+        timeout-minutes: 10
+        run: |
+          $env:APPDATA = $env:TEST_APPDATA; $env:LOCALAPPDATA = $env:TEST_LOCALAPPDATA
+          python -m pytest -q -rfEs -p no:cacheprovider `
+            tests/test_smb_validation.py tests/test_smb_credentials.py tests/test_smb_macos.py `
+            tests/test_smb_windows.py tests/test_platforms.py tests/test_static_guards.py `
+            --junitxml="$env:REPORTS\smb.xml"
+
+      # --tb=short in the native and live steps: pytest's default long
+      # tracebacks print function arguments, which could include a password
+      # (the log masks it and the summary scrubs it, but it never gets there).
+
+      # Experimental from here to "Stop": if the server can't be set up on
+      # this runner, the start step records an environment limitation and
+      # the live tests don't run; neither counts as a pass or a failure.
+      - name: Start a disposable SMB server (this runner, throwaway accounts)
+        id: smbserver
+        if: (success() || failure()) && inputs.disposable_smb_server
+        continue-on-error: true
+        timeout-minutes: 10
+        run: python .github/windows/smb_server.py start
+
+      - name: Connect to the disposable shares with VizGui (experimental)
+        if: (success() || failure()) && steps.smbserver.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          $env:APPDATA = $env:TEST_APPDATA; $env:LOCALAPPDATA = $env:TEST_LOCALAPPDATA
+          $env:VIZGUI_WINDOWS_LIVE_SMB = '1'
+          python -m pytest -v -rA --tb=short -p no:cacheprovider -o faulthandler_timeout=300 `
+            tests/test_windows_live_smb.py --junitxml="$env:REPORTS\live.xml"
+
+      - name: Stop the disposable SMB server
+        if: always() && inputs.disposable_smb_server
+        timeout-minutes: 10
+        run: python .github/windows/smb_server.py stop
+
+      # Informational: the suite was written on Linux and parts of it assume
+      # Linux. The summary sorts failures by likely cause.
+      - name: Full test suite (informational)
+        if: success() || failure()
+        continue-on-error: true
+        timeout-minutes: 25
+        run: |
+          $env:APPDATA = $env:TEST_APPDATA; $env:LOCALAPPDATA = $env:TEST_LOCALAPPDATA
+          python -m pytest -q -rfE -p no:cacheprovider -o faulthandler_timeout=300 `
+            --junitxml="$env:REPORTS\full.xml"
+
+      - name: Summary
+        if: always()
+        env:
+          SMB_SERVER_REQUESTED: ${{ inputs.disposable_smb_server }}
+        run: python .github/windows/report.py "$env:REPORTS" "$env:VIZGUI_NATIVE_REPORT" "$env:GITHUB_STEP_SUMMARY"
