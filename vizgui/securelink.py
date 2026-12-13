@@ -177,12 +177,20 @@ def fingerprint(der):
 
 
 def ensure_certificate(directory):
-    """The server's certificate and key paths, created on first use (key 0600).
+    """The server's certificate and key paths, created on first use. An
+    existing pair is returned untouched. The key is readable by this user
+    only (mode 0600; on Windows an explicit ACL, see _restrict_to_this_user).
     Needs the `cryptography` package."""
     cert_path = os.path.join(directory, CERT_NAME)
     key_path = os.path.join(directory, KEY_NAME)
     if os.path.isfile(cert_path) and os.path.isfile(key_path):
         return cert_path, key_path
+    # Regenerating: the certificate is written last, so a pair that's
+    # complete on disk was always written together. A leftover certificate
+    # without its key goes first, so a failure below can't leave it next to
+    # a new key it doesn't match.
+    if os.path.isfile(cert_path):
+        os.unlink(cert_path)
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -208,11 +216,27 @@ def ensure_certificate(directory):
 
 
 def _write_private(path, data):
+    """Write ``data`` to ``path`` readable by this user only, atomically: a
+    temporary file in the same folder, protected before anything is written
+    to it, then renamed over ``path``. On any failure the temporary file is
+    closed and removed and ``path`` is left as it was."""
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=os.path.dirname(path))
     try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "wb") as f:
+        try:
+            f = os.fdopen(fd, "wb")
+        except BaseException:
+            os.close(fd)
+            raise
+        with f:                          # closes the descriptor on every path
+            if os.name == "nt":
+                # Windows has no POSIX modes (os.fchmod is missing before
+                # Python 3.13 and only sets the read-only flag after it).
+                _restrict_to_this_user(tmp)
+            else:
+                os.fchmod(f.fileno(), 0o600)
             f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -220,6 +244,94 @@ def _write_private(path, data):
         except OSError:
             pass
         raise
+
+
+# Windows: the key file gets its own protected DACL, granting full control to
+# the user VizGui runs as, SYSTEM and Administrators (the principals a user
+# profile grants by default) and nothing inherited from the folder. In a
+# normal profile %APPDATA% already allows only those, but VizGui can't rely on
+# that: APPDATA may be redirected (folder redirection to a server share), its
+# ACL changed, or point elsewhere. Set before any key bytes are written; if it
+# can't be set, writing fails rather than leaving the key unprotected.
+_SE_FILE_OBJECT = 1
+_DACL_SECURITY_INFORMATION = 0x00000004
+_PROTECTED_DACL_SECURITY_INFORMATION = 0x80000000
+_TOKEN_QUERY = 0x0008
+_TOKEN_USER = 1
+
+
+def _current_user_sid():
+    """The string SID of the user this process runs as (from its token)."""
+    import ctypes
+    from ctypes import wintypes
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD,
+                                          ctypes.POINTER(wintypes.HANDLE)]
+    advapi32.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                             wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p,
+                                                ctypes.POINTER(wintypes.LPWSTR)]
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), _TOKEN_QUERY,
+                                     ctypes.byref(token)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        size = wintypes.DWORD()
+        advapi32.GetTokenInformation(token, _TOKEN_USER, None, 0, ctypes.byref(size))
+        buf = ctypes.create_string_buffer(size.value)
+        if not advapi32.GetTokenInformation(token, _TOKEN_USER, buf, size, ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        sid = ctypes.c_void_p.from_buffer(buf).value      # TOKEN_USER.User.Sid
+        text = wintypes.LPWSTR()
+        if not advapi32.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            return text.value
+        finally:
+            kernel32.LocalFree(text)
+    finally:
+        kernel32.CloseHandle(token)
+
+
+def _restrict_to_this_user(path):
+    import ctypes
+    from ctypes import wintypes
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(wintypes.ULONG)]
+    advapi32.GetSecurityDescriptorDacl.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(wintypes.BOOL), ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(wintypes.BOOL)]
+    advapi32.SetNamedSecurityInfoW.argtypes = [
+        wintypes.LPWSTR, ctypes.c_int, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p,
+        ctypes.c_void_p, ctypes.c_void_p]
+    advapi32.SetNamedSecurityInfoW.restype = wintypes.DWORD
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    # P = protected (nothing inherited from the folder); FA = full access.
+    sddl = f"D:P(A;;FA;;;{_current_user_sid()})(A;;FA;;;SY)(A;;FA;;;BA)"
+    sd = ctypes.c_void_p()
+    if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl, 1, ctypes.byref(sd), None):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        present, defaulted, dacl = wintypes.BOOL(), wintypes.BOOL(), ctypes.c_void_p()
+        if not advapi32.GetSecurityDescriptorDacl(sd, ctypes.byref(present), ctypes.byref(dacl),
+                                                  ctypes.byref(defaulted)) or not present:
+            raise ctypes.WinError(ctypes.get_last_error())
+        error = advapi32.SetNamedSecurityInfoW(
+            path, _SE_FILE_OBJECT,
+            _DACL_SECURITY_INFORMATION | _PROTECTED_DACL_SECURITY_INFORMATION,
+            None, None, dacl, None)
+        if error:
+            raise ctypes.WinError(error)
+    finally:
+        kernel32.LocalFree(sd)
 
 
 def server_context(cert_path, key_path):
