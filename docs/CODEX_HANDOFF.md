@@ -1,6 +1,6 @@
 # VizGui — Development handoff
 
-**Snapshot: 2026-12-11.** Treat the current source, Git history, tests, and
+**Snapshot: 2026-12-13.** Treat the current source, Git history, tests, and
 `AGENTS.md` as authoritative if this handoff becomes stale. This is a concise
 project summary, not a release note.
 
@@ -13,7 +13,12 @@ subtitle/audio/chapter controls, and an optional persistent headless playback
 server with connected desktop clients. The server owns one playback session;
 standalone observer mode must not seize or stop server-owned Cast playback.
 
-The latest release is **v0.6.1** (2026-12-11): pairing security fixes (one-time
+The latest release is **v0.7.0** (2026-12-13): native SMB mounting on Windows
+(`WNetAddConnection2W`) and macOS (NetFS helper), experimental and checked on
+GitHub's Windows and macOS runners; Next/Previous across episode folders;
+Windows fixes for the encrypted link and VLC; refused redirects, stricter
+pairing codes and atomic credential saves; fast large libraries with resumable
+first scans; installer hardening. v0.6.1 (2026-12-11) brought pairing security fixes (one-time
 phone PIN, credential-rotation revocation, scan-only phone addcast,
 anti-framing headers, pinned CI), an experimental Windows installer, a signed
 Flatpak repository with its own ffmpeg, Setup → Test connection, and fixes
@@ -68,7 +73,7 @@ are experimental and have not been validated on real hardware.
 
 ## Verification and open checks
 
-The main checkout's full test run passed 855 tests on 2026-12-11 (`dev`: 888);
+The isolated clone's full test run of `main` passed 1340 tests on 2026-12-13;
 the count is also recorded in
 [`ROADMAP.md`](../ROADMAP.md). Automated tests use mocks and temporary state;
 they do not validate TV firmware or codecs. See
