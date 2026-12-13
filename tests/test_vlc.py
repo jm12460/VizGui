@@ -95,7 +95,7 @@ def test_mpris_status_parse():
     assert d["state"] == "PLAYING"
     assert d["pos"] == 73 and d["dur"] == 1312
     assert d["file"] == "Ep Title"
-    assert d["path"] == "/p/ep title.mkv"
+    assert d["path"] == os.path.normpath("/p/ep title.mkv")       # this OS's form
 
 
 def test_mpris_status_no_player():
@@ -133,7 +133,7 @@ def test_vlc_playlist_path_current_leaf():
            '<leaf id="5" uri="file:///mnt/media/Show/ep2%20two.mkv" current="current" name="ep2 two.mkv"/>'
            '</node>')
     with mock.patch.object(vlc, "_vlc_get", return_value=xml):
-        assert vlc.vlc_playlist_path() == "/mnt/media/Show/ep2 two.mkv"
+        assert vlc.vlc_playlist_path() == os.path.normpath("/mnt/media/Show/ep2 two.mkv")
 
 
 def test_vlc_playlist_path_none_current():
