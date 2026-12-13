@@ -157,7 +157,10 @@ nothing about NAS mounts.
 - **Cleanup:**
   - the stop step runs even after failures or cancellation;
   - a failed start cleans up after itself;
-  - each live test unmounts its shares.
+  - each live test unmounts every share from the disposable server
+    before and after it runs. Cleanup reads `mount` itself rather than
+    calling VizGui's `find_mount`, so a `find_mount` bug can't leave
+    mounts behind for the next test.
 
   Cleanup unmounts the shares, unshares the folders, stops smbd, deletes
   the account and removes the pf rule.
@@ -176,7 +179,26 @@ runner:
 | Unknown share | Mapped to "no share by that name"; records the code |
 | Concurrent | Two callers for one share start one helper |
 | M6 | User name without a password: records the code, and must fail within the timeout. A sign-in window would show up as a timeout |
-| M5 | Wrong password: "refused the user name or password" |
+| M5 | Wrong password (random, unrelated to the real one): "refused the user name or password" |
+
+**M5 and M6 can't be trusted on their own.** A mount that should be
+refused can succeed without anything being wrong with VizGui: another
+mount from the same server keeps its signed-in session open, and some
+macOS releases have been reported to accept a wrong password after one
+correct sign-in, even for `mount_smbfs`. So each check:
+
+1. fails as a *precondition* failure if anything from the server is still
+   mounted;
+2. records `smbutil statshares -a` before it tries;
+3. if VizGui's mount succeeds anyway, asks `mount_smbfs -N` (independent
+   of VizGui and NetFS) to mount with the same credentials, then with the
+   right password as a control, and fails with one of:
+   - *credential reuse*: `mount_smbfs` accepted them too, so macOS or the
+     server didn't check this password; not evidence about VizGui;
+   - *VizGui-only*: `mount_smbfs` refused them and accepted the right
+     password;
+   - *inconclusive*: `mount_smbfs` couldn't mount the share from that
+     address at all.
 
 **Not set up:** guest access (M3). How to enable SMB guest access on macOS
 15/26 file sharing from the command line isn't verified.
@@ -207,6 +229,19 @@ runner:
 
 ## Known findings
 
+- **`find_mount` missed share names with a space or non-ASCII letters
+  (fixed).** On macOS 15 and 26, `mount` prints the server and share
+  URL-encoded (`//user@host/VizGui%20Media%20CI on /Volumes/VizGui Media
+  CI (smbfs, ...)`). `find_mount` compared that to the plain name, so it
+  never found such a share: mounting it again while mounted failed with
+  "Mounted, but the /Volumes folder wasn't found". It now decodes once
+  before comparing. Found by M7 in the first run.
+- **M5 and M6 passed wrong or missing passwords in the first run (open).**
+  That run's cleanup used `find_mount`, so the two oddly named shares from
+  M7 stayed mounted and their signed-in session was still open when M5
+  and M6 ran. That's the likely explanation, but not a proven one:
+  cached credentials (above) would give the same result. The checks
+  now tell the two apart; the next run decides. Not fixed until then.
 - **-5998 was unmapped (fixed).** `ENETFSNOSHARESAVAIL` is -5998 in
   `NetFS.h`, in public copies of the macOS 11.3 and 15.5 SDKs. `macos.py`
   used to map only -6003 under that name. -6003 is real, but it's a
@@ -218,3 +253,27 @@ runner:
 - **Test isolation on macOS:** `tests/conftest.py` redirects only the XDG
   directories. On macOS, VizGui uses `~/Library`, so the workflow sets
   `HOME` to a temporary folder for every test step.
+
+## Full-suite failures to look into (not yet investigated)
+
+The first run (macOS 15 and 26, identical) had 26 full-suite failures.
+17 are Linux-only test assumptions (apt and Fedora installer tests,
+Linux-only source administration, MPRIS). These nine aren't obviously
+Linux-only and are left for separate work, outside the SMB changes:
+
+| Test | Failure |
+|---|---|
+| `test_server_handoff::test_server_waits_for_a_busy_port_then_binds` | `KeyError: 'httpd'` |
+| `test_setup_unsaved::test_found_tv_is_kept_when_saved_from_the_close_prompt` | `ValueError: not enough values to unpack (expected 1, got 0)` |
+| `test_setup_unsaved::test_discard_closes_without_saving_or_touching_targets` | same |
+| `test_setup_unsaved::test_cancel_in_the_prompt_keeps_editing` | same |
+| `test_setup_unsaved::test_completed_samsung_pairing_is_not_dropped` | same |
+| `test_setup_unsaved::test_completed_vizio_pairing_changed_in_place_is_noticed` | same |
+| `test_setup_unsaved::test_connected_setup_asks_before_dropping_server_changes` | same |
+| `test_setup_unsaved::test_window_close_button_asks_instead_of_closing` | `assert 0 == 1` |
+| `test_setup_unsaved::test_main_window_close_lets_setup_ask_first` | `assert 0 == 1` |
+
+The eight Setup tests all look for a close prompt that didn't appear,
+which may be how Qt's offscreen platform behaves on macOS rather than a
+Setup bug. The full suite also took about 13 minutes on macOS; which
+tests are slow there isn't known yet.

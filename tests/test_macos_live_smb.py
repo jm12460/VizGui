@@ -23,10 +23,14 @@ comparison would print it.
 """
 import json
 import os
+import re
+import secrets
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+from urllib.parse import quote, unquote
 
 import pytest
 
@@ -65,12 +69,28 @@ def unmount(path):
     return False
 
 
-def unmount_share(host, share):
+def server_mounts(host):
+    """{share: mountpoint} of every SMB mount from ``host``, read from
+    ``mount`` here rather than with find_mount, so cleanup and the
+    password checks' preconditions don't depend on the code under test."""
+    out = subprocess.run(["mount"], capture_output=True, text=True, timeout=10).stdout
+    found = {}
+    for line in out.splitlines():
+        m = re.match(r"//(?:[^@/]+@)?([^/\s]+)/(\S+) on (.+) \(smbfs[^()]*\)$", line)
+        if m and unquote(m.group(1)).lower() == host.lower():
+            found[unquote(m.group(2))] = m.group(3)
+    return found
+
+
+def unmount_all(host):
+    """Unmount every share mounted from the disposable server. Everything
+    from ``host`` on the runner was mounted by these tests."""
     for _ in range(3):
-        path = macos.find_mount(host, share)
-        if not path:
+        mounts = server_mounts(host)
+        if not mounts:
             return
-        unmount(path)
+        for path in mounts.values():
+            unmount(path)
         time.sleep(1)
 
 
@@ -90,7 +110,7 @@ def server():
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr(macos, "_HELPER", helper)
             for h in HOSTS:
-                unmount_share(h, SHARE)
+                unmount_all(h)
                 start = time.monotonic()
                 try:
                     path = macos.mount_share(h, SHARE, user=USER, password=PASSWORD, timeout=60)
@@ -98,7 +118,7 @@ def server():
                     tried[f"{label} @ {h}"] = scrub(f"{type(e).__name__}: {e}")
                     continue
                 tried[f"{label} @ {h}"] = f"mounted at {path} in {time.monotonic() - start:.1f} s"
-                unmount_share(h, SHARE)
+                unmount_all(h)
                 observe("live: address", tried=tried, host=h, helper=label,
                         allow_loopback=helper == LOOPBACK_HELPER)
                 return h, helper
@@ -110,12 +130,9 @@ def server():
 def host(server, monkeypatch):
     h, helper = server
     monkeypatch.setattr(macos, "_HELPER", helper)
-    shares = [SHARE, *EXTRA]
-    for s in shares:
-        unmount_share(h, s)
+    unmount_all(h)
     yield h
-    for s in shares:
-        unmount_share(h, s)
+    unmount_all(h)
 
 
 @pytest.fixture
@@ -232,27 +249,109 @@ def test_concurrent_mounts_of_one_share_start_one_helper(host, helpers):
 
 
 # Wrong-password checks last: some servers slow down or lock out after failures.
+#
+# A sign-in that should fail can succeed for reasons that aren't about
+# VizGui: another mount from the same server keeps its signed-in session
+# open, and some macOS releases have been reported to accept a wrong
+# password for a server after one correct sign-in, even for mount_smbfs.
+# So each check first makes sure nothing from the server is mounted, and if
+# VizGui's mount succeeds anyway, asks mount_smbfs (independent of VizGui
+# and NetFS) the same question to tell the two apart.
+
+def _nothing_mounted_from(host):
+    leftover = server_mounts(host)
+    if leftover:
+        pytest.fail(f"precondition: still mounted from the server: {sorted(leftover)}; "
+                    "a password check now would test the open session, not the password")
+
+
+def _statshares():
+    """smbutil's list of mounted SMB shares and their sessions (read-only)."""
+    try:
+        r = subprocess.run(["smbutil", "statshares", "-a"], capture_output=True,
+                           text=True, timeout=20)
+        return scrub(r.stdout.strip() or r.stderr.strip())
+    except Exception as e:                          # noqa: BLE001 - only recorded
+        return f"{type(e).__name__}"
+
+
+def _mount_smbfs_accepts(host, user, password):
+    """Does mount_smbfs, with no prompt (-N), mount the share with these
+    credentials? Unmounts what it mounted."""
+    auth = quote(user, safe="") + (":" + quote(password, safe="") if password is not None else "")
+    probe = tempfile.mkdtemp(prefix="vizgui-oracle-")
+    try:
+        r = subprocess.run(["mount_smbfs", "-N", f"//{auth}@{host}/{quote(SHARE)}", probe],
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode == 0:
+            unmount(probe)
+        return r.returncode == 0
+    finally:
+        try:
+            os.rmdir(probe)                         # only if empty: never removes share contents
+        except OSError:
+            pass
+
+
+def _accepted_anyway(check, host, password, **facts):
+    """VizGui's mount succeeded with credentials that should fail: record
+    whether mount_smbfs accepts them too, then fail with which it is."""
+    before = server_mounts(host)
+    unmount_all(host)
+    oracle = _mount_smbfs_accepts(host, USER, password)
+    unmount_all(host)
+    # Control, after the oracle so it can't be what opened a session: can
+    # mount_smbfs mount the share from this address at all?
+    control = _mount_smbfs_accepts(host, USER, PASSWORD)
+    unmount_all(host)
+    if oracle:
+        verdict = ("credential reuse: mount_smbfs accepted the same credentials with "
+                   "nothing mounted, so macOS (or the server) didn't check this password; "
+                   "not evidence about VizGui")
+    elif control:
+        verdict = ("VizGui-only: mount_smbfs refused the same credentials and accepted the "
+                   "right ones, but VizGui's mount succeeded")
+    else:
+        verdict = ("inconclusive: mount_smbfs couldn't mount the share from this address "
+                   "even with the right password")
+    observe(check, outcome="mounted", mounts=sorted(before), mount_smbfs_accepted=oracle,
+            mount_smbfs_control=control, verdict=verdict, **facts)
+    pytest.fail(verdict)
+
 
 def test_m6_user_name_without_password_fails_without_a_window(host, replies):
     """M6: no password given for an account that needs one. Records the
     code (expected -128 or 80); must fail within VizGui's timeout. On the
     runner nobody sees a window, so a sign-in window shows up as a timeout."""
+    _nothing_mounted_from(host)
+    sessions = _statshares()
     start = time.monotonic()
-    with pytest.raises((RuntimeError, TimeoutError)) as err:
+    try:
         macos.mount_share(host, SHARE, user=USER, password=None, timeout=30)
-    observe("live: M6 no password", reply=replies, message=str(err.value),
-            seconds=round(time.monotonic() - start, 1))
-    assert macos.find_mount(host, SHARE) is None
+    except (RuntimeError, TimeoutError) as e:
+        observe("live: M6 no password", outcome="refused", reply=replies, message=str(e),
+                seconds=round(time.monotonic() - start, 1), statshares_before=sessions)
+        assert server_mounts(host) == {}
+        return
+    _accepted_anyway("live: M6 no password", host, None, reply=replies,
+                     statshares_before=sessions)
 
 
 def test_m5_wrong_password(host, replies):
     """M5: expected errno 80 (EAUTH) and VizGui's "refused" message."""
-    wrong = PASSWORD[::-1] + "x"
-    with pytest.raises(RuntimeError) as err:
+    wrong = "Wx" + secrets.token_urlsafe(18)        # random: says nothing about the real one
+    _nothing_mounted_from(host)
+    sessions = _statshares()
+    try:
         macos.mount_share(host, SHARE, user=USER, password=wrong, timeout=60)
-    message = str(err.value)
-    observe("live: M5 wrong password", reply=replies, message=message.replace(wrong, "***"))
-    exposed = leaked(message) or wrong in message
-    assert not exposed, "a password in the error message"
-    assert USER not in message
-    assert "refused the user name or password" in message
+    except RuntimeError as e:
+        message = str(e)
+        observe("live: M5 wrong password", outcome="refused", reply=replies,
+                message=message.replace(wrong, "***"), statshares_before=sessions)
+        exposed = leaked(message) or wrong in message
+        assert not exposed, "a password in the error message"
+        assert USER not in message
+        assert "refused the user name or password" in message
+        return
+    _accepted_anyway("live: M5 wrong password", host, wrong, reply=replies,
+                     statshares_before=sessions)
