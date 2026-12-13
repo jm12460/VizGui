@@ -199,6 +199,32 @@ def _sddl(path):
         kernel32.LocalFree(sd)
 
 
+def _canonical(sddl):
+    """``sddl`` as Windows itself writes it back (so a SID Windows has an
+    alias for, like the built-in Administrator account's "LA", compares
+    equal to its S-1-5-... form)."""
+    import ctypes
+    from ctypes import wintypes
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+    advapi32.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [
+        ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(wintypes.LPWSTR),
+        ctypes.c_void_p]
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    sd, text = ctypes.c_void_p(), wintypes.LPWSTR()
+    assert advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        sddl, 1, ctypes.byref(sd), None)
+    try:
+        assert advapi32.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            sd, 1, 4, ctypes.byref(text), None)
+        return text.value
+    finally:
+        kernel32.LocalFree(text)
+        kernel32.LocalFree(sd)
+
+
 def _aces(sddl):
     """[(type, flags, rights, trustee)] from an SDDL DACL."""
     import re
@@ -235,12 +261,15 @@ def test_windows_key_has_its_own_acl_even_in_a_folder_everyone_can_read(tmp_path
     cert, key = securelink.ensure_certificate(str(parent / "cfg"))
     me = _whoami_sid()
     assert securelink._current_user_sid() == me
+    # Windows writes some SIDs as aliases (the runner's built-in Administrator
+    # account is "LA"), so compare with how it writes the expected ACL.
+    want = {t for *_, t in _aces(_canonical(f"D:P(A;;FA;;;{me})(A;;FA;;;SY)(A;;FA;;;BA)"))}
     for path in (key, cert):
         sddl = _sddl(path)
         assert sddl.startswith("D:P"), f"inheritance not blocked: {sddl}"
         aces = _aces(sddl)
         assert all(kind == "A" and "ID" not in flags for kind, flags, _, _ in aces), sddl
-        assert {t for *_, t in aces} == {me, "SY", "BA"}, sddl
+        assert {t for *_, t in aces} == want, sddl
     securelink.server_context(cert, key)          # still usable by this user
 
 
