@@ -1,4 +1,5 @@
-"""Windows OS integration: %APPDATA% dirs, SMB via UNC paths / ``net use``,
+"""Windows OS integration: %APPDATA% dirs, SMB via UNC paths /
+``WNetAddConnection2W``,
 ``ipconfig`` subnet detection, Windows Firewall (netsh), and process launch with
 creation flags (no console window, kill the whole tree via taskkill).
 
@@ -8,9 +9,12 @@ Imports cleanly on any OS (constants are literals, not Windows-only attributes)
 so the pure logic can be unit-tested anywhere.
 """
 import ipaddress
+import json
 import logging
 import os
 import subprocess
+import threading
+import time
 
 from .. import smb
 from .base import CasterHandle, find_tool, has_tool
@@ -52,7 +56,127 @@ def has_vlc():
     return has_tool("vlc", _VLC)
 
 
-# ---- SMB: Windows reaches shares by UNC path; `net use` carries credentials ----
+# ---- SMB: UNC paths; WNetAddConnection2W supplies credentials in-process ----
+# The password is a function argument, never a command line (``net use``
+# put it in argv, where process listings and command-line audit logs keep it).
+RESOURCETYPE_DISK = 0x00000001
+CONNECT_TEMPORARY = 0x00000004       # no CONNECT_UPDATE_PROFILE: never persistent
+ERROR_SESSION_CREDENTIAL_CONFLICT = 1219
+
+CREDENTIAL_CONFLICT = (
+    "Windows is already connected to this server with a different user name, and "
+    "it allows only one sign-in per server. VizGui won't disconnect it. Close the "
+    "other connection (in File Explorer, or with 'net use \\\\server /delete' in a "
+    "terminal) or set this share to the same account, then try again.")
+
+# Win32 error codes -> what to tell the user. Codes only: provider error text
+# (WNetGetLastError) is never shown.
+_WNET_ERRORS = {
+    5: "The server refused access to this share",                   # ERROR_ACCESS_DENIED
+    53: "The server wasn't found on the network",                   # ERROR_BAD_NETPATH
+    64: "The connection to the server was lost",                    # ERROR_NETNAME_DELETED
+    67: "The server has no share by that name",                     # ERROR_BAD_NET_NAME
+    86: "The server refused the password",                          # ERROR_INVALID_PASSWORD
+    121: "The server didn't answer in time",                        # ERROR_SEM_TIMEOUT
+    1203: "No network provider accepted the share's address",       # ERROR_NO_NET_OR_BAD_PATH
+    1219: CREDENTIAL_CONFLICT,
+    1222: "This computer isn't connected to a network",             # ERROR_NO_NETWORK
+    1231: "The server's network is unreachable",                    # ERROR_NETWORK_UNREACHABLE
+    1232: "The server is unreachable",                              # ERROR_HOST_UNREACHABLE
+    1272: "Windows blocks guest access to shares by default; sign in "
+          "with a user name and password instead",                 # ERROR_SMB_GUEST_LOGON_BLOCKED
+    1326: "The server refused the user name or password",           # ERROR_LOGON_FAILURE
+    1330: "The account's password has expired",                     # ERROR_PASSWORD_EXPIRED
+    1331: "The account is disabled",                                # ERROR_ACCOUNT_DISABLED
+    1907: "The account's password must be changed first",           # ERROR_PASSWORD_MUST_CHANGE
+    1909: "The account is locked",                                  # ERROR_ACCOUNT_LOCKED_OUT
+    2202: "The user name isn't valid",                              # ERROR_BAD_USERNAME
+}
+
+_WNET = None
+
+
+def _wnet_add_connection():
+    """mpr.dll's WNetAddConnection2W with checked argument types (loaded on
+    first use, so this module imports on any OS)."""
+    global _WNET
+    if _WNET is None:
+        import ctypes
+        mpr = ctypes.WinDLL("mpr", use_last_error=True)
+        fn = mpr.WNetAddConnection2W
+        fn.argtypes = [ctypes.POINTER(_netresource_type()), ctypes.c_void_p,
+                       ctypes.c_wchar_p, ctypes.c_uint32]
+        fn.restype = ctypes.c_uint32
+        _WNET = fn
+    return _WNET
+
+
+_NETRESOURCE = None
+
+
+def _netresource_type():
+    """NETRESOURCEW: four DWORDs then four LPWSTRs (winnetwk.h)."""
+    global _NETRESOURCE
+    if _NETRESOURCE is None:
+        import ctypes
+
+        class NETRESOURCEW(ctypes.Structure):
+            _fields_ = [("dwScope", ctypes.c_uint32), ("dwType", ctypes.c_uint32),
+                        ("dwDisplayType", ctypes.c_uint32), ("dwUsage", ctypes.c_uint32),
+                        ("lpLocalName", ctypes.c_wchar_p), ("lpRemoteName", ctypes.c_wchar_p),
+                        ("lpComment", ctypes.c_wchar_p), ("lpProvider", ctypes.c_wchar_p)]
+        _NETRESOURCE = NETRESOURCEW
+    return _NETRESOURCE
+
+
+def _connect(unc, user, password):
+    """One WNetAddConnection2W call; returns its Win32 result code.
+
+    ``user`` None means Windows' default (the signed-in user, or a login
+    saved in Credential Manager for this server). ``password`` None means the
+    default password for that user; "" means "no password" (guest)."""
+    import ctypes
+    resource = _netresource_type()(dwType=RESOURCETYPE_DISK, lpLocalName=None,
+                                   lpRemoteName=unc, lpProvider=None)
+    secret = None if password is None else ctypes.create_unicode_buffer(password)
+    try:
+        return _wnet_add_connection()(
+            ctypes.byref(resource),
+            None if secret is None else ctypes.cast(secret, ctypes.c_void_p),
+            user, CONNECT_TEMPORARY)
+    finally:
+        if secret is not None:           # our native copy; the Python str can't be wiped
+            ctypes.memset(secret, 0, ctypes.sizeof(secret))
+
+
+def _connect_bounded(unc, user, password, attempt, deadline):
+    """Run _connect on a worker thread and wait until ``deadline``.
+
+    WNetAddConnection2W can't be cancelled. If VizGui stops waiting, the call
+    keeps running until Windows' own SMB timeouts end it; the share stays
+    claimed (smb.claim_attempt) until then, so at most one such call per
+    share is ever outstanding. It's a daemon thread: exiting VizGui doesn't
+    wait for it."""
+    result = {}
+    done = threading.Event()
+
+    def run():
+        try:
+            result["code"] = _connect(unc, user, password)
+        except Exception as exc:
+            result["error"] = exc
+        finally:
+            attempt.finish()
+            done.set()
+
+    threading.Thread(target=run, daemon=True, name="vizgui-smb-connect").start()
+    if not done.wait(max(0.0, deadline - time.monotonic())):
+        raise TimeoutError("The server didn't answer in time")
+    if "error" in result:
+        raise RuntimeError("Windows couldn't start the connection") from None
+    return result["code"]
+
+
 def _unc(server, share):
     return rf"\\{smb.unc_host(server)}\{share}"
 
@@ -63,35 +187,53 @@ def find_mount(server, share):
 
 
 def mount_share(server, share, user="", domain="", password="", guest=False, timeout=30):
+    """Connect \\\\server\\share (no drive letter, not persistent) and return
+    the UNC path. An existing usable connection is reused as it is; another
+    application's connection is never disconnected."""
     server, share = smb.validate_target(server, share)
     smb.validate_credentials(user, domain, password)
     unc = _unc(server, share)
     if os.path.isdir(unc):
         return unc
-    cmd = ["net", "use", unc]
     if guest:
-        cmd += ["", "/user:guest"]   # "" (not '""'): subprocess escapes it to empty quotes
+        account, secret = "guest", ""        # what `net use unc "" /user:guest` sent
     else:
-        if password:
-            cmd.append(password)
-        if user:
-            cmd.append("/user:" + (f"{domain}\\{user}" if domain else user))
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                       creationflags=_CREATE_NO_WINDOW)
+        account = (f"{domain}\\{user}" if domain else user) if user else None
+        secret = password or None             # blank: Windows' default for that user
+    deadline = time.monotonic() + timeout
+    attempt = smb.claim_attempt(server, share, deadline)
+    handed_over = False
+    try:
+        if os.path.isdir(unc):                # an earlier attempt may have connected it
+            return unc
+        handed_over = True                    # from here the worker ends the attempt
+        code = _connect_bounded(unc, account, secret, attempt, deadline)
+    finally:
+        if not handed_over:
+            attempt.finish()
+    if code != 0:
+        raise RuntimeError(_WNET_ERRORS.get(code, f"Windows couldn't connect to the share (error {code})"))
     if not os.path.isdir(unc):
-        raise RuntimeError((p.stderr + p.stdout).strip() or "net use failed")
+        raise RuntimeError("Connected, but the share's folder isn't accessible")
     return unc
 
 
 def lan_cidr(ip):
-    # PowerShell is language-agnostic (ipconfig headers are localized).
+    """The LAN prefix for ``ip``. PowerShell is language-agnostic (ipconfig
+    output is localized); the command is fixed text and the address is
+    matched here, so nothing is interpolated into PowerShell source."""
     try:
+        wanted = str(ipaddress.IPv4Address(ip))
         r = subprocess.run(
-            ["powershell", "-NoProfile", "-Command",
-             f"(Get-NetIPAddress -IPAddress '{ip}' -AddressFamily IPv4).PrefixLength"],
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+             "Get-NetIPAddress -AddressFamily IPv4 | "
+             "Select-Object IPAddress,PrefixLength | ConvertTo-Json -Compress"],
             capture_output=True, text=True, timeout=8, creationflags=_CREATE_NO_WINDOW)
-        prefix = int(r.stdout.strip().splitlines()[0])
-        return str(ipaddress.ip_network(f"{ip}/{prefix}", strict=False))
+        rows = json.loads(r.stdout)
+        for row in rows if isinstance(rows, list) else [rows]:
+            if isinstance(row, dict) and row.get("IPAddress") == wanted:
+                prefix = int(row["PrefixLength"])
+                return str(ipaddress.ip_network(f"{wanted}/{prefix}", strict=False))
     except Exception:
         pass
     return ".".join(ip.split(".")[:3]) + ".0/24"

@@ -331,9 +331,23 @@ def test_windows_config_dir_uses_appdata():
 
 
 def test_windows_lan_cidr_via_powershell():
+    rows = ('[{"IPAddress":"10.0.0.2","PrefixLength":8},'
+            '{"IPAddress":"192.168.1.50","PrefixLength":23}]')
     with mock.patch.object(windows.subprocess, "run",
-                           return_value=types.SimpleNamespace(stdout="23\n", returncode=0)):
+                           return_value=types.SimpleNamespace(stdout=rows, returncode=0)) as run:
         assert windows.lan_cidr("192.168.1.50") == "192.168.0.0/23"
+    command = run.call_args.args[0][-1]
+    assert "192.168" not in command            # fixed PowerShell text; nothing interpolated
+    single = '{"IPAddress":"192.168.1.50","PrefixLength":24}'
+    with mock.patch.object(windows.subprocess, "run",
+                           return_value=types.SimpleNamespace(stdout=single, returncode=0)):
+        assert windows.lan_cidr("192.168.1.50") == "192.168.1.0/24"
+
+
+def test_windows_lan_cidr_never_runs_powershell_for_a_non_address():
+    with mock.patch.object(windows.subprocess, "run") as run:
+        assert windows.lan_cidr("1.2.3.4'; Remove-Item x; '") .endswith("/24")
+    run.assert_not_called()
 
 
 def test_windows_lan_cidr_fallback():
@@ -341,22 +355,7 @@ def test_windows_lan_cidr_fallback():
         assert windows.lan_cidr("10.1.2.3") == "10.1.2.0/24"
 
 
-def test_windows_mount_guest_uses_empty_string_arg():
-    # guest arg must be "" (not '""', which subprocess would escape to \"\"),
-    # and the net-use call must suppress a console window.
-    calls = {}
-
-    def fake_run(cmd, **kw):
-        calls["cmd"] = cmd
-        calls["flags"] = kw.get("creationflags")
-        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
-
-    # isdir False first (not mounted) -> net use -> True (now mounted)
-    with mock.patch.object(windows.subprocess, "run", fake_run), \
-         mock.patch.object(windows.os.path, "isdir", side_effect=[False, True]):
-        windows.mount_share("nas", "media", guest=True)
-    assert '""' not in calls["cmd"] and "" in calls["cmd"]
-    assert calls["flags"] == windows._CREATE_NO_WINDOW
+# Windows mounting (WNetAddConnection2W, no net use): tests/test_smb_windows.py
 
 
 def test_windows_firewall_cmd_is_netsh():
