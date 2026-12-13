@@ -531,3 +531,20 @@ def test_packaged_app_finds_its_bundled_tools_first(tmp_path, monkeypatch):
     assert base.has_tool("go-chromecast") and not base.bundled_tool("vlc")
     monkeypatch.setattr(base.sys, "frozen", False)
     assert base.bundled_tool("ffmpeg") is None        # source installs never look there
+
+
+def test_every_platform_module_imports_without_posix_only_modules():
+    """linux.py and macos.py promise to import on any OS, so their logic can be
+    tested anywhere. On Windows, Python has no termios (needed by pty), fcntl,
+    pwd, grp or resource: a top-level import of any of them broke the SMB and
+    platform tests on the Windows runners. A fresh interpreter with those
+    modules blocked must still import all three."""
+    import subprocess
+    import sys
+    script = ("import sys\n"
+              "for m in ('termios', 'tty', 'pty', 'fcntl', 'pwd', 'grp', 'resource'):\n"
+              "    sys.modules[m] = None\n"
+              "from vizgui.platforms import linux, macos, windows\n")
+    r = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0, r.stderr[-800:]
