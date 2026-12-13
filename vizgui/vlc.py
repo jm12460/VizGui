@@ -120,13 +120,41 @@ def _pctl(*args, timeout=4):
 
 
 def uri_to_path(u):
-    if u.startswith("file://"):
-        return urllib.parse.unquote(urllib.parse.urlparse(u).path)
-    return u
+    """A file:// URI from VLC back to a path on this OS; anything else as is.
+    On Windows VLC writes file:///D:/dir/x.mkv and, for a share,
+    file://server/share/x.mkv."""
+    if not u.startswith("file://"):
+        return u
+    parsed = urllib.parse.urlparse(u)
+    if os.name == "nt":
+        return _windows_uri_to_path(parsed.netloc, urllib.parse.unquote(parsed.path))
+    return urllib.parse.unquote(parsed.path)
 
 
 def path_to_uri(p):
-    return "file://" + urllib.parse.quote(os.path.abspath(p))
+    p = os.path.abspath(p)
+    if os.name == "nt":
+        return _windows_path_to_uri(p)
+    return "file://" + urllib.parse.quote(p)
+
+
+def _windows_uri_to_path(host, path):
+    """(URI host, decoded URI path) -> Windows path. Pure string work, so it's
+    tested on any OS."""
+    if host and host.lower() != "localhost":
+        return "\\\\" + host + path.replace("/", "\\")         # \\server\share\...
+    if re.match(r"^/[A-Za-z]:", path):
+        path = path[1:]                                           # /D:/x -> D:/x
+    return path.replace("/", "\\")
+
+
+def _windows_path_to_uri(path):
+    """Absolute Windows path -> file URI (D:\\x -> file:///D:/x,
+    \\\\server\\share\\x -> file://server/share/x)."""
+    path = path.replace("\\", "/")
+    if path.startswith("//"):
+        return "file:" + urllib.parse.quote(path)
+    return "file:///" + urllib.parse.quote(path, safe="/:")
 
 
 def mpris_running():
