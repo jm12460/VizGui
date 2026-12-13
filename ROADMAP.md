@@ -232,10 +232,12 @@ process launch factored into `_posix.py`). Written here; **untested on real
 Windows/macOS** — pure logic is unit-tested, hardware behavior is not.
 
 - [x] **Windows:** `%APPDATA%`/`%LOCALAPPDATA%` paths; VLC in Program Files; SMB
-      via UNC/`net use`; firewall via `netsh`; no MPRIS; `CREATE_NO_WINDOW` +
+      via UNC/`WNetAddConnection2W` (was `net use`; native API unverified on
+      real Windows, see docs/SMB_NATIVE_VALIDATION.md); firewall via `netsh`; no MPRIS; `CREATE_NO_WINDOW` +
       taskkill tree; hw encode nvenc/qsv/amf.
 - [x] **macOS:** `~/Library` paths; VLC at `/Applications/VLC.app/...`; SMB via
-      Finder (`osascript mount volume` → /Volumes); `ifconfig` subnet; no MPRIS;
+      NetFS in a helper process → /Volumes (was `osascript`; unverified on a
+      real Mac, see docs/SMB_NATIVE_VALIDATION.md); `ifconfig` subnet; no MPRIS;
       hw encode videotoolbox; PTY caster shared with Linux.
 - [x] Add `vlc_exe()`/`has_vlc()` to the contract so VLC is found off-PATH.
 - [x] Platform unit tests for both backends (`test_platforms.py`).

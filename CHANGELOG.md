@@ -74,6 +74,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and Arch containers (weekly in CI).
 
 ### Changed
+- **SMB sign-in choice:** the share dialog has a "Sign in" choice (user name
+  and password, or guest) in place of the guest check box, and shows what's
+  wrong with a share's settings before saving.
 - **Accessibility:**
   - Visible keyboard focus everywhere, and the D-pad works from the keyboard.
   - Check boxes are drawn the same on every platform.
@@ -89,6 +92,21 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - "New PIN & QR" shows its ampersand.
 
 ### Security
+- **SMB share settings are validated everywhere.** On macOS, a share or server
+  name containing `"` could break out of the AppleScript VizGui built to
+  mount it; that code is gone, and names VizGui can't use safely (quotes,
+  path separators, control characters) are refused with the reason. Linux
+  refuses line breaks in SMB passwords. Shares containing `#`, `%` or `?`
+  and IPv6 servers now work.
+- **SMB passwords are no longer in command lines.** Windows connects with
+  `WNetAddConnection2W` instead of `net use`, and macOS mounts with NetFS in a
+  helper process that reads the password from a pipe instead of `osascript`.
+  **Experimental:** both are implemented and tested against fakes, not yet on
+  real Windows or macOS (docs/SMB_NATIVE_VALIDATION.md). On Windows, a share
+  with a user name but no saved password now asks for the password instead of
+  failing obscurely.
+- **Linux SMB sources open the right share:** share `media` could resolve to
+  a mounted `media2` (and server `nas` to `mynas`).
 - **Tokens never follow a redirect.** Python's urllib copied the playback and
   admin tokens onto any redirected request, even to plain HTTP or another
   host. Desktop requests to a VizGui server now refuse every redirect (VizGui

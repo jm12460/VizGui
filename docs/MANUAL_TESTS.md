@@ -49,6 +49,8 @@ Use a clean VM or PC with no Python, VLC or ffmpeg installed.
 - [ ] A user name with non-ASCII letters (e.g. `José`) and a Videos folder
       redirected to OneDrive both work as media sources.
 - [ ] An SMB share (`\\NAS\Media`) with a login can be added and played.
+      The full native SMB checklist is
+      [SMB_NATIVE_VALIDATION.md](SMB_NATIVE_VALIDATION.md) (W1–W16).
 - [ ] Display scale 100 %, 125 %, 150 %, 175 % and 200 %: Now Playing and the
       transport buttons stay reachable; text isn't clipped. Moving the window
       to a monitor with another scale redraws it correctly.

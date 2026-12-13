@@ -4,8 +4,10 @@ Status, 2026-12-12 (revision 3, after the integration-readiness review):
 
 - **SMB Stages 1–4 implemented** as review patches 0001–0004 against `main`
   at `b015fd2`, plus review fixes in 0006 (native mount lifecycle) and 0007
-  (exact Linux gvfs matching). Not committed. **Not yet validated on Windows
-  or macOS**; readiness per stage is in §4, "Integration readiness".
+  (exact Linux gvfs matching). **Merged to `main` on 2026-12-12 as
+  experimental on Windows and macOS:** implemented, but **not yet verified
+  on real hardware** (see §4, "Integration readiness"). Saved-login mode is
+  hidden on both until tested.
   Validation checklist: [SMB_NATIVE_VALIDATION.md](SMB_NATIVE_VALIDATION.md).
 - **Phone remote:** design only. §5 is revised; the per-server CA is no
   longer recommended. Token hardening:
@@ -537,6 +539,11 @@ S-C is not used.
 
 ### Integration readiness
 
+Decision (2026-12-12): everything below was committed to `main` together, so
+the native backends can be tested on real machines. The Windows and macOS
+rows stay **experimental** until their checks pass; platform problems found
+then are fixed on `main`.
+
 | Patch | Ready? | Why |
 |---|---|---|
 | 0001 Validation | **Ready** | Platform-neutral; blocks the AppleScript injection by itself; Linux input unchanged |
@@ -544,10 +551,7 @@ S-C is not used.
 | 0002 + 0006 macOS NetFS | **Code-complete; needs M1–M8, M13, M14 on a Mac first** | No AppleScript fallback by design, so a wrong binding would break SMB on macOS entirely. Finding 4 (argv password) is local-only and lower severity than the injection 0001 already blocks |
 | 0003 + 0006 Windows WNet | **Code-complete; needs W1–W8, W10a, W11–W11c, W14 on Windows first** | Same reasoning: no `net use` fallback, and Finding 3 is local-only |
 | 0004 Sign-in modes | **Ready with 0002/0003** (patch order) | Config and UI logic verified on Linux; saved-login is not offered anywhere yet |
-| 0005 + 0008 Docs | Ready to commit with the code | Keep private until 0001 is public, since §2 describes the injection |
-
-If 0001 should ship before native validation, it can be committed alone. 0007
-applies after 0001 without 0002–0006 (checked).
+| 0005 + 0008 Docs | Committed with the code | §2 describes the injection; the fix is public with it |
 
 ### Recommendation
 
@@ -959,8 +963,8 @@ Phone, before any HTTPS option ships:
 | T1–T4 Phone tokens | Proposed | [PHONE_TOKEN_HARDENING.md](PHONE_TOKEN_HARDENING.md) §7 | Each one is switchable |
 | A Phone HTTPS (bring your own) | Proposed | Certificate-file listener, then proxy listener | Turn it off; HTTP is unchanged |
 
-Patches live outside the tracked tree, in `review/security/patches/`. They
-apply in order to `b015fd2`, and each was tested on its own.
+Each stage is its own commit on `main` after `b015fd2`, in the order above,
+and each was tested on its own.
 
 ---
 
@@ -987,10 +991,8 @@ apply in order to `b015fd2`, and each was tested on its own.
 
 ### Decisions for you
 
-1. **Commit and publication:** commit 0001 and 0007 now, or together with
-   the rest once validated (see "Integration readiness"). Keep this document
-   private until 0001 is public, since it describes the macOS injection.
-   Consider a GitHub private advisory.
+1. **Commit and publication:** done; everything is on `main`, with Windows
+   and macOS marked experimental until validated.
 2. **Saved-login mode:** hidden on Windows and macOS until W9/W9a and M15
    pass (recommended). Then flip `SYSTEM_LOGIN_VALIDATED` (Windows) or
    `system_login_supported()` (macOS).
