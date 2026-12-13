@@ -1007,10 +1007,14 @@ Declare the limited beta ready when every box is ticked.
       and [BETA_TESTING.md](BETA_TESTING.md)).
 - [ ] The Linux pilot's commit on `main` is recorded and passes CI; testers
       are told to update (`install.sh --update`) only when asked.
-- [ ] Before Windows or Flatpak testers: beta tags (e.g. `v0.7.0-beta.1`)
-      become GitHub prereleases and never reach the stable Flatpak channel.
-      The update check already ignores prereleases; the Flatpak and release
-      workflows don't yet. (Published builds are still 0.6.1.)
+- [x] Before Windows or Flatpak testers: beta tags become GitHub
+      prereleases and never reach the stable Flatpak channel. A PEP 440
+      pre-release version (e.g. `0.8.0b1`, tagged `v0.8.0b1`; the tag must match
+      `vizgui.__version__`) is published as a pre-release, not "latest", by
+      the release, Windows and Flatpak workflows; the Flatpak repository on
+      Pages isn't republished. The update check already ignores prereleases.
+      Note: a beta install itself isn't offered updates (`parse_version`
+      only reads plain X.Y.Z), so beta testers update when asked.
 - [ ] [MANUAL_TESTS.md](MANUAL_TESTS.md) has been run once on Windows 11,
       KDE, GNOME, iOS Safari and Android Chrome.
 - [x] Full suite plus `git diff --check` clean; CHANGELOG lists the beta
