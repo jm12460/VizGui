@@ -1,6 +1,6 @@
 """macOS SMB mount helper: one NetFSMountURLSync call in its own process.
 
-VizGui runs this file as ``python -I <this file>`` and writes the request to
+VizGui runs this file as ``python -I -S <this file>`` and writes the request to
 its stdin as JSON: {"url", "user", "password", "guest"}. It answers on stdout
 with {"code": int|str, "path": str|null} and exits. Why a separate process:
 
@@ -11,13 +11,17 @@ with {"code": int|str, "path": str|null} and exits. Why a separate process:
   A mistake in native memory handling crashes this helper, not VizGui.
 - The password's native copies die with the process when it exits.
 
-Standard library only (``-I`` ignores the user's site and PYTHONPATH), and
+Standard library only (``-I -S``: no user site, PYTHONPATH, site module or
+.pth files), and
 importable anywhere: native libraries load only when ``main()`` runs.
 Nothing from the request is ever printed.
 
 Unverified on real macOS (see docs/SMB_NATIVE_VALIDATION.md): the option
 keys come from NetFS.h as reproduced in public examples ("UIOption"="NoUI",
-"Guest"), and whether the caller owns the returned mountpoints array.
+"Guest"), and that the mountpoints array holds CFStrings (checked by type
+before use). The array is never released: whether the caller owns it isn't
+documented, an over-release would crash before the reply is written, and the
+process exits immediately anyway.
 """
 import json
 import sys
@@ -30,7 +34,8 @@ class Native:
     """ctypes bindings for the CoreFoundation and NetFS calls used here."""
     def __init__(self):
         import ctypes
-        from ctypes import POINTER, c_char_p, c_int32, c_long, c_ubyte, c_uint32, c_void_p
+        from ctypes import (POINTER, c_char_p, c_int32, c_long, c_ubyte, c_uint32, c_ulong,
+                            c_void_p)
         self.ctypes = ctypes
         cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
         nf = ctypes.CDLL("/System/Library/Frameworks/NetFS.framework/NetFS")
@@ -48,6 +53,10 @@ class Native:
         cf.CFArrayGetValueAtIndex.restype = c_void_p
         cf.CFStringGetCString.argtypes = [c_void_p, c_char_p, c_long, c_uint32]
         cf.CFStringGetCString.restype = c_ubyte
+        cf.CFGetTypeID.argtypes = [c_void_p]
+        cf.CFGetTypeID.restype = c_ulong
+        cf.CFStringGetTypeID.argtypes = []
+        cf.CFStringGetTypeID.restype = c_ulong
         cf.CFRelease.argtypes = [c_void_p]
         cf.CFRelease.restype = None
         nf.NetFSMountURLSync.argtypes = [c_void_p, c_void_p, c_void_p, c_void_p,
@@ -89,13 +98,12 @@ class Native:
             code = self.nf.NetFSMountURLSync(url_ref, None, cfstr(user), cfstr(password),
                                              options, None, ctypes.byref(points))
             path = None
-            if points.value:
-                owned.append(points.value)
-                if cf.CFArrayGetCount(points.value) > 0:
-                    item = cf.CFArrayGetValueAtIndex(points.value, 0)   # Get rule: not owned
-                    buf = ctypes.create_string_buffer(4096)
-                    if item and cf.CFStringGetCString(item, buf, len(buf), UTF8):
-                        path = buf.value.decode("utf-8", "replace")
+            if points.value and cf.CFArrayGetCount(points.value) > 0:   # not released: see above
+                item = cf.CFArrayGetValueAtIndex(points.value, 0)       # Get rule: not owned
+                buf = ctypes.create_string_buffer(4096)
+                if (item and cf.CFGetTypeID(item) == cf.CFStringGetTypeID()
+                        and cf.CFStringGetCString(item, buf, len(buf), UTF8)):
+                    path = buf.value.decode("utf-8", "replace")
             return int(code), path
         finally:
             for ref in reversed(owned):

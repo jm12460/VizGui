@@ -132,13 +132,18 @@ def _netresource_type():
 def _connect(unc, user, password):
     """One WNetAddConnection2W call; returns its Win32 result code.
 
-    ``user`` None means Windows' default (the signed-in user, or a login
-    saved in Credential Manager for this server). ``password`` None means the
-    default password for that user; "" means "no password" (guest)."""
+    Per the API contract: ``user`` None means the default user name (the
+    process's user context); ``password`` None means "the current default
+    password associated with" that user; "" means "no password" (guest)."""
     import ctypes
     resource = _netresource_type()(dwType=RESOURCETYPE_DISK, lpLocalName=None,
                                    lpRemoteName=unc, lpProvider=None)
-    secret = None if password is None else ctypes.create_unicode_buffer(password)
+    secret = None
+    if password is not None:
+        # Sized in UTF-16 code units, so characters outside the BMP (two
+        # units each) always fit with the terminating NUL.
+        secret = ctypes.create_unicode_buffer(password,
+                                              len(password.encode("utf-16-le")) // 2 + 1)
     try:
         return _wnet_add_connection()(
             ctypes.byref(resource),
@@ -149,32 +154,54 @@ def _connect(unc, user, password):
             ctypes.memset(secret, 0, ctypes.sizeof(secret))
 
 
-def _connect_bounded(unc, user, password, attempt, deadline):
-    """Run _connect on a worker thread and wait until ``deadline``.
+def _mount_once(unc, user, password):
+    """Everything that touches the network, run on the worker thread: even
+    checking whether the UNC path exists opens an SMB session and can block
+    for as long as the server takes to time out."""
+    if os.path.isdir(unc):               # already connected (by VizGui or anything else)
+        return unc
+    code = _connect(unc, user, password)
+    if code != 0:
+        raise RuntimeError(_WNET_ERRORS.get(code, f"Windows couldn't connect to the share (error {code})"))
+    if not os.path.isdir(unc):
+        raise RuntimeError("Connected, but the share's folder isn't accessible")
+    return unc
 
-    WNetAddConnection2W can't be cancelled. If VizGui stops waiting, the call
-    keeps running until Windows' own SMB timeouts end it; the share stays
-    claimed (smb.claim_attempt) until then, so at most one such call per
-    share is ever outstanding. It's a daemon thread: exiting VizGui doesn't
-    wait for it."""
+
+def _run_bounded(work, attempt, deadline):
+    """Run ``work`` on a worker thread and wait until ``deadline``.
+
+    Neither WNetAddConnection2W nor the SMB session behind a UNC path can be
+    cancelled. If VizGui stops waiting, the call keeps running until Windows'
+    own SMB timeouts end it, and the connection may still be made then (the
+    next attempt finds and reuses it). The share stays claimed
+    (smb.claim_attempt) until the call returns, so at most one call per share
+    and smb.MAX_ATTEMPTS overall are ever outstanding. Daemon thread: exiting
+    VizGui doesn't wait for it; Windows ends the thread with the process."""
     result = {}
     done = threading.Event()
 
     def run():
         try:
-            result["code"] = _connect(unc, user, password)
-        except Exception as exc:
+            result["value"] = work()
+        except RuntimeError as exc:      # _mount_once's own messages, safe to show
             result["error"] = exc
+        except Exception:                # ctypes/OS details stay out of messages
+            result["error"] = RuntimeError("Windows couldn't start the connection")
         finally:
             attempt.finish()
             done.set()
 
-    threading.Thread(target=run, daemon=True, name="vizgui-smb-connect").start()
+    try:
+        threading.Thread(target=run, daemon=True, name="vizgui-smb-connect").start()
+    except RuntimeError:                 # no thread could be started
+        attempt.finish()
+        raise RuntimeError("Windows couldn't start the connection") from None
     if not done.wait(max(0.0, deadline - time.monotonic())):
         raise TimeoutError("The server didn't answer in time")
     if "error" in result:
-        raise RuntimeError("Windows couldn't start the connection") from None
-    return result["code"]
+        raise result["error"]
+    return result["value"]
 
 
 def _unc(server, share):
@@ -186,45 +213,50 @@ def find_mount(server, share):
     return unc if os.path.isdir(unc) else None
 
 
+# The "use the login Windows already has" choice in the share dialog. The
+# call it makes (no user name, no password) is the one `net use` without
+# /user made before, but which saved login Windows picks is unverified, so
+# the dialog doesn't offer it until docs/SMB_NATIVE_VALIDATION.md W6-W8 pass.
+# A saved entry that already asks for it is still honoured.
+SYSTEM_LOGIN_VALIDATED = False
+
+NEEDS_PASSWORD = ("Enter the password for this user name. VizGui doesn't let Windows "
+                  "choose a saved password for a named user")
+
+
 def system_login_supported():
-    # Documented: a NULL user name and password make WNetAddConnection2W use
-    # the signed-in user's credentials or a login saved for the server.
-    return True
+    return SYSTEM_LOGIN_VALIDATED
 
 
 def mount_share(server, share, user="", domain="", password=None, guest=False, timeout=30,
                 system_login=False):
     """Connect \\\\server\\share (no drive letter, not persistent) and return
     the UNC path. An existing usable connection is reused as it is; another
-    application's connection is never disconnected."""
+    application's connection is never disconnected.
+
+    ``timeout`` bounds how long VizGui waits, including the check for an
+    existing connection; see _run_bounded for what happens after it."""
     server, share = smb.validate_target(server, share)
     smb.validate_credentials(user, domain, password)
-    unc = _unc(server, share)
-    if os.path.isdir(unc):
-        return unc
     if system_login:
         account, secret = None, None          # Windows' own login for this server
     elif guest:
         account, secret = "guest", ""        # what `net use unc "" /user:guest` sent
+    elif user:
+        if password is None:
+            # A NULL password with a user name makes Windows use "the default
+            # password associated with" that user, which isn't defined for
+            # accounts other than the signed-in one. Refused, not guessed,
+            # until tested on Windows. (`net use` failed here too: it prompted
+            # on a console VizGui doesn't have.)
+            raise smb.SmbInputError(NEEDS_PASSWORD)
+        account, secret = (f"{domain}\\{user}" if domain else user), password
     else:
-        account = (f"{domain}\\{user}" if domain else user) if user else None
-        secret = password                     # None: Windows' default for that user; "": empty
+        account, secret = None, None          # as `net use unc` without /user
+    unc = _unc(server, share)
     deadline = time.monotonic() + timeout
     attempt = smb.claim_attempt(server, share, deadline)
-    handed_over = False
-    try:
-        if os.path.isdir(unc):                # an earlier attempt may have connected it
-            return unc
-        handed_over = True                    # from here the worker ends the attempt
-        code = _connect_bounded(unc, account, secret, attempt, deadline)
-    finally:
-        if not handed_over:
-            attempt.finish()
-    if code != 0:
-        raise RuntimeError(_WNET_ERRORS.get(code, f"Windows couldn't connect to the share (error {code})"))
-    if not os.path.isdir(unc):
-        raise RuntimeError("Connected, but the share's folder isn't accessible")
-    return unc
+    return _run_bounded(lambda: _mount_once(unc, account, secret), attempt, deadline)
 
 
 def lan_cidr(ip):

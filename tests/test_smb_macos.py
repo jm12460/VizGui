@@ -31,6 +31,7 @@ class FakePopen:
         self.input = None
         self.killed = False
         self.returncode = None
+        self.stdin = self.stdout = None
         self.released = threading.Event()
         FakePopen.instances.append(self)
 
@@ -39,8 +40,6 @@ class FakePopen:
             self.input = data
         if self.hang and not self.killed:
             raise subprocess.TimeoutExpired(self.argv, timeout)
-        if self.hang:                       # the reaper: exits only when released
-            self.released.wait(5)
         self.returncode = 0
         return json.dumps(self.reply).encode(), b""
 
@@ -48,7 +47,10 @@ class FakePopen:
         self.killed = True
 
     def wait(self, timeout=None):
-        return 0
+        if self.hang:                       # the reaper: exits only when released
+            self.released.wait(5)
+        self.returncode = -9 if self.killed else 0
+        return self.returncode
 
 
 def popen_factory(**opts):
@@ -69,7 +71,7 @@ def test_password_goes_to_helper_stdin_never_argv_and_no_osascript(no_mount, tmp
         assert macos.mount_share("nas", "media", user="u", password=SECRET) == str(tmp_path)
     run.assert_not_called()                 # no osascript (or any other tool)
     p = FakePopen.instances[0]
-    assert p.argv == [sys.executable, "-I", macos._HELPER]
+    assert p.argv == [sys.executable, "-I", "-S", macos._HELPER]
     assert not any(SECRET in a for a in p.argv)
     assert "env" not in p.kw
     request = json.loads(p.input)
@@ -249,7 +251,7 @@ def test_helper_runs_standalone_with_isolated_python_and_reports_missing_netfs()
     if sys.platform == "darwin":
         pytest.skip("would call the real NetFS")
     req = {"url": "smb://nas/media", "user": None, "password": SECRET, "guest": False}
-    p = subprocess.run([sys.executable, "-I", macos._HELPER], input=json.dumps(req).encode(),
+    p = subprocess.run([sys.executable, "-I", "-S", macos._HELPER], input=json.dumps(req).encode(),
                        capture_output=True, timeout=30, env={"PATH": os.environ.get("PATH", "")})
     assert p.returncode == 0
     assert json.loads(p.stdout) == {"code": "no-netfs", "path": None}
@@ -273,3 +275,139 @@ def test_no_applescript_anywhere_in_the_package():
                     if "osascript" in f.read():
                         hits.append(name)
     assert hits == []
+
+
+# ---- integration-readiness review: helper lifecycle ----
+
+def wait_until_released(seconds=3):
+    end = time.monotonic() + seconds
+    while smb._attempts and time.monotonic() < end:
+        time.sleep(0.01)
+    return not smb._attempts
+
+
+def test_reaper_waits_for_the_helper_not_for_its_inherited_pipes(no_mount):
+    """A process NetFS started could hold the helper's stdout open after the
+    helper dies; communicate() would then wait for it, wait() doesn't."""
+    class PipeHeld(FakePopen):
+        def communicate(self, data=None, timeout=None):
+            if data is not None:
+                self.input = data
+            if not self.killed:
+                raise subprocess.TimeoutExpired(self.argv, timeout)
+            threading.Event().wait(30)       # stdout never reaches EOF
+            raise AssertionError("reaper must not read the helper's stdout")
+
+    with mock.patch.object(macos.subprocess, "Popen", lambda argv, **kw: PipeHeld(argv, **kw)):
+        with pytest.raises(TimeoutError):
+            macos.mount_share("nas", "media", password=SECRET, timeout=0.1)
+    assert wait_until_released()
+
+
+def test_reaper_thread_failure_still_releases_the_share(no_mount, monkeypatch):
+    with mock.patch.object(macos.subprocess, "Popen", popen_factory(hang=True)):
+        def no_threads(self):
+            raise RuntimeError("can't start new thread")
+        monkeypatch.setattr(macos.threading.Thread, "start", no_threads)
+        with pytest.raises(TimeoutError):
+            macos.mount_share("nas", "media", password=SECRET, timeout=0.1)
+    assert FakePopen.instances[0].killed and not smb._attempts
+
+
+def test_interrupted_wait_kills_the_helper_and_releases_the_share(no_mount):
+    class Interrupted(FakePopen):
+        def communicate(self, data=None, timeout=None):
+            raise KeyboardInterrupt
+
+    with mock.patch.object(macos.subprocess, "Popen", lambda argv, **kw: Interrupted(argv, **kw)):
+        with pytest.raises(KeyboardInterrupt):
+            macos.mount_share("nas", "media", password=SECRET, timeout=5)
+    assert FakePopen.instances[-1].killed
+    assert wait_until_released()
+
+
+def test_helpers_are_capped_across_shares(no_mount):
+    factory = popen_factory(hang=True)
+    with mock.patch.object(macos.subprocess, "Popen", factory):
+        for i in range(smb.MAX_ATTEMPTS):
+            with pytest.raises(TimeoutError):
+                macos.mount_share("nas", f"share{i}", password=SECRET, timeout=0.05)
+        with pytest.raises(smb.ShareBusy, match="Too many"):
+            macos.mount_share("nas", "another", password=SECRET, timeout=0.1)
+        assert len(FakePopen.instances) == smb.MAX_ATTEMPTS
+        for p in FakePopen.instances:
+            p.released.set()
+        assert wait_until_released()
+
+
+class FakeCF:
+    """Just enough CoreFoundation for Native.mount, with handles as ints."""
+    STRING, URL, OTHER = 7, 29, 99
+
+    def __init__(self, item_type):
+        self.item_type, self.next, self.released, self.types = item_type, 100, [], {}
+        self.array = None
+
+    def _new(self, kind):
+        self.next += 1
+        self.types[self.next] = kind
+        return self.next
+
+    def CFStringCreateWithCString(self, alloc, data, enc):
+        return self._new(self.STRING)
+
+    def CFURLCreateWithString(self, alloc, s, base):
+        return self._new(self.URL)
+
+    def CFDictionaryCreateMutable(self, *a):
+        return self._new(self.OTHER)
+
+    def CFDictionarySetValue(self, *a):
+        pass
+
+    def CFArrayGetCount(self, ref):
+        return 1
+
+    def CFArrayGetValueAtIndex(self, ref, i):
+        return self._new(self.item_type)
+
+    def CFGetTypeID(self, ref):
+        return self.types[ref]
+
+    def CFStringGetTypeID(self):
+        return self.STRING
+
+    def CFStringGetCString(self, ref, buf, size, enc):
+        buf.value = b"/Volumes/media"
+        return 1
+
+    def CFRelease(self, ref):
+        self.released.append(ref)
+
+
+def native_with(cf):
+    import ctypes
+    native = object.__new__(helper.Native)
+    native.ctypes, native.cf = ctypes, cf
+    native.key_cb = native.val_cb = native.true = 1
+
+    class NF:
+        def NetFSMountURLSync(self, url, path, user, pw, opts, mopts, points):
+            cf.array = cf._new(FakeCF.OTHER)
+            points._obj.value = cf.array
+            return 0
+    native.nf = NF()
+    return native
+
+
+def test_helper_never_releases_the_mountpoints_array_and_releases_what_it_created():
+    cf = FakeCF(FakeCF.STRING)
+    assert native_with(cf).mount("smb://nas/media", None, SECRET, False) == (0, "/Volumes/media")
+    assert cf.array not in cf.released
+    created = {ref for ref, kind in cf.types.items() if ref != cf.array and ref < cf.array}
+    assert created == set(cf.released)
+
+
+def test_helper_ignores_a_mountpoint_that_isnt_a_string():
+    cf = FakeCF(FakeCF.URL)
+    assert native_with(cf).mount("smb://nas/media", None, None, True) == (0, None)

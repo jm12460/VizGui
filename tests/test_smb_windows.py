@@ -61,7 +61,6 @@ def test_password_is_an_api_argument_and_no_process_is_started(wnet):
 @pytest.mark.parametrize("kwargs, user, password", [
     ({"guest": True, "user": "x", "password": "y"}, "guest", ""),   # explicit empty
     ({}, None, None),                                               # Windows defaults
-    ({"user": "u"}, "u", None),                                     # default password for u
     ({"user": "u", "password": "p w"}, "u", "p w"),
     ({"user": "josé@corp.example", "password": "пароль"}, "josé@corp.example", "пароль"),
     ({"user": "u", "password": "/delete"}, "u", "/delete"),         # just text now, not a switch
@@ -85,7 +84,7 @@ def test_password_buffer_is_wiped_after_the_call(monkeypatch):
     buffers = []
     real = ctypes.create_unicode_buffer
     monkeypatch.setattr(ctypes, "create_unicode_buffer",
-                        lambda v: buffers.append(real(v)) or buffers[-1])
+                        lambda *a: buffers.append(real(*a)) or buffers[-1])
     assert windows._connect(r"\\nas\media", "u", SECRET) == 0
     assert seen["before"] == SECRET
     assert buffers[0].value == ""
@@ -177,3 +176,137 @@ def test_concurrent_connects_to_one_share_make_one_call(monkeypatch):
         for t in threads:
             t.join(5)
     assert results == [r"\\nas\media"] * 3 and len(fake.calls) == 1
+
+
+# ---- integration-readiness review: lifecycle and conservative defaults ----
+
+def test_user_name_without_password_is_refused_before_contacting_windows(wnet):
+    probed = []
+    with mock.patch.object(windows.os.path, "isdir", lambda p: probed.append(p)):
+        with pytest.raises(smb.SmbInputError, match="Enter the password"):
+            windows.mount_share("nas", "media", user="u", password=None)
+    assert wnet.calls == [] and probed == [] and not smb._attempts
+
+
+def test_saved_blank_password_with_user_is_refused_not_sent(wnet):
+    from vizgui.sources import mount_smb_entry
+    entry = {"server": "nas", "share": "media", "user": "u", "password": ""}
+    with mock.patch("vizgui.platforms.mount_share", windows.mount_share), \
+            mock.patch.object(windows.os.path, "isdir", return_value=False):
+        with pytest.raises(smb.SmbInputError):
+            mount_smb_entry(entry)
+    assert wnet.calls == [] and entry == {"server": "nas", "share": "media",
+                                          "user": "u", "password": ""}
+
+
+def test_saved_login_is_not_offered_on_windows_until_validated_but_is_honoured(wnet):
+    assert windows.system_login_supported() is False
+    with mock.patch.object(windows.os.path, "isdir", isdir_after_connect(wnet)):
+        windows.mount_share("nas", "media", user="ignored", password="ignored",
+                            system_login=True)
+    assert (wnet.calls[0]["user"], wnet.calls[0]["password"]) == (None, None)
+
+
+def test_non_bmp_password_fits_its_buffer(wnet):
+    secret = "pw-\U0001F511-\U00010348-end"
+    with mock.patch.object(windows.os.path, "isdir", isdir_after_connect(wnet)):
+        windows.mount_share("nas", "media", user="u", password=secret)
+    assert wnet.calls[0]["password"] == secret
+
+
+def test_existence_check_is_inside_the_deadline(wnet):
+    """os.path.isdir on a UNC path opens an SMB session and can hang; it runs
+    on the worker, so the caller still returns at its deadline."""
+    release = threading.Event()
+
+    def hanging_isdir(path):
+        release.wait(5)
+        return False
+
+    with mock.patch.object(windows.os.path, "isdir", hanging_isdir):
+        started = time.monotonic()
+        with pytest.raises(TimeoutError):
+            windows.mount_share("nas", "media", user="u", password=SECRET, timeout=0.2)
+        assert time.monotonic() - started < 2
+        assert smb._attempts                    # still claimed while the probe hangs
+        release.set()
+        for _ in range(200):
+            if not smb._attempts:
+                break
+            time.sleep(0.01)
+    assert not smb._attempts
+
+
+def test_connection_completing_after_timeout_is_reused_next_time(monkeypatch):
+    release = threading.Event()
+    fake = FakeWNet(on_call=lambda: release.wait(5))
+    monkeypatch.setattr(windows, "_wnet_add_connection", lambda: fake)
+    connected = threading.Event()
+    with mock.patch.object(windows.os.path, "isdir", lambda path: connected.is_set()):
+        with pytest.raises(TimeoutError):
+            windows.mount_share("nas", "media", user="u", password=SECRET, timeout=0.2)
+        connected.set()                          # Windows finishes the connection late
+        release.set()
+        assert windows.mount_share("nas", "media", user="u", password=SECRET,
+                                   timeout=5) == r"\\nas\media"
+    assert len(fake.calls) == 1
+    assert not smb._attempts
+
+
+def test_outstanding_attempts_are_capped_across_shares(monkeypatch):
+    release = threading.Event()
+    fake = FakeWNet(code=53, on_call=lambda: release.wait(10))
+    monkeypatch.setattr(windows, "_wnet_add_connection", lambda: fake)
+    with mock.patch.object(windows.os.path, "isdir", return_value=False):
+        for i in range(smb.MAX_ATTEMPTS):
+            with pytest.raises(TimeoutError):
+                windows.mount_share("nas", f"share{i}", user="u", password=SECRET,
+                                    timeout=0.05)
+        for _ in range(200):                     # every worker reached the native call
+            if len(fake.calls) == smb.MAX_ATTEMPTS:
+                break
+            time.sleep(0.01)
+        with pytest.raises(smb.ShareBusy, match="Too many"):
+            windows.mount_share("nas", "another", user="u", password=SECRET, timeout=0.1)
+        assert len(fake.calls) == smb.MAX_ATTEMPTS
+        assert threading.active_count() < 64
+        release.set()
+        for _ in range(300):
+            if not smb._attempts:
+                break
+            time.sleep(0.01)
+        assert not smb._attempts
+        with pytest.raises(RuntimeError, match="wasn't found"):
+            windows.mount_share("nas", "another", user="u", password=SECRET, timeout=5)
+
+
+def test_waiting_for_a_free_slot_succeeds_when_one_frees_up(monkeypatch):
+    release = threading.Event()
+    fake = FakeWNet(code=53, on_call=lambda: release.wait(10))
+    monkeypatch.setattr(windows, "_wnet_add_connection", lambda: fake)
+    with mock.patch.object(windows.os.path, "isdir", return_value=False):
+        for i in range(smb.MAX_ATTEMPTS):
+            with pytest.raises(TimeoutError):
+                windows.mount_share("nas", f"share{i}", password=None, timeout=0.05)
+        for _ in range(200):
+            if len(fake.calls) == smb.MAX_ATTEMPTS:
+                break
+            time.sleep(0.01)
+        threading.Timer(0.2, release.set).start()
+        fake.on_call = None
+        with pytest.raises(RuntimeError, match="wasn't found"):
+            windows.mount_share("nas", "another", timeout=5)
+    for _ in range(300):
+        if not smb._attempts:
+            break
+        time.sleep(0.01)
+    assert not smb._attempts
+
+
+def test_thread_start_failure_releases_the_share(wnet, monkeypatch):
+    def no_threads(self):
+        raise RuntimeError("can't start new thread")
+    monkeypatch.setattr(windows.threading.Thread, "start", no_threads)
+    with pytest.raises(RuntimeError, match="couldn't start"):
+        windows.mount_share("nas", "media", user="u", password=SECRET)
+    assert not smb._attempts

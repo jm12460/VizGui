@@ -187,13 +187,18 @@ def url_share_lenient(share):
 # deadline, but the attempt it started keeps running until the OS gives up.
 # Tracking attempts per share means a second caller waits for that attempt
 # (bounded by its own deadline) instead of starting another one behind it, so
-# an unresponsive server can never pile up blocked attempts.
-_attempts_lock = threading.Lock()
+# an unresponsive server can never pile up blocked attempts. MAX_ATTEMPTS caps
+# them across all shares: each outstanding attempt holds a thread (Windows) or
+# a helper process (macOS) until the OS returns, so many unreachable shares
+# must not add up to unbounded threads or processes.
+MAX_ATTEMPTS = 8
+_attempts_lock = threading.Condition()
 _attempts = {}
 
 
 class ShareBusy(TimeoutError):
-    """An earlier connection attempt to the same share is still running."""
+    """An earlier connection attempt to the same share is still running, or
+    too many attempts to other shares are."""
 
 
 class Attempt:
@@ -214,24 +219,30 @@ class Attempt:
         with _attempts_lock:
             if _attempts.get(self.key) is self:
                 del _attempts[self.key]
+            _attempts_lock.notify_all()
 
 
 def claim_attempt(server, share, deadline):
     """Become the one attempt for this share, waiting until ``deadline``
-    (time.monotonic()) for an earlier attempt to end. Raises ShareBusy if it
-    is still running then. The caller must call finish() on the result."""
+    (time.monotonic()) for an earlier attempt to the same share to end, and
+    for a free slot when MAX_ATTEMPTS are outstanding. Raises ShareBusy if
+    neither happens in time. The caller must call finish() on the result."""
     key = (server.lower(), share.lower())
-    while True:
-        with _attempts_lock:
+    with _attempts_lock:
+        while True:
             earlier = _attempts.get(key)
-            if earlier is None or earlier.finished():
+            if earlier is None and len(_attempts) < MAX_ATTEMPTS:
                 mine = Attempt(key)
                 _attempts[key] = mine
                 return mine
-        remaining = deadline - time.monotonic()
-        if remaining <= 0 or not earlier.wait(remaining):
-            raise ShareBusy("An earlier attempt to connect to this share is still "
-                            "running. Try again in a moment.")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                if earlier is not None:
+                    raise ShareBusy("An earlier attempt to connect to this share is "
+                                    "still running. Try again in a moment.")
+                raise ShareBusy("Too many network shares are still trying to connect. "
+                                "Try again in a moment.")
+            _attempts_lock.wait(remaining)
 
 
 # ---- how a saved share signs in ----

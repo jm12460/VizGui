@@ -110,30 +110,52 @@ def _mount_url(server, share, user, domain, guest):
 
 def _run_helper(request, timeout, attempt):
     """Run one NetFS mount in the helper process. Returns its reply dict.
-    At the deadline the helper is killed and reaped in the background; the
-    share's attempt stays claimed until it has really exited."""
+
+    The request (with the password) goes to the helper's stdin, which is
+    closed after it; the reply carries only a result code and a path. At the
+    deadline the helper is killed and reaped in the background; the share's
+    attempt stays claimed until the helper has really exited. A helper stuck
+    in the kernel's mount call dies only when that call returns, and if the
+    mount succeeded by then it stays mounted (the next attempt finds it)."""
     if getattr(sys, "frozen", False) or not sys.executable:
         attempt.finish()
         raise RuntimeError("Mounting SMB shares isn't supported in this build of VizGui yet")
     try:
-        p = subprocess.Popen([sys.executable, "-I", _HELPER], stdin=subprocess.PIPE,
+        # -I: no user site, PYTHONPATH or script directory; -S: no site
+        # module or .pth files. The helper needs the standard library only.
+        p = subprocess.Popen([sys.executable, "-I", "-S", _HELPER], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              close_fds=True)
     except OSError:
         attempt.finish()
         raise RuntimeError("Couldn't start the macOS mount helper") from None
+
+    def reap():
+        # wait(), not communicate(): a process NetFS started could inherit
+        # the helper's stdout and keep it open long after the helper exits.
+        try:
+            p.wait()
+        except OSError:
+            pass
+        for pipe in (p.stdin, p.stdout):
+            try:
+                if pipe:
+                    pipe.close()
+            except OSError:
+                pass
+        attempt.finish()
+
     def abandon():
         """Kill the helper and reap it in the background: a process stuck
         inside a mount may take a while to die, and nobody waits for that."""
-        p.kill()
-
-        def reap():
-            try:
-                p.communicate()
-            except (OSError, ValueError):
-                pass
+        try:
+            p.kill()
+        except OSError:
+            pass
+        try:
+            threading.Thread(target=reap, daemon=True, name="vizgui-netfs-reap").start()
+        except RuntimeError:              # no thread to wait with; never leave it claimed
             attempt.finish()
-        threading.Thread(target=reap, daemon=True, name="vizgui-netfs-reap").start()
 
     try:
         out, _ = p.communicate(json.dumps(request).encode("utf-8"), timeout=max(1, timeout))
