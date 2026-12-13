@@ -10,6 +10,14 @@ The Linux CI tests replace both APIs with fakes. They show what VizGui
 Record results here, with the OS version and the VizGui commit, before
 relying on these backends.
 
+What each kind of evidence covers:
+
+| Evidence | Covers | Doesn't cover |
+|---|---|---|
+| Verified on Linux, real code | Validation, URL/UNC building, gvfs directory matching, the helper running as a real `python -I -S` process (off macOS, so it reports `no-netfs`), attempt bookkeeping and caps, config round-trips | Anything a native API does |
+| Mocked | The arguments VizGui passes to `WNetAddConnection2W` (decoded from the real `ctypes` objects) and to NetFS; how VizGui maps each result code; timeout, late completion and kill handling against fakes that block | Whether Windows/macOS accept those arguments, return those codes, or block where the fakes block |
+| Unverified native assumptions | Listed per check below (W/M) and in the plan's §2.2 | — |
+
 ## Ground rules
 
 - Use a test NAS or a throwaway share with a test account, never real
@@ -42,12 +50,17 @@ Before starting, enable process command-line auditing:
 | W6 | Wrong password | "The server refused the user name or password". Neither the password nor the user name appears in the message, log or diagnostics |
 | W7 | Non-ASCII user name, password and share name (e.g. `josé`, `пароль`, `Видео`) | Mounts. Files list correctly |
 | W8 | Password starting with `/`, and a password of `*` | Mounts with that password; nothing is treated as a switch, and there is no prompt |
-| W9 | "The login already saved on this computer" with a Credential Manager entry for the server (added by the tester) | Mounts using that entry; VizGui stores no password |
+| W9 | "The login already saved on this computer" with a Credential Manager entry for the server (added by the tester). **Not offered in the UI yet** (`SYSTEM_LOGIN_VALIDATED = False`): add `"auth": "system"` to a test config's share | Mounts using that entry; VizGui stores no password. If W9, W10 and W9a pass, set `SYSTEM_LOGIN_VALIDATED = True` |
+| W9a | Same mode, no Credential Manager entry, a Microsoft-account or local user whose name differs from the NAS account | Record what Windows sends (the NAS's auth log): it should be the signed-in user's own credentials, which is what `net use \\server\share` did before. Record whether the failed sign-in counts towards the NAS account's lockout |
 | W10 | Same mode, no saved entry and a local account | Fails with a clear message and no prompt |
+| W10a | User name set, password left blank (hand-edited config, or added before this version) | Refused before any network traffic: "Enter the password for this user name". (A NULL password with a named user makes Windows choose "the default password" for that user, undefined for non-signed-in accounts, so VizGui doesn't ask it to.) |
 | W11 | Server powered off or unplugged | VizGui stops waiting at its timeout (30 s; Setup check 20 s) and says so. The UI stays responsive. Note how long the background call takes to end on its own (Windows' SMB timeout) |
 | W12 | During W11, retry the same share several times quickly | "An earlier attempt … is still running" until the first ends. There is never more than one outstanding attempt |
 | W13 | IPv6 server address | Mounts via `fd00--1.ipv6-literal.net`-style UNC |
-| W14 | Close VizGui during W11 | It exits without waiting for the stuck call |
+| W11a | During W11, wait until VizGui reports the timeout, then bring the server back before Windows gives up | Record whether the connection is then made anyway (`net use` lists it). Expected: yes; the next VizGui attempt reuses it without a new call |
+| W11b | Nine or more shares on unreachable servers, opened in quick succession (phone browsing works) | At most 8 outstanding attempts; further shares say "Too many network shares are still trying to connect". Thread count (Task Manager → Details → Threads) returns to normal once Windows' timeouts end |
+| W11c | Server reachable on the network but its SMB service hung (e.g. a VM paused after connecting) | Even the "already connected?" check is bounded: VizGui reports the timeout at 30 s |
+| W14 | Close VizGui during W11 | It exits without waiting for the stuck call. No crash dialog or WER report. Run `net use` afterwards: no half-made connection is listed (or record one if it is) |
 | W15 | Sign out and back in, then run `net use` | No VizGui connection persists (`CONNECT_TEMPORARY`, no profile update). No new Credential Manager entry was created |
 | W16 | Phone remote's LAN address (Setup → Phone) | Correct prefix (from `Get-NetIPAddress` JSON). The PowerShell command line contains no address |
 
@@ -58,7 +71,7 @@ in a loop to capture command lines.
 
 | # | Check | Expected |
 |---|---|---|
-| M1 | New share, user name and password | Mounts under `/Volumes/<share>`. No `osascript` process. The helper's command line is `python -I …/_netfs_mount.py` with **no** password. No Keychain prompt, no Finder sign-in window |
+| M1 | New share, user name and password | Mounts under `/Volumes/<share>`. No `osascript` process. The helper's command line is `python -I -S …/_netfs_mount.py` with **no** password. No Keychain prompt, no Finder sign-in window |
 | M2 | Share already mounted by Finder | VizGui reuses it (`mount` output match); no helper starts |
 | M3 | Guest share | Mounts as guest (`Guest` open option) |
 | M4 | Domain account | Mounts. Check `mount` output shows the expected user. Unverified: whether the domain must be in the URL (`DOMAIN;user@`, current behaviour) or the user parameter |
@@ -66,11 +79,14 @@ in a loop to capture command lines.
 | M6 | No password saved, server requires one | A clear failure and no window. Record the code (expected -128 or 80). Some reports say NoUI still shows a window when no password is saved: verify |
 | M7 | Unicode server name, share and credentials | Mounts. Paths list correctly |
 | M8 | Server unreachable or unresponsive (firewall dropping 445) | VizGui stops waiting at its timeout; the UI stays responsive. Note whether the mount later completes or the helper exits by itself, and how long the killed helper takes to disappear from `ps` |
+| M8a | As M8, but let the server answer just after VizGui's timeout | Record whether a mount appears in `mount` after VizGui killed the helper (it can if the kernel mount call had already started). Expected: the next VizGui attempt reuses it |
+| M8b | During M8, `ps -axo pid,ppid,stat,args` | Record any process NetFS starts on the helper's behalf. VizGui reaps only the helper (by `wait`), so a child holding the helper's output pipe can't keep the share claimed |
+| M8c | Nine or more unreachable shares in quick succession | At most 8 helpers alive at once; further shares say "Too many network shares…" |
 | M9 | Retry during M8 | "Still running" until the first helper exits; never more than one helper per share |
 | M10 | Quit VizGui during M8 | VizGui exits. The helper is gone or exits by itself shortly after |
 | M11 | Already mounted under a different user name | Record the NetFS result. Expected: EEXIST (17) and the existing mount reused. Unverified |
 | M12 | Helper memory and resources | `leaks <helper pid>` (or Instruments) on a deliberately slowed mount shows no CF leaks. No crash reports in Console for the helper |
-| M13 | Returned mountpoint | Equals the `/Volumes/…` path shown by `mount`. Confirms the caller owns and must release the `mountpoints` array (no crash after `CFRelease`) |
+| M13 | Returned mountpoint | Equals the `/Volumes/…` path shown by `mount`, i.e. the array holds CFStrings. (The helper no longer releases the array, so its ownership doesn't matter: the process exits right after.) |
 | M14 | Option keys | Confirm in the SDK's `NetFS.h` that `kNAUIOptionKey` is `"UIOption"`, `kNAUIOptionNoUI` is `"NoUI"` and `kNetFSUseGuestKey` is `"Guest"` |
 | M15 | "Saved login" mode (not offered in the UI yet) | With a Finder-saved Keychain item for the server, call `mount_share(..., system_login=True)` from a test script. Record whether NetFS uses the Keychain item silently, prompts, or fails. Only if silent and predictable should `system_login_supported()` become True on macOS |
 
@@ -82,5 +98,7 @@ in a loop to capture command lines.
 | L2 | Share name with spaces or Unicode | Same as before |
 | L3 | Share name with `#` or `%` | Now mounts (previously the URL broke). Unverified on gvfs |
 | L4 | IPv6 server | `smb://[addr]/share`. Record how gvfs names the mount directory, because `find_mount` accepts both forms |
+| L4a | Two shares `media` and `media2` on one server, and a server `nas` next to `nas2` | Each source opens its own share. (Before patch 0007, `media` could resolve to a mounted `media2`.) Record `ls /run/user/$UID/gvfs` to confirm the `smb-share:key=value,…` naming the matcher parses |
+| L4b | A share whose name contains `,` or `=` (Samba allows them) | Opens; the gvfs directory shows them as `%2C` / `%3D` |
 | L5 | Password containing a line break (hand-edited config) | Refused with "Password can't contain line breaks"; no `gio` runs |
 | L6 | KDE desktop with gvfs installed, and the headless server under systemd | Unchanged |

@@ -1,13 +1,18 @@
 # VizGui security architecture review and remediation plan
 
-Status, 2026-12-12 (revision 2):
+Status, 2026-12-12 (revision 3, after the integration-readiness review):
 
-- **SMB Stages 1–4 implemented** as four review patches against `main` at
-  `b015fd2`. They are not committed and not yet validated on Windows or
-  macOS. Validation checklist: [SMB_NATIVE_VALIDATION.md](SMB_NATIVE_VALIDATION.md).
+- **SMB Stages 1–4 implemented** as review patches 0001–0004 against `main`
+  at `b015fd2`, plus review fixes in 0006 (native mount lifecycle) and 0007
+  (exact Linux gvfs matching). Not committed. **Not yet validated on Windows
+  or macOS**; readiness per stage is in §4, "Integration readiness".
+  Validation checklist: [SMB_NATIVE_VALIDATION.md](SMB_NATIVE_VALIDATION.md).
 - **Phone remote:** design only. §5 is revised; the per-server CA is no
   longer recommended. Token hardening:
-  [PHONE_TOKEN_HARDENING.md](PHONE_TOKEN_HARDENING.md).
+  [PHONE_TOKEN_HARDENING.md](PHONE_TOKEN_HARDENING.md) (revised: no automatic
+  PIN rotation).
+- **VLC control interface:** a fixed password, assessed in A10 below; design
+  only.
 
 §§1–3 describe the code *before* these changes and are kept as the record of
 the review. §4 describes the SMB design as implemented.
@@ -186,6 +191,71 @@ does not.
 | A6 | Shared `web.token` is accepted from any address on the plain port | Confirmed | Needed by legacy devices; see decisions |
 | A7 | The pairing attempt limiter is global, so a LAN host can delay legitimate pairing | Confirmed by design | Deliberate trade-off; note only |
 | A8 | The server certificate has a 100-year validity, no SAN and no EKU | Confirmed | Fine for pinned desktops; unusable for browsers (§5) |
+| A9 | Linux `find_mount` matched `server=`/`share=` as substrings, so share `media` could resolve to a mounted `media2` (and `nas` to `mynas`) | Confirmed; **fixed in 0007** | Wrong folder, not a credential issue |
+| A10 | VLC's HTTP interface is started with the fixed password `vizgui` on `127.0.0.1:9099` | Confirmed | Design below; not implemented |
+
+#### A10: the VLC control interface
+
+**What the code does** (`vlc.py`, `playback/targets.py`): when no VLC is
+running, VizGui starts one with `--extraintf http --http-host 127.0.0.1
+--http-port 9099 --http-password vizgui` and leaves it running when VizGui
+exits. Before launching, it reuses anything on port 9099 that answers
+`status.xml` with that password.
+
+**Who can reach it:**
+
+| Actor | Reach | Today |
+|---|---|---|
+| Remote LAN host | None: bound to loopback | Safe |
+| Web page in the user's browser | DNS rebinding makes the page same-origin with `127.0.0.1:9099`; it can then set the `Authorization` header itself, because the password is public. Chrome's Local Network Access prompt (Chrome 142+) stands in the way in Chrome; Firefox and Safari don't prompt. Requests with credentials in the URL are blocked by current browsers | **Plausible**, the main remote risk |
+| Another local user (shared machine) | Loopback is shared between users. The password is public, and it is also in VLC's command line (`/proc/<pid>/cmdline`, `ps`) | Can control the VLC |
+| Same-user process | Everything anyway | Out of scope |
+
+**What control gives:** play, enqueue and seek any path or URL VLC can open,
+list folders through `browse.xml` (names of everything the user can read),
+and read the current playlist (paths of the user's media). Whether option
+strings passed through the HTTP interface can enable stream output (`:sout`,
+writing files) depends on VLC's unsafe-option filtering: **unverified**, so
+treat it as possible.
+
+**Mistaken identity:** anything listening on 9099 first, such as another
+user's VizGui VLC or a squatting process, is treated as VizGui's VLC: it
+receives the playlist (file paths), and its replies feed Continue-watching.
+Conversely, a second VizGui user can't start their own VLC while the port is
+taken.
+
+**Proposal (not implemented; one small stage, `vlc.py` and `VlcTarget`
+only):**
+
+1. **Per-launch secret:** `secrets.token_urlsafe(24)` when VizGui starts
+   VLC, never a constant.
+2. **Restart and reattach:** write `{pid, port, password, started}` to a
+   private state file (`0600`, in the per-user cache or runtime directory)
+   when VLC starts. A restarted VizGui reattaches only if that pid is alive
+   **and** an authenticated `status.xml` succeeds. Otherwise it deletes the
+   file and starts a new VLC.
+3. **Port:** try 9099. If anything answers there without accepting the
+   current secret, or the port is taken, pick a free loopback port (bind
+   port 0, read it, close it, pass it to VLC). Never send playlist commands
+   to an endpoint that hasn't authenticated.
+4. **Process identity, where cheap:** on Linux, compare the listening
+   socket's owner uid (`/proc/net/tcp`) with VizGui's uid. On Windows,
+   compare the port's owning pid (`GetExtendedTcpTable`) with the pid
+   VizGui started. On macOS, rely on the secret.
+5. **Credential exposure:** the secret still appears in VLC's command line,
+   readable by other local users on Linux (without `hidepid`) and macOS.
+   That's acceptable for a per-launch, loopback-only secret. It ends the
+   public-password and rebinding risks, while same-machine users can still
+   see it. Removing it from argv needs VLC to read it from a private config
+   file (`--config <file>`, **unverified** across VLC 3 builds); evaluate
+   that separately.
+6. **Hand-opened VLC:** unchanged. MPRIS on Linux is per-user D-Bus. Other
+   platforms can't control a hand-opened VLC.
+
+Tests: a squatter on 9099 that accepts any password never receives a
+playlist; stale state file plus a dead pid leads to a fresh launch; the secret
+is absent from logs and diagnostics; the reattach path sends the stored
+secret.
 
 ---
 
@@ -356,18 +426,34 @@ S-C is not used.
   - Errors name the field, never the value.
 - **macOS:** `osascript` is gone.
   - `NetFSMountURLSync` runs in a short-lived helper process
-    (`platforms/_netfs_mount.py`, started as `python -I`, standard library
-    only).
+    (`platforms/_netfs_mount.py`, started as `python -I -S`, standard
+    library only, no `site` or `.pth` code).
   - The request, including the password, goes over the helper's stdin.
   - The URL is built from percent-encoded parts and never contains the
     password.
-  - At VizGui's deadline the helper is killed and reaped in the background.
+  - At VizGui's deadline the helper is killed and reaped in the background,
+    by `wait()` on the helper itself (a process NetFS starts can't hold the
+    share claimed through an inherited pipe).
+  - The helper never releases the returned mountpoints array (its ownership
+    is undocumented; the process exits right after) and type-checks its
+    first item before reading it.
 - **Windows:** `net use` is gone. `WNetAddConnection2W` is called via
   `ctypes` with `CONNECT_TEMPORARY` and no drive letter:
   - the user name (`DOMAIN\user`) is a parameter;
   - the password goes in a native buffer that is zeroed after the call;
-  - NULL and "" are distinguished (NULL means Windows' default, "" means no
-    password; guest sends `guest`/"").
+  - NULL and "" are distinguished per the API contract (NULL means Windows'
+    default, "" means no password; guest sends `guest`/""). The buffer is
+    sized in UTF-16 units, so non-BMP characters fit.
+  - **A user name with no password is refused** before any network traffic:
+    a NULL password makes Windows pick "the default password associated
+    with" that user, undefined for accounts other than the signed-in one.
+    (`net use` failed in this case too, prompting on a console VizGui doesn't
+    have.)
+  - No user name and no password sends NULL/NULL, exactly what `net use`
+    without `/user` did.
+  - Everything that touches the network runs on the bounded worker,
+    including the `os.path.isdir` check for an existing connection, which
+    opens an SMB session and can hang.
   - Error 1219 is explained and never resolved by disconnecting anything.
   - `lan_cidr` now runs a fixed PowerShell command and matches the address in
     Python.
@@ -376,19 +462,31 @@ S-C is not used.
   - VizGui stops *waiting* at its deadline. The call itself continues until
     the OS gives up: in a killed helper on macOS, in a daemon thread on
     Windows.
-  - Each share has at most one outstanding attempt (`smb.claim_attempt`).
-    Later callers wait for it, within their own deadline, instead of
-    stacking new calls behind a stuck one. This bounds resource use and UI
-    blocking; it does not make the OS operation finish sooner.
+  - Each share has at most one outstanding attempt (`smb.claim_attempt`),
+    and at most `smb.MAX_ATTEMPTS` (8) across all shares. Later callers wait
+    for one to end, within their own deadline, instead of stacking new calls
+    behind a stuck one. That bounds threads (Windows) and helper processes
+    (macOS) however many unreachable shares are configured. It does not make
+    the OS operation finish sooner.
+  - **A mount VizGui gave up on may still complete:** on Windows, the
+    worker's call finishes when the server answers; on macOS, if the kernel
+    mount call had started before the helper was killed. The next attempt
+    finds and reuses it. Nothing VizGui-side treats a timeout as "definitely
+    not mounted".
+  - On exit, Windows ends the daemon worker threads with the process;
+    killed macOS helpers are reaped by the OS if VizGui exits first.
   - The old `osascript` and `net use` timeouts had the same limit: killing
     the client process didn't cancel the mount in Finder or the SMB
     redirector.
 - **Sign-in modes:** password and guest shares are saved exactly as before.
   - The only new field is `"auth": "system"` ("the login already saved on
     this computer"), written only when the user picks it.
-  - Offered only where documented: Windows. On macOS it is implemented but
-    not offered until tested. Linux refuses it rather than substituting
-    another login.
+  - **Not offered in the UI on any platform yet.** Windows
+    (`SYSTEM_LOGIN_VALIDATED`) and macOS wait for W9/W9a and M15. Linux
+    refuses it rather than substituting another login. A saved entry that
+    already asks for it is honoured on Windows (NULL/NULL, as legacy
+    `net use` without `/user`), refused on Linux, and attempted without a
+    login on macOS.
   - The server's Sources dialog never offers it, because the server mounts
     the share.
   - An unknown `auth` value from a newer version is refused, not guessed.
@@ -398,6 +496,58 @@ S-C is not used.
     switch to guest or saved-login clears them.
   - Removing a source never disconnects an existing mount.
   - No keyring or OS credential store is read or written.
+- **Linux:** unchanged `gio` calls for every valid share; `find_mount` now
+  parses the gvfs directory name into decoded fields and compares server
+  and share exactly (A9).
+
+### Verification status
+
+| Behaviour | Status |
+|---|---|
+| Validation rules, error texts free of values, config round-trips, unknown `auth` refused | **Verified on Linux** (real code) |
+| Linux `gio` input byte-identical to before for valid shares; exact gvfs matching | **Verified on Linux** with recorded `gio` and real directories; gvfs naming itself **unverified** (L4a) |
+| macOS helper runs as `python -I -S`, reads stdin, never echoes the request | **Verified on Linux** (real subprocess; NetFS absent, so it reports `no-netfs`) |
+| Arguments passed to `WNetAddConnection2W` (decoded from the real `ctypes` objects); password buffer wiped; non-BMP sizing | **Mocked**: VizGui's side only |
+| Arguments and option dictionary passed to NetFS; CF objects released; mountpoints untouched | **Mocked** (fake CoreFoundation) |
+| Timeouts, per-share and global caps, late completion, kill and reap, thread or reaper failure | **Mocked** (fakes that block) |
+| Everything Windows or macOS does in response | **Unverified**, listed below |
+
+**Unverified native-platform assumptions** (each has a W/M/L check):
+
+1. `NETRESOURCEW` layout and `WNetAddConnection2W` argument order through
+   `ctypes` on x64 and ARM64 (from `winnetwk.h`). W1
+2. Which credential Windows uses for NULL user and password. W9, W9a
+3. The Win32 code Windows returns for each failure (1326, 1219, 1272, 53,
+   67, …). W3, W5, W6
+4. `CONNECT_TEMPORARY` leaves no persistent connection or saved credential.
+   W15
+5. A call VizGui stopped waiting for completes or fails on its own, and
+   process exit during it is clean. W11a, W14
+6. NetFS option keys `UIOption`=`NoUI` and `Guest`. M14
+7. `NoUI` never shows a window, including when no password is saved. M5, M6
+8. The URL form `smb://DOMAIN;user@host/share` carries the domain. M4
+9. NetFS result codes (0, 17, 80, −128, −6003). M5, M6, M11
+10. The mountpoints array holds CFStrings. M13
+11. Killing a helper inside NetFS leaves no half-mounted volume, and
+    whether NetFS starts child processes. M8a, M8b
+12. Keychain behaviour without a login (saved-login mode). M15
+13. gvfs directory naming (`smb-share:` + percent-encoded `key=value`
+    pairs), and gvfs's handling of `%23`, `%25` and `%3F` in share URLs.
+    L3, L4a, L4b
+
+### Integration readiness
+
+| Patch | Ready? | Why |
+|---|---|---|
+| 0001 Validation | **Ready** | Platform-neutral; blocks the AppleScript injection by itself; Linux input unchanged |
+| 0007 Linux gvfs matching | **Ready** | Removes false matches only; names without `,` or `=` in values match as before |
+| 0002 + 0006 macOS NetFS | **Code-complete; needs M1–M8, M13, M14 on a Mac first** | No AppleScript fallback by design, so a wrong binding would break SMB on macOS entirely. Finding 4 (argv password) is local-only and lower severity than the injection 0001 already blocks |
+| 0003 + 0006 Windows WNet | **Code-complete; needs W1–W8, W10a, W11–W11c, W14 on Windows first** | Same reasoning: no `net use` fallback, and Finding 3 is local-only |
+| 0004 Sign-in modes | **Ready with 0002/0003** (patch order) | Config and UI logic verified on Linux; saved-login is not offered anywhere yet |
+| 0005 + 0008 Docs | Ready to commit with the code | Keep private until 0001 is public, since §2 describes the injection |
+
+If 0001 should ship before native validation, it can be committed alone. 0007
+applies after 0001 without 0002–0006 (checked).
 
 ### Recommendation
 
@@ -563,8 +713,9 @@ becomes possible.
 
 - **Native companion app (iOS and Android).** The app can do what a browser
   can't: pin the server certificate from a QR or SPAKE2 pairing, exactly as
-  desktops already do (`securelink.py`). That is the only option giving
-  ordinary users active-attacker resistance with no infrastructure.
+  desktops already do (`securelink.py`). Among the options here, it is the
+  one that gives users without their own domain or Tailscale
+  active-attacker resistance with no infrastructure.
   - Costs: two store listings, an Apple developer account, review cycles and
     a second UI to maintain.
   - The browser remote would stay for casual use.
@@ -601,9 +752,14 @@ becomes possible.
    a direct certificate file (which covers `tailscale cert` and DNS-01
    users), then the proxy listener. It gives security-minded users real TLS
    at low cost, without VizGui holding a trust anchor.
-4. **Decide whether a native companion app (D) is in the project's future.**
-   It is the only path to strong security for ordinary users without
-   project-run infrastructure. It's a product decision, not a code one.
+4. **Keep a native companion app (D) open as a possible later option.** It
+   is one route to active-attacker resistance for users who have neither a
+   domain nor Tailscale, without project-run infrastructure. It isn't the
+   only viable route: browser-trusted HTTPS (A) already covers users with
+   their own name, and simpler ways to obtain such a name may appear (for
+   example routers or NAS vendors issuing local certificates). Revisit after
+   A ships and real usage is known. It's a product decision, not a code
+   one.
 5. **Don't build C.** Don't build B2 without a long-term infrastructure
    commitment.
 
@@ -775,8 +931,9 @@ files are named in brackets. Phone invariants 6–8 apply to future phone work.
 
 ## 10. Real-device validation
 
-SMB: [SMB_NATIVE_VALIDATION.md](SMB_NATIVE_VALIDATION.md) (Windows W1–W16,
-macOS M1–M15, Linux regressions L1–L6). None has been run yet.
+SMB: [SMB_NATIVE_VALIDATION.md](SMB_NATIVE_VALIDATION.md) (Windows W1–W16
+with W9a, W10a and W11a–c; macOS M1–M15 with M8a–c; Linux L1–L6 with L4a–b).
+None has been run yet.
 
 Phone, before any HTTPS option ships:
 
@@ -796,6 +953,8 @@ Phone, before any HTTPS option ships:
 | **2** macOS NetFS | Implemented (0002), unverified on macOS | Helper process; no `osascript`; per-share attempt tracking (`smb.claim_attempt`) | Revert to the Stage 1 state (validated `osascript`; Finding 4 returns) |
 | **3** Windows WNet | Implemented (0003), unverified on Windows | `WNetAddConnection2W`; fixed-text `lan_cidr` | Revert to `net use` (Finding 3 returns; Stage 1 still protects) |
 | **4** Sign-in modes and lifecycle | Implemented (0004) | `auth: "system"`, `mount_arguments`, dialog mode choice, lifecycle and leak tests | Revert. Configs stay readable; `"system"` entries then act as no-login shares |
+| Review fixes | Implemented (0006, 0007) | 0006: bounded Windows probe, global attempt cap, Windows refuses user-without-password and hides saved-login, macOS `-I -S` and wait-based reaping, mountpoints untouched. 0007: exact gvfs matching | Revert either alone (0006 needs 0002–0004; 0007 needs only 0001) |
+| VLC secret | Proposed | A10 | — |
 | 5 Keyring | Deferred | Optional desktop KeyringStore | — |
 | T1–T4 Phone tokens | Proposed | [PHONE_TOKEN_HARDENING.md](PHONE_TOKEN_HARDENING.md) §7 | Each one is switchable |
 | A Phone HTTPS (bring your own) | Proposed | Certificate-file listener, then proxy listener | Turn it off; HTTP is unchanged |
@@ -814,7 +973,12 @@ apply in order to `b015fd2`, and each was tested on its own.
   [SMB_NATIVE_VALIDATION.md](SMB_NATIVE_VALIDATION.md).
 - **Uncancellable native calls:** a stuck connection keeps one thread
   (Windows) or helper process (macOS) per share alive until the OS times
-  out.
+  out, at most 8 in total; a mount VizGui gave up on may still complete.
+- **UI thread:** adding a share in the desktop Setup dialog still mounts on
+  the UI thread (as before), so an unreachable server freezes the dialog for
+  up to the 30 s timeout. Pre-existing; worth moving to `run_async` later.
+- **VLC control interface** (A10): fixed public password until the proposal
+  is implemented.
 - **SMB passwords at rest:** still plaintext in `config.json` (mode 0600).
   Removed sources may survive in backups and snapshots.
 - **Phone remote:** still plaintext HTTP by default, with non-expiring
@@ -823,19 +987,24 @@ apply in order to `b015fd2`, and each was tested on its own.
 
 ### Decisions for you
 
-1. **Commit and publication:** whether and when to commit patches 0001–0004.
-   Recommendation: commit them together with this document after review, or
-   keep the document private until then, since it describes the macOS
-   injection. Consider a GitHub private advisory.
-2. **macOS saved-login mode:** keep it hidden until M15 in the validation
-   checklist passes (recommended).
-3. **Phone direction:** approve option A (bring-your-own certificate, then
-   the proxy listener) as the next secure option. Decide separately whether a
-   native companion app (D) belongs in VizGui's future.
-4. **Phone token hardening:** approve T1–T3 and the specific choices in
+1. **Commit and publication:** commit 0001 and 0007 now, or together with
+   the rest once validated (see "Integration readiness"). Keep this document
+   private until 0001 is public, since it describes the macOS injection.
+   Consider a GitHub private advisory.
+2. **Saved-login mode:** hidden on Windows and macOS until W9/W9a and M15
+   pass (recommended). Then flip `SYSTEM_LOGIN_VALIDATED` (Windows) or
+   `system_login_supported()` (macOS).
+3. **Windows user name without password:** refused (recommended until W9a
+   shows what Windows sends), or allowed as the API contract permits.
+4. **Phone direction:** approve option A (bring-your-own certificate, then
+   the proxy listener) as the next implementation candidate. Keep D open,
+   to revisit after A.
+5. **VLC secret** (A10): approve the per-launch secret with reattach state
+   file, as one small stage.
+6. **Phone token hardening:** approve T1–T3 and the specific choices in
    [PHONE_TOKEN_HARDENING.md](PHONE_TOKEN_HARDENING.md) §8 (absolute
    lifetime, retiring the shared token, limiter values, cookies on HTTPS).
-5. **Keyring (S-B):** stays deferred until native mounting is validated
+7. **Keyring (S-B):** stays deferred until native mounting is validated
    (your instruction); revisit afterwards.
 
 ### Sources consulted

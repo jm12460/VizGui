@@ -1,9 +1,11 @@
 # Phone remote: token and pairing hardening proposal
 
-Status: **design only, not implemented.** These changes apply to the current
-plain-HTTP remote and to any future HTTPS remote. Each section separates what
-the code does today (checked against `main` at `b015fd2`) from what is
-proposed.
+Status: **design only, not implemented** (revision 2, 2026-12-12: automatic
+PIN rotation withdrawn, legacy-token restriction deferred until its migration
+is designed). These changes apply to the current plain-HTTP remote and to any
+future HTTPS remote; browser-trusted HTTPS (plan §5, option A) stays the next
+transport to build. Each section separates what the code does today (checked
+against `main` at `b015fd2`) from what is proposed.
 
 ## 1. What a phone token can do today (confirmed in code)
 
@@ -42,9 +44,9 @@ proposed in §6: media tickets, and moving `/api/scan` off GET.
 **Proposal:**
 
 - **Inactivity expiry: 180 days** since the token was last used
-  successfully. This is your provisional preference, and I agree: it is long
-  enough that nobody who uses the remote weekly ever notices, and it bounds
-  the life of tokens on lost or replaced phones.
+  successfully (provisional policy). It is long enough that nobody who uses
+  the remote weekly ever notices, and it bounds the life of tokens on lost
+  or replaced phones.
 - **Absolute lifetime:** recommend **none for now**, with the option kept.
   Under plaintext HTTP, a stolen token is replayable from day one, so an
   absolute limit of a year adds little. Once HTTPS exists, revisit: one year,
@@ -103,14 +105,23 @@ proposed in §6: media tickets, and moving `/api/scan` off GET.
    `localStorage`, and `remote.html` still accepts `#t=` in the URL.
 
 So **"restrict it to loopback" would break dependant 2.** The restriction
-must come with a fix for that path.
+must come with a fix for that path, and **nothing restricts the shared token
+until that migration is designed, approved and shipped.** Until then remote
+admin desktops keep working exactly as today.
 
-**Proposal:**
+**Proposal (Steps 2–3 wait for Step 1):**
 
-- **Step 1, prerequisite:** `pairing_new` issues the calling admin desktop a
-  fresh per-device desktop token in the same save, instead of handing it the
-  shared token. That needs the admin request to identify its desktop's device
-  id. The desktop then never needs the shared token remotely.
+- **Step 1, prerequisite, to be designed:** `pairing_new` issues the calling
+  admin desktop a fresh per-device desktop token in the same save, instead
+  of handing it the shared token. The desktop then never needs the shared
+  token remotely. Open questions for the design:
+  - how the admin request identifies its desktop's device record over the
+    pinned link (the record New PIN & QR is about to remove);
+  - what other admin desktops see after New PIN & QR (today they lose their
+    per-device tokens too);
+  - how a desktop running an older VizGui behaves against a server that no
+    longer returns the shared token (it must get a clear "update this
+    desktop" error, not a silent failure).
 - **Step 2:** accept the shared token **only on connections accepted by the
   plain listener whose peer address is loopback** (`127.0.0.1` or `::1`), as
   determined by the socket, never by headers. Requests that arrive through a
@@ -151,32 +162,55 @@ must come with a fix for that path.
   hour at a time.
 - PINs are 6 digits, single-use, and rotated after each successful pairing.
 
-**Proposal (layered):**
+**Proposal (layered; revised):**
 
 1. **Per-client limiter**, keyed by the socket peer address: IPv4 /32, IPv6
    /64, the prefix a single host or SLAAC privacy addressing controls. Same
    curve as today, capped at 15 min. Proxy headers are never used (see §5).
-2. **Server-wide ceiling** for distributed guessing: at most 30 failed
-   attempts per 10 minutes across all clients. Beyond that, the server stops
-   accepting PIN attempts until the window rolls over.
-3. **Rotate the PIN after every 10 failed attempts server-wide.** An attacker
-   then never accumulates guesses against one PIN: each PIN gets at most 10
-   wrong guesses, a 10 in 10⁶ chance. A legitimate user just reads the new
-   PIN from the screen, or the QR updates itself (the dialog already
-   refreshes every 2 s). This is what lets the per-client limit be gentle
-   without weakening brute-force resistance.
-4. Keep existing protections: single-use PINs, generation counters that
+2. **No automatic PIN rotation on failures** (withdrawn from revision 1).
+   Rotating after N failures server-wide lets anyone on the LAN invalidate,
+   at will, the PIN and QR the user is about to type or scan, over and over:
+   a pairing denial of service that costs the attacker nothing. The PIN
+   still rotates after each successful pairing and on New PIN & QR, both of
+   which the user controls.
+3. **Pairing window.** PIN attempts are accepted only while pairing is open:
+   - for 10 minutes after the user opens Setup → Phone Remote or the QR on
+     the desktop, extended while that dialog stays open;
+   - on a headless server, for 10 minutes after start when it prints the
+     PIN, and whenever an admin desktop opens the server's pairing dialog.
+   Outside the window a PIN attempt gets "Pairing isn't open on the
+   computer" and is **not** counted, so there's nothing to exhaust and
+   nothing to guess most of the time.
+4. **Server-wide budget per window**, instead of a global lockout: at most
+   50 failed PINs per window across all clients. Beyond that, typed-PIN
+   pairing closes for the rest of the window, and the desktop dialog says
+   "Many wrong PINs from N addresses. Pairing is paused." with **Open again
+   (new PIN)**. The rotation happens only when the user asks for it. An
+   attacker's chance per window is at most 50 in 10⁶.
+5. **Later, optional: a QR secret separate from the PIN.** The QR carries a
+   high-entropy pairing secret (`#k=`, 128 bits) besides the PIN. It can't be
+   guessed, so it isn't subject to the budget, and a guessing flood can't
+   block QR pairing. Typed PINs and old `#p=` links keep working.
+   `remote.html` is served by the server, so no phone-side update is needed.
+6. Keep existing protections: single-use PINs, generation counters that
    cancel in-flight pairings, and constant-time comparison.
 
 What this changes:
 
-- An attacker with one address delays only themselves.
-- An attacker with many addresses (easy on IPv6, or by spoofing on a LAN)
-  hits the server-wide ceiling. A legitimate user sees the rotated PIN and
-  waits at most 10 minutes. That is a residual denial of service, bounded
-  and visible, versus up to an hour today.
-- **IP limiting is not identity:** NAT and shared Wi-Fi put several honest
-  phones behind one address. The per-client cap is mild for that reason.
+| Attacker | Effect |
+|---|---|
+| One address, any time | Delays only itself (per-client limiter) |
+| Many addresses, outside a pairing window | Nothing to attack; attempts are refused without counting |
+| Many addresses, during a window | Can pause typed-PIN pairing for that window. The pause is visible on the desktop, the user reopens with a new PIN, and QR pairing (with 5) is unaffected. Today the same attacker can block pairing for up to an hour at a time |
+
+**IP limiting is not identity:** NAT and shared Wi-Fi put several honest
+phones behind one address. The per-client cap is mild for that reason.
+
+**Compatibility:** the pairing window changes behaviour for anyone who pairs
+from a phone without opening the desktop dialog (for example, a PIN noted
+down earlier, or a headless server long after start). That is a decision for
+you (§8). A config switch `web.pairing_window: false` could keep today's
+always-open behaviour.
 
 The admin code (8 digits, never sent over the network; SPAKE2) keeps its
 own limiter, with the same per-client and global structure.
@@ -242,26 +276,28 @@ cookie-authenticated request.
 
 1. **Stage T1, no user-visible change:**
    - persist `last_used` with daily writes;
-   - add per-client and global pairing limits, and PIN rotation after 10
-     failures;
+   - add the per-client pairing limiter;
    - tie media tickets to device removal;
    - move `/api/scan` to POST.
 2. **Stage T2:** inactivity expiry (180 days), with the upgrade grace
    described above.
-3. **Stage T3:**
-   - per-device token for an admin desktop after New PIN & QR;
-   - then the shared token on loopback only;
-   - then remove `#t=`.
-4. **Stage T4** (with HTTPS): transport-tagged tokens, cookie sessions on
+3. **Stage T2b (user-visible):** the pairing window and the per-window
+   budget; later the separate QR secret.
+4. **Stage T3, design first:** write up the legacy-token migration (§3
+   Step 1 and its open questions) for approval. Only after it ships: the
+   shared token on loopback only, then remove `#t=`. Remote admin desktops
+   keep the shared token until then.
+5. **Stage T4** (with HTTPS, option A): transport-tagged tokens, cookie sessions on
    HTTPS, and the proxy listener.
 
 ## 8. Decisions for you
 
 1. An absolute token lifetime: none now (recommended), or 1 year.
-2. Retiring the shared token: approve Steps 1–3. Note this un-pairs
-   pre-v0.6.0 phones.
-3. Pairing limits: the per-client, global and rotate-after-10 values above,
-   or different numbers.
+2. Retiring the shared token: approve designing Step 1 first; Steps 2–3
+   follow only once it ships. Note they un-pair pre-v0.6.0 phones.
+3. Pairing limits: the per-client limiter, the pairing window (on by default,
+   or behind `web.pairing_window`), and the per-window budget of 50. No
+   automatic rotation.
 4. Cookies for the HTTPS remote despite the port-sharing caveat. The
    alternative is header tokens everywhere.
 5. Leave capability splitting (download and power) out for now.
