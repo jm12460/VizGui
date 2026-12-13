@@ -236,12 +236,19 @@ correct sign-in, even for `mount_smbfs`. So each check:
   never found such a share: mounting it again while mounted failed with
   "Mounted, but the /Volumes folder wasn't found". It now decodes once
   before comparing. Found by M7 in the first run.
-- **M5 and M6 passed wrong or missing passwords in the first run (open).**
-  That run's cleanup used `find_mount`, so the two oddly named shares from
-  M7 stayed mounted and their signed-in session was still open when M5
-  and M6 ran. That's the likely explanation, but not a proven one:
-  cached credentials (above) would give the same result. The checks
-  now tell the two apart; the next run decides. Not fixed until then.
+- **M5 and M6 passed wrong or missing passwords in the first run
+  (resolved in the isolated macOS CI environment).** That run's cleanup
+  used `find_mount`, so the two oddly named shares from M7 stayed mounted
+  and their signed-in session was still open when M5 and M6 ran. In the
+  second run, with cleanup that doesn't depend on `find_mount`, nothing
+  from the server was mounted before either check (`smbutil statshares
+  -a` listed no shares), and both were refused with error 80 (EAUTH),
+  "The server refused the user name or password". That strongly supports
+  the leftover-mount explanation, but doesn't prove it: the first run's
+  situation wasn't reproduced on purpose. This covers only a share served
+  by the runner itself through the test-only AllowLoopback helper. Sign-in
+  against a real NAS and sign-in windows in a session someone is watching
+  are still unverified (see "What still needs a real Mac").
 - **-5998 was unmapped (fixed).** `ENETFSNOSHARESAVAIL` is -5998 in
   `NetFS.h`, in public copies of the macOS 11.3 and 15.5 SDKs. `macos.py`
   used to map only -6003 under that name. -6003 is real, but it's a
@@ -254,9 +261,33 @@ correct sign-in, even for `mount_smbfs`. So each check:
   directories. On macOS, VizGui uses `~/Library`, so the workflow sets
   `HOME` to a temporary folder for every test step.
 
+## Results of the second run
+
+Run [49093208951](https://github.com/jm12460/VizGui/actions/runs/49093208951)
+(commit `3898752`) on macOS 15.8.3 and macOS 26.7.3, arm64. Both gave the
+same results:
+
+| Step | Result |
+|---|---|
+| Native checks | 16 passed (the -5998 check now passes normally) |
+| SMB and platform tests | 262 passed, 3 skipped |
+| Disposable SMB server (experimental) | 9 passed, 0 failed |
+| Full suite (informational) | 1251 passed, 26 failed, 58 skipped |
+
+- **M7:** both names mounted, and `find_mount` found them.
+- **M5 and M6:** both refused with error 80, with nothing from the server
+  mounted beforehand (see "Known findings").
+- **Which helper:** the live checks used the test-only AllowLoopback
+  helper. VizGui's own helper got "The server is unreachable" at both
+  addresses, because the share is served by the same Mac. VizGui's own
+  helper against a separate SMB server remains unverified.
+- **Full suite:** the same 26 failures as the first run, including the
+  nine below that need separate investigation. No new failures.
+
 ## Full-suite failures to look into (not yet investigated)
 
-The first run (macOS 15 and 26, identical) had 26 full-suite failures.
+The first and second runs (macOS 15 and 26, identical) each had the same
+26 full-suite failures.
 17 are Linux-only test assumptions (apt and Fedora installer tests,
 Linux-only source administration, MPRIS). These nine aren't obviously
 Linux-only and are left for separate work, outside the SMB changes:
