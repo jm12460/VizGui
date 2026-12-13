@@ -134,16 +134,36 @@ def powershell(script, params=None, timeout=120):
 
 # ---- Security log: what the server and the process table actually saw ----
 
-def event_mark():
-    """The newest Security log record id: events after it are new."""
-    return powershell("""
-$e = Get-WinEvent -LogName Security -MaxEvents 1 -ErrorAction SilentlyContinue
-Out-Json $(if ($e) { [long]$e.RecordId } else { 0 })
-""") or 0
-
-
 class LogBehind(RuntimeError):
     """The Security log hadn't caught up within the wait."""
+
+
+def event_mark(wait=30):
+    """Where a test's window starts in the Security log: the record of a
+    marker process started now. Windows writes events late, so taking just
+    the newest record lets things done before the test (a PowerShell sign-in,
+    the test's own cmdkey) land inside the window, as the fourth run showed;
+    waiting for the marker's own event means everything earlier is already
+    written. Raises LogBehind if it doesn't arrive within ``wait`` seconds."""
+    got = powershell("""
+$last = Get-WinEvent -LogName Security -MaxEvents 1 -ErrorAction SilentlyContinue
+$from = if ($last) { [long]$last.RecordId } else { 0 }
+$tag = 'vizgui-mark-' + [guid]::NewGuid().ToString('N')
+Start-Process -FilePath cmd.exe -ArgumentList ('/c rem ' + $tag) -WindowStyle Hidden -Wait
+$xp = "*[System[EventID=4688 and EventRecordID>$from]]"
+$deadline = (Get-Date).AddSeconds([int]$p.wait)
+$mark = $null
+while (-not $mark -and (Get-Date) -le $deadline) {
+    foreach ($e in @(Get-WinEvent -LogName Security -FilterXPath $xp -ErrorAction SilentlyContinue)) {
+        if ($e.ToXml().Contains($tag)) { $mark = [long]$e.RecordId }
+    }
+    if (-not $mark) { Start-Sleep -Milliseconds 500 }
+}
+Out-Json $mark
+""", {"wait": int(wait)}, timeout=wait + 90)
+    if not got:
+        raise LogBehind(f"the Security log hadn't caught up after {wait} s")
+    return int(got)
 
 
 def events_since(mark, ids=(4624, 4625, 4688), wait=30):

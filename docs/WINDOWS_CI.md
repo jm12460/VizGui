@@ -245,10 +245,21 @@ So:
     Guest account;
   - no process created during the live step had a password in its command
     line (267 on 2022, 291 on 2025).
-- **The Security log lags behind.** In the third run most checks read it
-  before Windows had written the sign-in events, so W1 and W7 reported "no
-  network logon" although they had connected. Each query now waits for a
-  marker process's own event first; events are written in order.
+- **The Security log lags behind, at both ends of a test.** In the third
+  run checks read it before Windows had written the sign-in events, so W1
+  and W7 reported "no network logon" although they had connected. In the
+  fourth, events from just *before* a test landed inside its window: W2
+  counted PowerShell's own sign-in as VizGui's, and W1 on 2025 counted the
+  test's own `cmdkey` as a process VizGui started. Both the start mark and
+  the end of each window are now a marker process's own 4688 event, waited
+  for; events are written in order, so each window holds exactly what
+  happened in between.
+- **Fourth run, from the server's log:** W1 one network logon for
+  `vizsmbci`, W7/W8 one for `vizci-josé` per share, W6 one refusal with
+  `0xc000006a` (wrong password), on both runners. Over the whole live step:
+  7 sign-ins as `vizsmbci`, 4 as `vizci-josé`, 1 refused wrong password,
+  1 refused guest. "No user name" produced no logon event at all: on its
+  own machine, Windows used the runner account's existing logon.
 - **Full suite on Windows (informational, not investigated):** 143 failures
   on both runners, 31 not obviously Linux-only (path separators in history
   and library tests, layout sizes, update instructions, folder pickers).
