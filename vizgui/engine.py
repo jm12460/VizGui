@@ -673,27 +673,32 @@ class Engine:
         else:
             self._run(lambda: self.active.seek_to(secs), lambda _: self.poll_cast())
 
+    # Next/Previous pick the file themselves (the show's order in the library,
+    # else the folder's) rather than stepping the player's playlist: that holds
+    # only what was queued, which can be just this episode when each episode
+    # has its own folder, and stepping past it restarts it. The player's own
+    # skip is only for something VizGui didn't start.
     def go_next(self):
         if self._observer_blocked():
             return
         self._fallback_disallowed = True
-        if self.active.native_skip():
-            self._run(lambda: self.active.skip(1), lambda _: self.poll_cast())
-        elif self._now_path:
+        if self._now_path:
             nxt = media.next_file(self._now_path)
             if nxt:
                 self.cast(nxt)
+        elif self.active.native_skip():
+            self._run(lambda: self.active.skip(1), lambda _: self.poll_cast())
 
     def go_prev(self):
         if self._observer_blocked():
             return
         self._fallback_disallowed = True
-        if self.active.native_skip():
-            self._run(lambda: self.active.skip(-1), lambda _: self.poll_cast())
-        elif self._now_path:
+        if self._now_path:
             prv = media.prev_file(self._now_path)
             if prv:
                 self.cast(prv)
+        elif self.active.native_skip():
+            self._run(lambda: self.active.skip(-1), lambda _: self.poll_cast())
 
     # ---- transport ----
     def rewind(self):

@@ -16,7 +16,7 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from .. import smb
 from .base import find_tool, has_tool
@@ -71,13 +71,22 @@ def find_mount(server, share):
         return None
     sv, sh = server.lower(), share.lower()
     for line in out.splitlines():
-        # //[user@]server/share on /Volumes/<name> (smbfs, ...)
-        m = re.match(r"//(?:[^@/]+@)?([^/]+)/(\S+) on (.+?) \(", line)
-        if m and m.group(1).lower() == sv and m.group(2).lower() == sh:
+        m = _MOUNT_LINE.match(line)
+        if not m:
+            continue
+        # mount prints the server and share URL-encoded ("My%20Media",
+        # "%D0%92..." for non-ASCII, "%25" for a literal "%"): decode once.
+        if unquote(m.group(1)).lower() == sv and unquote(m.group(2)).lower() == sh:
             path = m.group(3)
             if os.path.isdir(path):
                 return path
     return None
+
+
+# //[user@]server/share on <mountpoint> (smbfs, ...). The mountpoint is
+# printed as is and may itself contain " (", so the options are the last
+# parenthesised group on the line.
+_MOUNT_LINE = re.compile(r"//(?:[^@/]+@)?([^/\s]+)/(\S+) on (.+) \([^()]*\)$")
 
 
 _HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_netfs_mount.py")
@@ -89,7 +98,10 @@ _MOUNT_ERRORS = {
     13: "The server refused access to this share",                 # EACCES
     1: "The server refused access to this share",                  # EPERM
     2: "The server has no share by that name",                     # ENOENT
-    -6003: "The server has no share by that name",                 # ENETFSNOSHARESAVAIL
+    # Signed in, but no shares available: NetFS's own code (defined in
+    # NetFS.h) and NetAuth's (NetAuthErrors.h, listed in NetFS.h's comment).
+    -5998: "The server has no share by that name",                 # ENETFSNOSHARESAVAIL
+    -6003: "The server has no share by that name",                 # kNetAuthErrorNoSharesAvailable
     60: "The server didn't answer in time",                        # ETIMEDOUT
     61: "The server refused the connection",                       # ECONNREFUSED
     64: "The server is unreachable",                               # EHOSTDOWN

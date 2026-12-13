@@ -1,0 +1,127 @@
+name: macOS native checks
+
+# Runs VizGui's macOS code against real macOS on GitHub-hosted runners: the
+# NetFS/CoreFoundation bindings, the SMB mount helper process, SDK constants,
+# and (optionally) mounts of a disposable share served by the runner itself.
+# See docs/MACOS_CI.md for what this does and doesn't verify.
+#
+# Started by hand only (Actions -> macOS native checks -> Run workflow). It
+# builds, uploads and publishes nothing: read-only token, no secrets, no
+# artifacts, no caches. Results are in each job's summary and log.
+on:
+  workflow_dispatch:
+    inputs:
+      disposable_smb_server:
+        description: "Also turn on macOS file sharing on the runner with a throwaway account and mount it (experimental)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: ${{ matrix.runner }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]        # Apple Silicon (arm64) images
+        python: ["3.12"]
+    env:
+      QT_QPA_PLATFORM: offscreen
+      RUNNER_LABEL: ${{ matrix.runner }}, Python ${{ matrix.python }}
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      # A fresh virtual environment, and for the test steps a fresh HOME:
+      # on macOS VizGui keeps its files under ~/Library, which the test
+      # suite's XDG isolation doesn't redirect.
+      - name: Install VizGui in a fresh virtual environment
+        run: |
+          sw_vers; uname -m; python --version
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --upgrade pip
+          "$RUNNER_TEMP/venv/bin/python" -m pip install -e ".[dev]"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/home" "$RUNNER_TEMP/reports"
+          {
+            echo "REPORTS=$RUNNER_TEMP/reports"
+            echo "TEST_HOME=$RUNNER_TEMP/home"
+            echo "VIZGUI_NATIVE_REPORT=$RUNNER_TEMP/observations.jsonl"
+          } >> "$GITHUB_ENV"
+
+      # Must pass. Runs before the SMB server exists: one check needs port
+      # 445 closed.
+      - name: Native macOS checks (NetFS, CoreFoundation, helper process)
+        timeout-minutes: 10
+        run: >
+          env HOME="$TEST_HOME" VIZGUI_MACOS_NATIVE=1
+          python -m pytest -v -rA -p no:cacheprovider -o faulthandler_timeout=120
+          tests/test_macos_native.py
+          --junitxml="$REPORTS/native.xml"
+
+      # Must pass: pure logic, written to run on any OS.
+      - name: SMB and platform tests
+        if: success() || failure()
+        timeout-minutes: 10
+        run: >
+          env HOME="$TEST_HOME"
+          python -m pytest -q -rfEs -p no:cacheprovider
+          tests/test_smb_validation.py tests/test_smb_credentials.py tests/test_smb_macos.py
+          tests/test_smb_windows.py tests/test_platforms.py tests/test_static_guards.py
+          --junitxml="$REPORTS/smb.xml"
+
+      # Experimental from here to "Stop": if file sharing can't be set up on
+      # this runner, the start step records an environment limitation and
+      # the live tests don't run; neither counts as a pass or a failure.
+      - name: Start a disposable SMB server (macOS file sharing, throwaway account)
+        id: smbserver
+        if: (success() || failure()) && inputs.disposable_smb_server
+        continue-on-error: true
+        timeout-minutes: 5
+        run: bash .github/macos/smb-server.sh start
+
+      - name: Mount the disposable share with VizGui (experimental)
+        if: (success() || failure()) && steps.smbserver.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 15
+        run: >
+          env HOME="$TEST_HOME" VIZGUI_MACOS_LIVE_SMB=1
+          python -m pytest -v -rA -p no:cacheprovider -o faulthandler_timeout=120
+          tests/test_macos_live_smb.py
+          --junitxml="$REPORTS/live.xml"
+
+      - name: Stop the disposable SMB server
+        if: always() && inputs.disposable_smb_server
+        timeout-minutes: 5
+        run: bash .github/macos/smb-server.sh stop
+
+      # Informational: the suite was written on Linux and parts of it assume
+      # Linux. The summary sorts failures by likely cause.
+      - name: Full test suite (informational)
+        if: success() || failure()
+        continue-on-error: true
+        timeout-minutes: 20
+        run: >
+          env HOME="$TEST_HOME"
+          python -m pytest -q -rfE -p no:cacheprovider -o faulthandler_timeout=300
+          --junitxml="$REPORTS/full.xml"
+
+      - name: Summary
+        if: always()
+        env:
+          SMB_SERVER_REQUESTED: ${{ inputs.disposable_smb_server }}
+        run: python .github/macos/report.py "$REPORTS" "$VIZGUI_NATIVE_REPORT" | tee -a "$GITHUB_STEP_SUMMARY"

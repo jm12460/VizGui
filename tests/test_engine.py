@@ -262,6 +262,70 @@ def test_on_ended_clears_when_no_next():
     assert e._now_path is None and e._media == {"audio": [], "subs": [], "chapters": []}
 
 
+class SkipCountingTarget(FakeTarget):
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.skips = []
+
+    def skip(self, d):
+        self.skips.append(d)
+        return True, ""
+
+
+def _vlc_engine(now_path):
+    """VLC over HTTP (native playlist) playing ``now_path``."""
+    e, _, _ = make_engine()
+    e.targets["vlc"] = SkipCountingTarget(native=True)
+    e.target = "vlc"; e.active = e.targets["vlc"]; e._now_path = now_path
+    return e
+
+
+def _cast_patches(nxt=None, prv=None):
+    return (mock.patch.object(E.history, "record"),
+            mock.patch.object(E.history, "set_current"),
+            mock.patch.object(E.probe, "probe",
+                              return_value={"audio": [], "subs": [], "chapters": []}),
+            mock.patch.object(E.media, "folder_queue", side_effect=lambda p: [p]),
+            mock.patch.object(E.media, "next_file", return_value=nxt),
+            mock.patch.object(E.media, "prev_file", return_value=prv))
+
+
+def test_next_plays_the_next_episode_not_the_players_playlist():
+    """Regression: with one folder per episode VLC's playlist held only the
+    current episode, and Next restarted it."""
+    e = _vlc_engine("/m/S28E01/S28E01.mkv")
+    patches = _cast_patches(nxt="/m/S28E02/S28E02.mkv")
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5]:
+        e.go_next()
+    assert e.active.skips == []
+    assert e.active.started[0] == "/m/S28E02/S28E02.mkv"
+    assert e._now_path == "/m/S28E02/S28E02.mkv"
+
+
+def test_previous_plays_the_previous_episode():
+    e = _vlc_engine("/m/S28E02/S28E02.mkv")
+    patches = _cast_patches(prv="/m/S28E01/S28E01.mkv")
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5]:
+        e.go_prev()
+    assert e.active.skips == [] and e.active.started[0] == "/m/S28E01/S28E01.mkv"
+
+
+def test_next_on_the_last_episode_does_nothing():
+    e = _vlc_engine("/m/S28E10/S28E10.mkv")
+    patches = _cast_patches(nxt=None)
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5]:
+        e.go_next()
+    assert e.active.skips == [] and e.active.started is None
+    assert e._now_path == "/m/S28E10/S28E10.mkv"
+
+
+def test_players_own_skip_only_for_something_vizgui_didnt_start():
+    e = _vlc_engine(None)
+    e.go_next()
+    e.go_prev()
+    assert e.active.skips == [1, -1] and e.active.started is None
+
+
 def test_tick_advances_position():
     e, _, _ = make_engine()
     e._np_playing = True; e._np_dur = 100; e._np_pos = 5

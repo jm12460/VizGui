@@ -102,7 +102,7 @@ def test_ipv6_and_reserved_characters_are_encoded(no_mount, tmp_path):
 
 
 @pytest.mark.parametrize("code, words", [
-    (80, "user name or password"), (2, "no share"), (-6003, "no share"),
+    (80, "user name or password"), (2, "no share"), (-5998, "no share"), (-6003, "no share"),
     (65, "unreachable"), (-128, "password"), (12345, "error 12345"),
     ("no-netfs", "NetFS"), ("native-error", "error native-error"),
 ])
@@ -134,6 +134,86 @@ def test_existing_mount_is_reused_without_starting_the_helper(tmp_path):
             mock.patch.object(macos.subprocess, "Popen") as popen:
         assert macos.mount_share("nas", "media", password=SECRET) == str(tmp_path)
     popen.assert_not_called()
+
+
+# find_mount against ``mount`` output in the format macOS 15 and 26 printed
+# on the GitHub runners: server and share URL-encoded, the mountpoint as is.
+MOUNT_TABLE = "\n".join([
+    "/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)",
+    "devfs on /dev (devfs, local, nobrowse)",
+    "//vizsmbci@192.168.64.7/vizgui-media on /Volumes/vizgui-media "
+    "(smbfs, nodev, nosuid, mounted by runner)",
+    "//vizsmbci@192.168.64.7/VizGui%20Media%20CI on /Volumes/VizGui Media CI "
+    "(smbfs, nodev, nosuid, mounted by runner)",
+    "//vizsmbci@192.168.64.7/%D0%92%D0%B8%D0%B4%D0%B5%D0%BE%20CI on /Volumes/Видео CI "
+    "(smbfs, nodev, nosuid, mounted by runner)",
+    "//u@nas/100%25%20Media on /Volumes/100% Media (smbfs, nodev, nosuid, mounted by u)",
+    "//u@nas/a%2520b on /Volumes/a%20b (smbfs, nodev, nosuid, mounted by u)",
+    "//u@nas/Kids%20%26%20Films on /Volumes/Kids & Films (smbfs, nodev, nosuid, mounted by u)",
+    "//u@nas/C++%20Media on /Volumes/C++ Media (smbfs, nodev, nosuid, mounted by u)",
+    "//u@nas/Media%20(2) on /Volumes/Media (2) (smbfs, nodev, nosuid, mounted by u)",
+    "//u@nas/Media%202 on /Volumes/Media 2 (smbfs, nodev, nosuid, mounted by u)",
+    "//u@nas/Media2 on /Volumes/Media2 (smbfs, nodev, nosuid, mounted by u)",
+    "//u@nas-a/Shows on /Volumes/Shows (smbfs, nodev, nosuid, mounted by u)",
+    "//u@nas-b/Shows on /Volumes/Shows-1 (smbfs, nodev, nosuid, mounted by u)",
+    "//GUEST:@10.0.0.5/Public on /Volumes/Public (smbfs, nodev, nosuid, mounted by u)",
+    "//10.0.0.6/Open on /Volumes/Open (smbfs, nodev, nosuid, mounted by u)",
+])
+
+
+@pytest.fixture
+def mount_table():
+    """``mount`` prints MOUNT_TABLE; every mountpoint in it exists."""
+    with mock.patch.object(macos.subprocess, "run",
+                           return_value=mock.Mock(stdout=MOUNT_TABLE)), \
+            mock.patch.object(macos.os.path, "isdir", return_value=True):
+        yield
+
+
+@pytest.mark.parametrize("server,share,path", [
+    ("192.168.64.7", "vizgui-media", "/Volumes/vizgui-media"),
+    ("192.168.64.7", "VizGui Media CI", "/Volumes/VizGui Media CI"),     # spaces
+    ("192.168.64.7", "Видео CI", "/Volumes/Видео CI"),                   # non-ASCII
+    ("192.168.64.7", "видео ci", "/Volumes/Видео CI"),                   # SMB names ignore case
+    ("nas", "100% Media", "/Volumes/100% Media"),                        # literal %
+    ("nas", "a%20b", "/Volumes/a%20b"),                                  # literal "%20"
+    ("nas", "Kids & Films", "/Volumes/Kids & Films"),                    # encoded reserved char
+    ("nas", "C++ Media", "/Volumes/C++ Media"),                          # "+" isn't a space
+    ("nas", "Media (2)", "/Volumes/Media (2)"),                          # " (" in the mountpoint
+    ("nas", "Media 2", "/Volumes/Media 2"),
+    ("nas", "Media2", "/Volumes/Media2"),
+    ("nas-a", "Shows", "/Volumes/Shows"),                                # same share, two servers
+    ("nas-b", "Shows", "/Volumes/Shows-1"),
+    ("10.0.0.5", "Public", "/Volumes/Public"),                           # guest
+    ("10.0.0.6", "Open", "/Volumes/Open"),                               # no user
+])
+def test_find_mount_decodes_the_names_mount_prints(mount_table, server, share, path):
+    assert macos.find_mount(server, share) == path
+
+
+@pytest.mark.parametrize("server,share", [
+    ("192.168.64.7", "VizGui%20Media%20CI"),   # decoded once: the encoded form isn't the name
+    ("nas", "a b"),                            # "a%2520b" is the share "a%20b"
+    ("nas", "100%25 Media"),
+    ("nas", "C   Media"),
+    ("nas", "Media"),                          # prefix of other shares
+    ("nas", "Media (3)"),
+    ("nas", "Kids"),
+    ("nas", "Shows"),                          # only on nas-a and nas-b
+    ("nas-c", "Shows"),
+    ("nas-a.local", "Shows"),
+    ("192.168.64", "vizgui-media"),
+    ("192.168.64.70", "vizgui-media"),
+    ("vizsmbci", "vizgui-media"),              # the user isn't the server
+    ("dev", "disk3s1s1"),                      # not an SMB mount
+])
+def test_find_mount_matches_server_and_share_exactly(mount_table, server, share):
+    assert macos.find_mount(server, share) is None
+
+
+def test_find_mount_needs_the_mountpoint_to_exist(mount_table):
+    with mock.patch.object(macos.os.path, "isdir", return_value=False):
+        assert macos.find_mount("192.168.64.7", "VizGui Media CI") is None
 
 
 def test_timeout_kills_the_helper_and_keeps_the_share_claimed_until_it_exits(no_mount):
