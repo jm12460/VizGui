@@ -330,7 +330,7 @@ def test_unknown_share_is_reported_as_missing(fresh, calls):
     with pytest.raises(RuntimeError) as err:
         windows.mount_share(fresh, "vizgui-ci-missing", user=USER, password=PASSWORD, timeout=60)
     observe("live: unknown share", host=fresh, codes=codes(calls), message=str(err.value))
-    assert "no share by that name" in str(err.value)
+    assert str(err.value) == windows._WNET_ERRORS[67]       # "The server or share wasn't found"
 
 
 def test_w13_ipv6_loopback(calls):

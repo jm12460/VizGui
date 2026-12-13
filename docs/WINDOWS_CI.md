@@ -165,7 +165,7 @@ So:
 | No user name | Windows signs in as the account VizGui runs under; recorded which account the server saw | 4624/4625 (recorded) |
 | W5 | Guest: what Windows returns (the runner's server has no guest access) | Code (recorded, must be mapped) |
 | W7, W8 | Non-ASCII account name; password with `/`, Cyrillic and `*`; share names with a space and Cyrillic | Code 0, marker, 4624 + connection as that account |
-| Unknown share | "No share by that name" | Message |
+| Unknown share | "The server or share wasn't found" (error 67) | Message |
 | W13 | IPv6 loopback (`::1`) | Code 0, marker |
 | W11a | VizGui stops waiting after 1 ms; Windows connects anyway; the next attempt reuses it without a call | Code 0 late, no new call |
 | Concurrent | Two callers, one share: one call, both get the path | One call |
@@ -185,6 +185,19 @@ So:
   W11c).
 - **The rest:** signing out and back in (W15), the phone remote's address
   on a real LAN (W16), and the desktop app staying responsive.
+
+## Known findings
+
+- **Error 67 isn't only "no such share" (fixed).** In the first run, both
+  Windows Server 2022 and 2025 returned 67 (`ERROR_BAD_NET_NAME`) for a
+  server name that doesn't resolve (at once) and for a server that never
+  answers (after about 21 s). VizGui said "The server has no share by that
+  name", which was wrong for a missing server; it now says "The server or
+  share wasn't found". Whether Windows 11 returns 53 instead is still to
+  be seen on a PC.
+- **`linux.py` and `macos.py` didn't import on Windows (fixed).** `pty`
+  needs `termios`, which Windows Python lacks; only the cross-platform
+  tests were affected, not the app.
 
 ## Known limits of this setup
 
