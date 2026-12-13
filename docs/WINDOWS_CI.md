@@ -178,6 +178,34 @@ So:
 | Concurrent | Two callers, one share: one call, both get the path | One call |
 | Command lines | No process created during the live step had a password in its command line | 4688 |
 
+## Results of the fifth run (first fully green)
+
+Run [49159555673](https://github.com/jm12460/VizGui/actions/runs/49159555673)
+(commit `6e18cd5`) on Windows Server 2022 (build 20348) and Windows Server
+2025 (build 26100), x64, Python 3.12:
+
+| Step | 2022 | 2025 |
+|---|---|---|
+| Native checks | 12 passed | 12 passed |
+| SMB and platform tests | 247 passed, 19 skipped (Linux/macOS-only) | the same |
+| Disposable SMB server (experimental) | 16 passed | 15 passed, 1 skipped |
+| Full suite (informational) | 1151 passed, 123 failed, 103 skipped | the same |
+
+- **The 2025 skip** is W11a: Windows had already connected when VizGui's
+  1 ms deadline passed, so the check couldn't happen and said so. It passed
+  on 2022 in this run and on both runners in the third and fourth.
+- **Setup:** every name of the runner signed in (127.0.0.1, `localhost`,
+  the computer name, two IPv4 addresses, `::1`), and Windows kept two of
+  them apart.
+- **Confirmed by the server's Security log**, on both runners: W1 one
+  network logon for `vizsmbci`; W7/W8 one for `vizci-josé` per share; W6 one
+  refusal, `0xc000006a` (wrong password); W2 no logon at all. Over the whole
+  live step: 7 sign-ins as `vizsmbci`, 4 as `vizci-josé`, 1 refused wrong
+  password, 1 refused guest.
+- **No password in any command line:** 305 processes on 2022, 308 on 2025.
+- **Still open, outside the SMB work:** the full suite's failures on
+  Windows, listed below for separate investigation.
+
 ## What still needs a Windows 11 PC
 
 - **Windows 11 24H2 as the client.** The runners are Windows Server, whose
