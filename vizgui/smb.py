@@ -9,6 +9,8 @@ executable source or command lines from these values. Error messages name
 the field, never its value, so they are safe to show and log.
 """
 import ipaddress
+import threading
+import time
 import unicodedata
 
 MAX_SERVER = 253          # a DNS name
@@ -176,3 +178,56 @@ def url_share_lenient(share):
     characters that would otherwise change the URL's meaning ('%', '#', '?').
     Every share name that worked before is passed exactly as before."""
     return share.replace("%", "%25").replace("#", "%23").replace("?", "%3F")
+
+
+# ---- one native connection attempt per share at a time ----
+# Windows and macOS mount through calls VizGui cannot cancel once started
+# (WNetAddConnection2W, NetFSMountURLSync). A caller stops waiting at its
+# deadline, but the attempt it started keeps running until the OS gives up.
+# Tracking attempts per share means a second caller waits for that attempt
+# (bounded by its own deadline) instead of starting another one behind it, so
+# an unresponsive server can never pile up blocked attempts.
+_attempts_lock = threading.Lock()
+_attempts = {}
+
+
+class ShareBusy(TimeoutError):
+    """An earlier connection attempt to the same share is still running."""
+
+
+class Attempt:
+    def __init__(self, key):
+        self.key = key
+        self._done = threading.Event()
+
+    def finished(self):
+        return self._done.is_set()
+
+    def wait(self, timeout):
+        return self._done.wait(timeout)
+
+    def finish(self):
+        """Mark this attempt over (the native call returned, or the helper
+        process it ran in has exited). Safe to call more than once."""
+        self._done.set()
+        with _attempts_lock:
+            if _attempts.get(self.key) is self:
+                del _attempts[self.key]
+
+
+def claim_attempt(server, share, deadline):
+    """Become the one attempt for this share, waiting until ``deadline``
+    (time.monotonic()) for an earlier attempt to end. Raises ShareBusy if it
+    is still running then. The caller must call finish() on the result."""
+    key = (server.lower(), share.lower())
+    while True:
+        with _attempts_lock:
+            earlier = _attempts.get(key)
+            if earlier is None or earlier.finished():
+                mine = Attempt(key)
+                _attempts[key] = mine
+                return mine
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not earlier.wait(remaining):
+            raise ShareBusy("An earlier attempt to connect to this share is still "
+                            "running. Try again in a moment.")

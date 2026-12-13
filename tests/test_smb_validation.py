@@ -138,19 +138,22 @@ def test_smb_dialog_refuses_unsafe_values_and_stays_open():
     ("nas", "a/b"),
 ])
 def test_platform_mount_refuses_before_any_os_call(module, server, share):
-    run = mock.Mock(return_value=OK)
+    run, popen = mock.Mock(return_value=OK), mock.Mock()
     with mock.patch.object(module.subprocess, "run", run), \
+            mock.patch.object(module.subprocess, "Popen", popen), \
             mock.patch.object(module.os.path, "isdir", return_value=False), \
             mock.patch.object(module, "find_mount", return_value=None):
         with pytest.raises(smb.SmbInputError):
             module.mount_share(server, share, user="u", password="p")
     run.assert_not_called()
+    popen.assert_not_called()
 
 
 @pytest.mark.parametrize("module", [linux, macos, windows])
 def test_platform_mount_refuses_line_breaks_in_credentials(module):
-    run = mock.Mock(return_value=OK)
+    run, popen = mock.Mock(return_value=OK), mock.Mock()
     with mock.patch.object(module.subprocess, "run", run), \
+            mock.patch.object(module.subprocess, "Popen", popen), \
             mock.patch.object(module.os.path, "isdir", return_value=False), \
             mock.patch.object(module, "find_mount", return_value=None):
         for creds in ({"password": "line1\nline2"}, {"user": "u\nPASS"},
@@ -158,6 +161,7 @@ def test_platform_mount_refuses_line_breaks_in_credentials(module):
             with pytest.raises(smb.SmbInputError):
                 module.mount_share("nas", "media", **creds)
     run.assert_not_called()
+    popen.assert_not_called()
 
 
 def test_linux_gio_input_is_unchanged_for_valid_values():

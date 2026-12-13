@@ -427,13 +427,7 @@ def test_macos_hw_encode_videotoolbox():
     assert a and "h264_videotoolbox" in a[1]
 
 
-def test_macos_mount_share_via_osascript():
-    with mock.patch.object(macos.subprocess, "run",
-                           return_value=types.SimpleNamespace(returncode=0, stdout="", stderr="")) as run, \
-         mock.patch.object(macos, "find_mount", side_effect=[None, "/Volumes/media"]):
-        assert macos.mount_share("nas", "media", user="u", password="p") == "/Volumes/media"
-    call = run.call_args.args[0]
-    assert call[0] == "osascript" and "mount volume" in call[2] and "smb://" in call[2]
+# macOS mounting (NetFS helper, no osascript): tests/test_smb_macos.py
 
 
 def test_macos_find_mount_matches_server_and_share():
