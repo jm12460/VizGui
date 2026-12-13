@@ -134,8 +134,6 @@ def test_mount_call_takes_seven_arguments():
     assert _top_level_params(_netfs_headers(), "NetFSMountURLSync") == 7
 
 
-@pytest.mark.xfail(strict=True, reason="known: macos.py doesn't map -5998 (ENETFSNOSHARESAVAIL "
-                   "in NetFS.h). Fixed separately; remove this marker with the fix")
 def test_no_shares_error_constant_matches_the_sdk():
     m = re.search(r"#define\s+ENETFSNOSHARESAVAIL\s+\(?\s*(-\s*\d+)", _netfs_headers())
     assert m, "ENETFSNOSHARESAVAIL not defined in the NetFS headers"

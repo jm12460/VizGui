@@ -89,7 +89,10 @@ _MOUNT_ERRORS = {
     13: "The server refused access to this share",                 # EACCES
     1: "The server refused access to this share",                  # EPERM
     2: "The server has no share by that name",                     # ENOENT
-    -6003: "The server has no share by that name",                 # ENETFSNOSHARESAVAIL
+    # Signed in, but no shares available: NetFS's own code (defined in
+    # NetFS.h) and NetAuth's (NetAuthErrors.h, listed in NetFS.h's comment).
+    -5998: "The server has no share by that name",                 # ENETFSNOSHARESAVAIL
+    -6003: "The server has no share by that name",                 # kNetAuthErrorNoSharesAvailable
     60: "The server didn't answer in time",                        # ETIMEDOUT
     61: "The server refused the connection",                       # ECONNREFUSED
     64: "The server is unreachable",                               # EHOSTDOWN

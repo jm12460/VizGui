@@ -102,7 +102,7 @@ def test_ipv6_and_reserved_characters_are_encoded(no_mount, tmp_path):
 
 
 @pytest.mark.parametrize("code, words", [
-    (80, "user name or password"), (2, "no share"), (-6003, "no share"),
+    (80, "user name or password"), (2, "no share"), (-5998, "no share"), (-6003, "no share"),
     (65, "unreachable"), (-128, "password"), (12345, "error 12345"),
     ("no-netfs", "NetFS"), ("native-error", "error native-error"),
 ])

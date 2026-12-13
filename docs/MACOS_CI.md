@@ -57,7 +57,7 @@ Each job's summary has three parts:
 | Frameworks and symbols | macOS run | The helper's own `ctypes` bindings load CoreFoundation and NetFS. Every function and data symbol it uses resolves |
 | M14 option keys | SDK header | `kNAUIOptionKey`="UIOption", `kNAUIOptionNoUI`="NoUI", `kNetFSUseGuestKey`="Guest" in `NetFS.h`, and the helper uses those literals |
 | Call signature | SDK header | `NetFSMountURLSync` takes 7 parameters |
-| "No shares" codes | SDK header | -6003 (`kNetAuthErrorNoSharesAvailable`, listed in `NetFS.h`'s error comment) is mapped. -5998 (`ENETFSNOSHARESAVAIL`, defined in `NetFS.h`) isn't yet; that check is marked "expected to fail" until the separate fix lands |
+| "No shares" codes | SDK header | Both are mapped: -5998 (`ENETFSNOSHARESAVAIL`, defined in `NetFS.h`) and -6003 (`kNetAuthErrorNoSharesAvailable`, listed in `NetFS.h`'s error comment) |
 | Other result codes | SDK header, macOS run | `userCanceledErr` = -128 from the SDK. The errno values VizGui maps (80, 13, 1, 2, 60, 61, 64, 65, 17) checked against this system |
 | CoreFoundation | macOS run | Round trip through the helper's bindings: CFString, type IDs, a dictionary with the CF callbacks. `CFURLCreateWithString` accepts every URL shape VizGui builds (IPv6, Unicode, `#%?`, domain;user) |
 | Helper launch | macOS run | The real helper starts as `python -I -S` from a virtual environment, reaches NetFS and answers with a code. Tested against a closed port; it doesn't hang and doesn't echo the password |
@@ -207,18 +207,14 @@ runner:
 
 ## Known findings
 
-- **-5998 isn't mapped.** `ENETFSNOSHARESAVAIL` is -5998 in `NetFS.h`, in
-  public copies of the macOS 11.3 and 15.5 SDKs. `macos.py` maps -6003 under
-  that name. -6003 is real, but it's a different code:
-  `kNetAuthErrorNoSharesAvailable`, from NetAuth's `NetAuthErrors.h`. That
-  header isn't in the public SDK, but `NetFS.h` lists it in its error
-  comment. Both mean "signed in, but no shares are available".
-  - The fix is separate: map -5998 to the same message, keep -6003 with its
-    correct name, and add a regression test.
-  - Until it lands, the native check for -5998 is marked "expected to fail"
-    (strict). Remove that marker together with the fix.
-  - Which code macOS actually returns for an unknown share is recorded by
-    the live "unknown share" check.
+- **-5998 was unmapped (fixed).** `ENETFSNOSHARESAVAIL` is -5998 in
+  `NetFS.h`, in public copies of the macOS 11.3 and 15.5 SDKs. `macos.py`
+  used to map only -6003 under that name. -6003 is real, but it's a
+  different code: `kNetAuthErrorNoSharesAvailable`, from NetAuth's
+  `NetAuthErrors.h`. That header isn't in the public SDK, but `NetFS.h`
+  lists it in its error comment. Both mean "signed in, but no shares are
+  available", and both are now mapped. Which code macOS actually returns
+  for an unknown share is recorded by the live "unknown share" check.
 - **Test isolation on macOS:** `tests/conftest.py` redirects only the XDG
   directories. On macOS, VizGui uses `~/Library`, so the workflow sets
   `HOME` to a temporary folder for every test step.
