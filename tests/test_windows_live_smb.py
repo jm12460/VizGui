@@ -334,7 +334,13 @@ def test_no_user_name_windows_uses_the_signed_in_account(fresh, calls):
     observe("live: no credentials", host=fresh, codes=codes(calls), message=message,
             seconds=round(time.monotonic() - start, 1), signed_in_as=seen,
             runner_user=os.environ.get("USERNAME"))
-    assert codes(calls) and codes(calls)[0] in windows._WNET_ERRORS or message == "mounted"
+    # Seen on both runners: Windows connects as the runner's account (code 0)
+    # but the share won't let it read, which VizGui reports as such.
+    assert len(calls) == 1
+    if codes(calls) == [0]:
+        assert message in ("mounted", "Connected, but the share's folder isn't accessible")
+    else:
+        assert codes(calls)[0] in windows._WNET_ERRORS and message == windows._WNET_ERRORS[codes(calls)[0]]
 
 
 def test_w5_guest(fresh, calls):
@@ -455,11 +461,16 @@ def test_two_callers_for_one_share_make_one_call(fresh, calls):
 def test_zz_no_command_line_carried_a_password():
     """Every process created while these tests ran, PowerShell's
     New-SmbMapping checks included: none had a password in its command line."""
-    rows = events_since(_start["mark"], ids=(4688,))
+    rows = events_since(_start["mark"], ids=(4624, 4625, 4688))
     audited = command_lines_recorded(rows)
     count = command_lines_with_a_password(rows)
+    signins = {}
+    for r in rows:
+        if r["id"] in (4624, 4625):
+            key = f"{r['id']} {r['data'].get('TargetUserName')} type {r['data'].get('LogonType')}"
+            signins[key] = signins.get(key, 0) + 1
     observe("live: command lines", processes=sum(r["id"] == 4688 for r in rows),
-            command_lines_audited=audited, with_a_password=count)
+            command_lines_audited=audited, with_a_password=count, signins=signins)
     if not audited:
         pytest.fail("process command lines weren't recorded, so this can't be checked")
     assert count == 0

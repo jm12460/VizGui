@@ -142,19 +142,45 @@ Out-Json $(if ($e) { [long]$e.RecordId } else { 0 })
 """) or 0
 
 
-def events_since(mark, ids=(4624, 4625, 4688)):
-    """[{id, record, data: {name: value}}] for Security events after ``mark``."""
-    rows = powershell("""
-$ids = ($p.ids | ForEach-Object { "EventID=$([int]$_)" }) -join ' or '
-$xp = "*[System[($ids) and EventRecordID>$([long]$p.mark)]]"
-$ev = @(Get-WinEvent -LogName Security -FilterXPath $xp -ErrorAction SilentlyContinue)
-$out = foreach ($e in $ev) {
-    $x = [xml]$e.ToXml(); $d = @{}
-    foreach ($n in $x.Event.EventData.Data) { $d[$n.Name] = [string]$n.'#text' }
-    [pscustomobject]@{ id = $e.Id; record = $e.RecordId; data = $d }
+class LogBehind(RuntimeError):
+    """The Security log hadn't caught up within the wait."""
+
+
+def events_since(mark, ids=(4624, 4625, 4688), wait=30):
+    """[{id, record, data: {name: value}}] for Security events after ``mark``
+    and up to now.
+
+    Windows writes Security events a little after the fact (the third run
+    looked before some had arrived). So this first starts a marker process
+    (``cmd /c rem <tag>``) and waits until its own creation event (4688)
+    is in the log: events are written in order, so everything that happened
+    before the marker is then there too. Raises LogBehind if the marker
+    hasn't arrived within ``wait`` seconds."""
+    got = powershell("""
+$tag = 'vizgui-sentinel-' + [guid]::NewGuid().ToString('N')
+Start-Process -FilePath cmd.exe -ArgumentList ('/c rem ' + $tag) -WindowStyle Hidden -Wait
+$want = @($p.ids | ForEach-Object { [int]$_ }) + 4688 | Select-Object -Unique
+$xp = "*[System[(" + (($want | ForEach-Object { "EventID=$_" }) -join ' or ') + `
+      ") and EventRecordID>$([long]$p.mark)]]"
+$deadline = (Get-Date).AddSeconds([int]$p.wait)
+while ($true) {
+    $rows = @()
+    $sentinel = $null
+    foreach ($e in @(Get-WinEvent -LogName Security -FilterXPath $xp -ErrorAction SilentlyContinue)) {
+        $x = [xml]$e.ToXml(); $d = @{}
+        foreach ($n in $x.Event.EventData.Data) { $d[$n.Name] = [string]$n.'#text' }
+        if ($e.Id -eq 4688 -and ([string]$d['CommandLine']).Contains($tag)) { $sentinel = $e.RecordId }
+        $rows += [pscustomobject]@{ id = $e.Id; record = $e.RecordId; data = $d }
+    }
+    if ($sentinel -or (Get-Date) -gt $deadline) { break }
+    Start-Sleep -Milliseconds 500
 }
-Out-Json @($out)
-""", {"mark": int(mark), "ids": list(ids)}) or []
+$keep = @($rows | Where-Object { $p.ids -contains $_.id -and (-not $sentinel -or $_.record -lt $sentinel) })
+Out-Json ([pscustomobject]@{ caught_up = [bool]$sentinel; events = $keep })
+""", {"mark": int(mark), "ids": list(ids), "wait": int(wait)}, timeout=wait + 90) or {}
+    if not got.get("caught_up"):
+        raise LogBehind(f"the Security log hadn't caught up after {wait} s")
+    rows = got.get("events") or []
     return rows if isinstance(rows, list) else [rows]
 
 

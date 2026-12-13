@@ -221,6 +221,34 @@ So:
   PowerShell error showed as `***` in the log, before any password existed.
   That's GitHub's pattern masking, not a leak; the setup no longer passes on
   PowerShell's echo of the source line.
+- **Third run: what Windows did on both runners** (live checks, against the
+  runner's own server):
+  - every name of the runner signed in (127.0.0.1, `localhost`, the computer
+    name, two IPv4 addresses, `::1`), and Windows kept two of them apart;
+  - W1, W7/W8 (non-ASCII account, `/`, Cyrillic and `*` in the password,
+    space and Cyrillic in share names) and W13 (`::1`) connected (code 0)
+    and read the marker; `net use` lists the W1 connection with no drive
+    letter, and nothing was saved in Credential Manager;
+  - W2 reused an existing connection without a call; W3 got 1219 and left
+    the other account's connection alone; W11a's connection, finished after
+    VizGui gave up, was reused without a new call; two callers made one call;
+  - wrong password with no session: 1326, and on 2025 the server's 4625
+    showed `0xc000006a` (wrong password);
+  - wrong password for the same account while it's already connected: 1219
+    from the raw call (Windows doesn't sign in again with it), while VizGui's
+    own call isn't made at all because the folder is already reachable (by
+    design: an existing connection is reused as it is);
+  - no user name: Windows connects as the runner's own account (code 0), and
+    the share then refuses to list the folder; VizGui says "Connected, but
+    the share's folder isn't accessible";
+  - guest: 1331 ("The account is disabled"), from the runner's disabled
+    Guest account;
+  - no process created during the live step had a password in its command
+    line (267 on 2022, 291 on 2025).
+- **The Security log lags behind.** In the third run most checks read it
+  before Windows had written the sign-in events, so W1 and W7 reported "no
+  network logon" although they had connected. Each query now waits for a
+  marker process's own event first; events are written in order.
 - **Full suite on Windows (informational, not investigated):** 143 failures
   on both runners, 31 not obviously Linux-only (path separators in history
   and library tests, layout sizes, update instructions, folder pickers).
