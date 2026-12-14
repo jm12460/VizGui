@@ -665,3 +665,69 @@ def test_every_platform_module_imports_without_posix_only_modules():
     r = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
                        timeout=60)
     assert r.returncode == 0, r.stderr[-800:]
+
+
+# --- desktop_env: VLC from a server that started before the desktop login ---
+
+def _manager(stdout="", returncode=0, exc=None):
+    calls = []
+
+    def run(argv, **kw):
+        calls.append(argv)
+        if exc:
+            raise exc
+        return types.SimpleNamespace(returncode=returncode, stdout=stdout, stderr="")
+    run.calls = calls
+    return run
+
+
+def test_desktop_env_keeps_a_process_that_already_has_a_display():
+    run = _manager(exc=AssertionError("must not ask systemd"))
+    assert linux.desktop_env(environ={"WAYLAND_DISPLAY": "wayland-1"}, run=run) == (None, True)
+    assert linux.desktop_env(environ={"DISPLAY": ":0"}, run=run) == (None, True)
+
+
+def test_desktop_env_borrows_the_logged_in_wayland_display(tmp_path):
+    (tmp_path / "wayland-1").touch()
+    run = _manager("HOME=/home/u\nDISPLAY=:1\nWAYLAND_DISPLAY=wayland-1\n"
+                   "XAUTHORITY=/run/user/1000/xauth\nPATH=/manager/path\n")
+    environ = {"XDG_RUNTIME_DIR": str(tmp_path), "PATH": "/service/path"}
+    env, found = linux.desktop_env(environ=environ, run=run, x11_dir=str(tmp_path / "none"))
+    assert found
+    assert run.calls == [["systemctl", "--user", "show-environment"]]
+    assert env["WAYLAND_DISPLAY"] == "wayland-1" and env["DISPLAY"] == ":1"
+    assert env["XAUTHORITY"] == "/run/user/1000/xauth"
+    assert env["PATH"] == "/service/path"         # only the display variables are borrowed
+    assert environ == {"XDG_RUNTIME_DIR": str(tmp_path), "PATH": "/service/path"}
+
+
+def test_desktop_env_borrows_a_live_x11_display(tmp_path):
+    (tmp_path / "X1").touch()
+    run = _manager("DISPLAY=:1.0\n")
+    env, found = linux.desktop_env(environ={}, run=run, x11_dir=str(tmp_path))
+    assert found and env["DISPLAY"] == ":1.0"
+
+
+@pytest.mark.parametrize("stdout", [
+    "",                                            # nobody has logged in
+    "DISPLAY=:1\nWAYLAND_DISPLAY=wayland-1\n",     # logged out: sockets gone
+    "WAYLAND_DISPLAY=$'wayland\\n1'\n",           # escaped value: not ours
+])
+def test_desktop_env_reports_no_desktop(tmp_path, stdout):
+    environ = {"XDG_RUNTIME_DIR": str(tmp_path)}
+    assert linux.desktop_env(environ=environ, run=_manager(stdout),
+                             x11_dir=str(tmp_path)) == (None, False)
+
+
+@pytest.mark.parametrize("run", [
+    _manager(returncode=1),
+    _manager(exc=FileNotFoundError("systemctl")),
+    _manager(exc=__import__("subprocess").TimeoutExpired("systemctl", 5)),
+])
+def test_desktop_env_without_a_usable_systemd_reports_no_desktop(tmp_path, run):
+    assert linux.desktop_env(environ={}, run=run, x11_dir=str(tmp_path)) == (None, False)
+
+
+def test_desktop_env_default_assumes_windows_can_open():
+    assert base.desktop_env() == (None, True)
+

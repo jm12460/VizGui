@@ -18,6 +18,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   works, or software x264. Video is decoded on the CPU and converted to 8-bit
   first, which 10-bit HEVC needs. `VIZGUI_HW_ENCODER=nvenc|qsv|amf|none`
   forces a choice.
+- **Linux: VLC on the server failed after a reboot.** A server started at
+  boot, before the desktop login, has no `DISPLAY`/`WAYLAND_DISPLAY`, so the
+  VLC it opened quit at once ("VLC failed to start"). It now borrows the
+  logged-in desktop's display from the systemd user manager when launching
+  VLC, and says "No desktop to show VLC on" when no one is logged in.
 
 ## [0.7.0] - 2026-12-13
 

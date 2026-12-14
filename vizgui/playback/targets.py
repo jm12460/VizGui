@@ -402,6 +402,15 @@ class VlcTarget(PlaybackTarget):
                 start_arg.append(f"--sub-file={sub['external']}")
             elif sub.get("si") is not None:
                 start_arg.append(f"--sub-track={int(sub['si'])}")
+        # The server can start at boot, before anyone logs in to the desktop:
+        # its VLC would have no display and quit at once (VLC's Qt window can't
+        # open, so it falls back to a console interface that exits on EOF).
+        env, have_desktop = platforms.desktop_env()
+        if not have_desktop:
+            return ("No desktop to show VLC on: log in to this computer's desktop, "
+                    "then try again")
+        if env is not None:
+            log.info("VLC: using the logged-in desktop's display")
         self.proc = platforms.launch_detached(
             [platforms.vlc_exe(), "--extraintf", "http", "--http-host", "127.0.0.1",
              "--http-port", str(VLC_PORT), "--http-password", VLC_PW,
@@ -410,7 +419,7 @@ class VlcTarget(PlaybackTarget):
              # opening a window — so casts silently stop working after a while.
              "--no-one-instance", "--no-random", "--no-loop", "--no-repeat",
              *start_arg, *playlist],
-            log_path=CASTER_LOG)
+            log_path=CASTER_LOG, env=env)
         for _ in range(20):
             time.sleep(0.5)
             if self.proc.poll() is not None:

@@ -329,11 +329,12 @@ def launch_caster(args, env=None, log_path=None, cwd=None):
     return _WinCasterHandle(p)
 
 
-def launch_detached(args, log_path=None):
+def launch_detached(args, log_path=None, env=None):
     out = open(log_path, "wb") if log_path else subprocess.DEVNULL
     try:
         p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
-                             creationflags=_DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP)
+                             creationflags=_DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP,
+                             env=env)
     finally:
         if log_path:
             out.close()

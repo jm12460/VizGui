@@ -39,6 +39,7 @@ def test_fresh_vlc_resume_does_not_apply_to_next_episode(monkeypatch, resume):
     monkeypatch.setattr(targets, "vlc_status", Mock(side_effect=[{"error": "offline"}, {}]))
     monkeypatch.setattr(targets.platforms, "supports_mpris", lambda: False)
     monkeypatch.setattr(targets.platforms, "vlc_exe", lambda: "test-vlc")
+    monkeypatch.setattr(targets.platforms, "desktop_env", lambda: (None, True))
     monkeypatch.setattr(targets.time, "sleep", lambda _: None)
     process = Mock()
     process.poll.return_value = None
@@ -84,3 +85,40 @@ def test_reused_vlc_overrides_old_global_start_time_for_every_episode(monkeypatc
     assert all(":start-time=0" in item.get("option", []) for item in queued)
     assert [c for c in commands if c.startswith("seek&")] == (
         [f"seek&val={resume}"] if resume else [])
+
+
+def _fresh_vlc(monkeypatch, desktop):
+    from unittest.mock import Mock
+    from vizgui.playback import targets
+
+    monkeypatch.setattr(targets, "vlc_status", Mock(side_effect=[{"error": "offline"}, {}]))
+    monkeypatch.setattr(targets.platforms, "supports_mpris", lambda: False)
+    monkeypatch.setattr(targets.platforms, "vlc_exe", lambda: "test-vlc")
+    monkeypatch.setattr(targets.platforms, "desktop_env", lambda: desktop)
+    monkeypatch.setattr(targets.time, "sleep", lambda _: None)
+    process = Mock()
+    process.poll.return_value = None
+    launch = Mock(return_value=process)
+    monkeypatch.setattr(targets.platforms, "launch_detached", launch)
+    return launch
+
+
+def test_fresh_vlc_gets_the_borrowed_desktop_display(monkeypatch):
+    desktop = {"WAYLAND_DISPLAY": "wayland-1", "DISPLAY": ":1"}
+    launch = _fresh_vlc(monkeypatch, (desktop, True))
+    assert VlcTarget().start("/m/a.mkv", ["/m/a.mkv"], True) == "playing"
+    assert launch.call_args.kwargs["env"] is desktop
+
+
+def test_fresh_vlc_inherits_when_this_process_has_a_display(monkeypatch):
+    launch = _fresh_vlc(monkeypatch, (None, True))
+    assert VlcTarget().start("/m/a.mkv", ["/m/a.mkv"], True) == "playing"
+    assert launch.call_args.kwargs["env"] is None
+
+
+def test_fresh_vlc_without_a_desktop_says_so_instead_of_launching(monkeypatch):
+    launch = _fresh_vlc(monkeypatch, (None, False))
+    result = VlcTarget().start("/m/a.mkv", ["/m/a.mkv"], True)
+    assert result.startswith("No desktop to show VLC on")
+    launch.assert_not_called()
+

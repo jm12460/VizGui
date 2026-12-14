@@ -184,14 +184,22 @@ def launch_caster(args, env=None, log_path=None):
     return CasterHandle(p)
 
 
-def launch_detached(args, log_path=None):
+def launch_detached(args, log_path=None, env=None):
     """Launch a process that keeps running after we exit (e.g. VLC). Returns the
-    Popen; control it with ``.terminate()`` / ``.kill()``."""
+    Popen; control it with ``.terminate()`` / ``.kill()``. ``env`` None inherits
+    ours."""
     out = open(log_path, "wb") if log_path else subprocess.DEVNULL
-    p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+    p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env)
     if log_path:
         out.close()
     return p
+
+
+def desktop_env():
+    """``(env, found)`` for launching a program that opens a window (VLC).
+    ``env`` None means inherit ours; ``found`` False means there is no desktop
+    session to show the window on. Default: assume ours can show windows."""
+    return None, True
 
 
 def process_listens_on_port(pid, port):
