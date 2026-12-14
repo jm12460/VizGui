@@ -6,6 +6,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **Windows: console windows flashed.** Programs VizGui runs (go-chromecast,
+  ffmpeg, ffprobe, git…) opened a console window from the installed app; with
+  a TV set up, the playback check made one blink every 3 seconds. Every
+  process now starts hidden, and a source check keeps it that way.
+
 ## [0.7.0] - 2026-12-13
 
 Native SMB mounting on Windows and macOS is **experimental**: it passes checks

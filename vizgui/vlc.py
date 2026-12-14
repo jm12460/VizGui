@@ -116,7 +116,7 @@ def vlc_volume(action):
 #      On by default in VLC (the `dbus` module), session-bus only (not networked).
 def _pctl(*args, timeout=4):
     return subprocess.run(["playerctl", "-p", "vlc", *args],
-                          capture_output=True, text=True, timeout=timeout)
+                          capture_output=True, text=True, timeout=timeout, **platforms.no_window())
 
 
 def uri_to_path(u):

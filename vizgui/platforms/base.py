@@ -11,6 +11,21 @@ import sys
 
 APP = "vizgui"
 
+# Popen creation flag (a literal, so this imports on every OS).
+CREATE_NO_WINDOW = 0x08000000
+
+
+def no_window():
+    """Keyword arguments for every ``subprocess.run`` / ``Popen`` call:
+    ``subprocess.run(cmd, ..., **platforms.no_window())``.
+
+    On Windows a console program (go-chromecast, ffmpeg, ffprobe, git…)
+    started from the windowed app opens a console window of its own, which
+    flashes on screen; the playback poll runs go-chromecast every 3 seconds.
+    CREATE_NO_WINDOW keeps it hidden. Elsewhere there's nothing to add.
+    tests/test_static_guards.py checks every call outside vizgui/platforms/."""
+    return {"creationflags": CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+
 
 def _home(*parts):
     return os.path.join(os.path.expanduser("~"), *parts)

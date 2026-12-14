@@ -19,6 +19,7 @@ import urllib.parse
 import urllib.request
 
 from . import config
+from . import platforms
 from .paths import CONFIG_PATH, LOG_DIR, log
 
 ART_DIR = os.path.join(LOG_DIR, "library")
@@ -183,7 +184,7 @@ def grab_frame(video, dest, at=120, ffmpeg=None, run=subprocess.run):
                  "-i", video, "-frames:v", "1",
                  "-vf", "scale=342:513:force_original_aspect_ratio=increase,crop=342:513",
                  "-q:v", "4", tmp], timeout=30, check=False,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **platforms.no_window())
         except (OSError, subprocess.TimeoutExpired):
             continue
         if os.path.isfile(tmp) and os.path.getsize(tmp) > 0:

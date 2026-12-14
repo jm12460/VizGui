@@ -47,7 +47,8 @@ def _interface_addresses(run=subprocess.run):
     if not tool:
         return []
     try:
-        r = run([tool, "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=2)
+        r = run([tool, "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=2,
+                **platforms.no_window())
     except (OSError, subprocess.SubprocessError):
         return []
     out = []

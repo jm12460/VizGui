@@ -132,7 +132,7 @@ def probe_media(path):
              "avg_frame_rate,r_frame_rate,pix_fmt,bits_per_raw_sample,bit_rate,color_transfer,"
              "color_primaries,color_space,channels,channel_layout",
              "-of", "json", path],
-            capture_output=True, text=True, timeout=30, check=True)
+            capture_output=True, text=True, timeout=30, check=True, **platforms.no_window())
         return profile_from_data(json.loads(result.stdout))
     except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError,
             subprocess.SubprocessError):

@@ -52,7 +52,7 @@ def prepare(path, cache_dir, profile=None):
                 [platforms.find_tool("ffprobe"), "-v", "error", "-show_entries",
                  "stream=codec_type,codec_name,profile,channels,bits_per_raw_sample",
                  "-of", "json", path],
-                capture_output=True, text=True, timeout=10, check=True)
+                capture_output=True, text=True, timeout=10, check=True, **platforms.no_window())
             streams = json.loads(probe.stdout).get("streams", [])
             video = [s for s in streams if s.get("codec_type") == "video"]
             audio = [s for s in streams if s.get("codec_type") == "audio"]
@@ -78,7 +78,7 @@ def prepare(path, cache_dir, profile=None):
              "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-movflags", "+faststart",
              "-fs", str(MAX_SOURCE_BYTES + MIN_FREE_BYTES), output],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            timeout=PREPARE_TIMEOUT, check=True)
+            timeout=PREPARE_TIMEOUT, check=True, **platforms.no_window())
         after = os.stat(path)
         if ((before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
                 != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
@@ -123,7 +123,7 @@ def prepare_airplay(path, cache_dir):
              '-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'copy', *audio_args,
              '-movflags', '+faststart', '-fs', str(MAX_SOURCE_BYTES + MIN_FREE_BYTES), output],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            timeout=120, check=True)
+            timeout=120, check=True, **platforms.no_window())
         after = os.stat(path)
         if ((before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
                 != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)

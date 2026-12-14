@@ -77,7 +77,7 @@ def redact(text, cfg=None):
 def _run(cmd, timeout=3):
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                             stdin=subprocess.DEVNULL)
+                             stdin=subprocess.DEVNULL, **platforms.no_window())
         return (out.stdout or out.stderr).strip().splitlines()[0] if (out.stdout or out.stderr) else ""
     except (OSError, subprocess.SubprocessError, IndexError):
         return ""
