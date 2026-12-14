@@ -1,12 +1,67 @@
+import os
 import types
+import urllib.parse
 from unittest import mock
+
+import pytest
 
 from vizgui import vlc
 
 
 def test_uri_roundtrip():
-    p = "/tank/media/TV/Rick & Morty (2013)/ep +1.mkv"
+    p = os.path.abspath("/tank/media/TV/Rick & Morty (2013)/ep +1 \u0412\u0438\u0434\u0435\u043e.mkv")
     assert vlc.uri_to_path(vlc.path_to_uri(p)) == p
+
+
+# Windows forms, checked as pure string work on any OS (the Windows runners
+# also run the real thing below). VLC on Windows reports file:///D:/... and,
+# for a share, file://server/share/...; before the fix these came back as
+# "/D:/..." (or "" for VizGui's own URIs), so VizGui lost track of the file.
+@pytest.mark.parametrize("host, path, expected", [
+    ("", "/D:/tank/Rick & Morty (2013)/ep +1.mkv", "D:\\tank\\Rick & Morty (2013)\\ep +1.mkv"),
+    ("", "/c:/x.mkv", "c:\\x.mkv"),
+    ("localhost", "/C:/x.mkv", "C:\\x.mkv"),
+    ("nas", "/media/TV/x.mkv", "\\\\nas\\media\\TV\\x.mkv"),
+    ("", "/D:/\u0412\u0438\u0434\u0435\u043e/x.mkv", "D:\\\u0412\u0438\u0434\u0435\u043e\\x.mkv"),
+])
+def test_windows_uri_to_path(host, path, expected):
+    assert vlc._windows_uri_to_path(host, path) == expected
+
+
+@pytest.mark.parametrize("path, uri", [
+    ("D:\\tank\\Rick & Morty (2013)\\ep +1.mkv",
+     "file:///D:/tank/Rick%20%26%20Morty%20%282013%29/ep%20%2B1.mkv"),
+    ("\\\\nas\\media\\x.mkv", "file://nas/media/x.mkv"),
+])
+def test_windows_path_to_uri_and_back(path, uri):
+    assert vlc._windows_path_to_uri(path) == uri
+    parsed = urllib.parse.urlparse(uri)
+    assert vlc._windows_uri_to_path(parsed.netloc, urllib.parse.unquote(parsed.path)) == path
+
+
+def test_playlist_path_is_the_file_vizgui_started(tmp_path):
+    """VLC's playlist reports the current item as a URI; VizGui must get back
+    the same file it started (on this OS, real paths)."""
+    media = tmp_path / "Rick & Morty (2013)" / "ep +1.mkv"
+    media.parent.mkdir()
+    media.write_bytes(b"")
+    uri = vlc.path_to_uri(str(media)).replace("&", "&amp;")
+    xml = f'<node><leaf id="4" uri="{uri}" current="current" name="ep"/></node>'
+    with mock.patch.object(vlc, "_vlc_get", return_value=xml):
+        got = vlc.vlc_playlist_path()
+    assert os.path.samefile(got, media)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows file URIs on real Windows")
+def test_windows_vlc_style_uri_is_the_real_file(tmp_path):
+    media = tmp_path / "Show (2013) & co" / "ep +1.mkv"
+    media.parent.mkdir()
+    media.write_bytes(b"")
+    path = str(media)
+    vlc_uri = "file:///" + urllib.parse.quote(path.replace("\\", "/"), safe="/:")
+    got = vlc.uri_to_path(vlc_uri)
+    assert got == path and os.path.samefile(got, media)
+    assert vlc.uri_to_path(vlc.path_to_uri(path)) == path
 
 
 def test_vlc_status_parse():
@@ -40,7 +95,7 @@ def test_mpris_status_parse():
     assert d["state"] == "PLAYING"
     assert d["pos"] == 73 and d["dur"] == 1312
     assert d["file"] == "Ep Title"
-    assert d["path"] == "/p/ep title.mkv"
+    assert d["path"] == os.path.normpath("/p/ep title.mkv")       # this OS's form
 
 
 def test_mpris_status_no_player():
@@ -78,7 +133,7 @@ def test_vlc_playlist_path_current_leaf():
            '<leaf id="5" uri="file:///mnt/media/Show/ep2%20two.mkv" current="current" name="ep2 two.mkv"/>'
            '</node>')
     with mock.patch.object(vlc, "_vlc_get", return_value=xml):
-        assert vlc.vlc_playlist_path() == "/mnt/media/Show/ep2 two.mkv"
+        assert vlc.vlc_playlist_path() == os.path.normpath("/mnt/media/Show/ep2 two.mkv")
 
 
 def test_vlc_playlist_path_none_current():

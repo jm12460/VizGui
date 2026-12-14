@@ -1,3 +1,4 @@
+import os
 from unittest import mock
 
 from vizgui import engine as E
@@ -237,6 +238,44 @@ def test_poll_playing_sets_state():
     e._poll_done({"idle": False, "state": "PLAYING", "pos": 42, "dur": 100, "file": "x.mkv"})
     assert e._np_pos == 42 and e._np_dur == 100 and e._np_state == "PLAYING"
     assert e._display_title == "x.mkv" and e._saw_playing is True
+
+
+def _vlc_playing(now):
+    e, _, _ = make_engine()
+    e.target = "vlc"; e.active = e.targets["vlc"]; e._now_path = now
+    return e
+
+
+def _status(path):
+    return {"idle": False, "state": "PLAYING", "pos": 5, "dur": 100, "file": "ep1.mkv",
+            "path": path}
+
+
+def test_vlc_reporting_the_same_file_differently_is_not_a_new_item():
+    """VLC may write the file VizGui started differently (separators, './',
+    on Windows letter case): that's not a native playlist change, so nothing
+    is saved against a second path and the current file is kept."""
+    now = os.path.join(os.path.abspath(os.sep), "m", "Show", "ep1.mkv")
+    variants = [os.path.join(os.path.dirname(now), ".", "ep1.mkv")]
+    if os.name == "nt":
+        variants += [now.replace("\\", "/"), now.upper()]
+    for variant in variants:
+        e = _vlc_playing(now)
+        e.now_title, e._resume_base = "Episode 1", 42
+        with mock.patch.object(e, "remember"):
+            e._poll_done(_status(variant))
+        # An item change resets the resume offset and retitles; neither happened.
+        assert (e._now_path, e.now_title, e._resume_base) == (now, "Episode 1", 42)
+
+
+def test_vlc_moving_to_another_file_is_still_followed():
+    now = os.path.join(os.path.abspath(os.sep), "m", "Show", "ep1.mkv")
+    other = os.path.join(os.path.dirname(now), "ep2.mkv")
+    e = _vlc_playing(now)
+    e.now_title, e._resume_base = "Episode 1", 42
+    with mock.patch.object(e, "remember"):
+        e._poll_done(_status(other))
+    assert (e._now_path, e.now_title, e._resume_base) == (other, "ep2.mkv", 0)
 
 
 def test_on_ended_auto_next():

@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from unittest import mock
 
 import pytest
@@ -67,7 +68,8 @@ def test_config_round_trip_keeps_every_field(tmp_path, monkeypatch):
     ], "targets": [], "web": {"enabled": True, "port": 8950, "token": "t", "pin": "000000"}, "auto_next": True,
         "unknown_top": [1, 2]}
     config.save_config(original)
-    assert oct(os.stat(path).st_mode & 0o777) == "0o600"
+    if os.name != "nt":           # Windows has no POSIX modes (the profile's ACL protects it)
+        assert oct(os.stat(path).st_mode & 0o777) == "0o600"
     loaded = config.load_config()
     assert loaded == original                    # nothing added, nothing dropped
     config.save_config(loaded)
@@ -273,5 +275,14 @@ def test_native_waits_do_not_block_shutdown(monkeypatch):
     with mock.patch.object(windows.os.path, "isdir", return_value=False):
         with pytest.raises(TimeoutError):
             windows.mount_share("nas", "slow", timeout=0.2)
-    release.set()
+        # Let the call end while isdir is still faked: afterwards the worker
+        # checks the folder, and the real check on Windows looks up "nas" on
+        # the network and keeps the share claimed for the next tests (seen on
+        # the Windows runners).
+        release.set()
+        for _ in range(200):
+            if not smb._attempts:
+                break
+            time.sleep(0.01)
+    assert not smb._attempts
     assert names == [("vizgui-smb-connect", True)]       # daemon: exit never waits for it

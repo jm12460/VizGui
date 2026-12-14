@@ -1,7 +1,9 @@
 name: Release
 
-# Cut a release by pushing a version tag:
+# Cut a release by pushing a version tag that matches vizgui.__version__:
 #   git tag -a v0.1.0 -m "v0.1.0" && git push origin v0.1.0
+# A pre-release version (e.g. 0.7.0b1, tag v0.7.0b1) becomes a GitHub
+# pre-release; the Flatpak and Windows workflows follow the same rule.
 on:
   push:
     tags: ["v*"]
@@ -19,6 +21,20 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          v=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' vizgui/__init__.py)
+          if [[ "${GITHUB_REF#refs/tags/v}" != "$v" ]]; then
+            echo "Tag ${GITHUB_REF#refs/tags/} does not match vizgui.__version__ $v"; exit 1
+          fi
+          # A PEP 440 pre-release (0.7.0b1, 0.7.0rc1, 0.7.0a1) is published as a
+          # GitHub pre-release, never "latest": installed copies only follow
+          # "latest", so nobody is offered it as an update.
+          if [[ "$v" =~ (a|b|rc)[0-9]+$ ]]; then pre=true; else pre=false; fi
+          echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
+
       - name: Build sdist + wheel
         run: |
           python -m pip install --upgrade pip build
@@ -28,4 +44,6 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           generate_release_notes: true
+          prerelease: ${{ steps.version.outputs.prerelease }}
+          make_latest: ${{ steps.version.outputs.prerelease == 'true' && 'false' || 'true' }}
           files: dist/*

@@ -43,6 +43,23 @@ and Flatpak testers wait for real-platform validation
 ([MANUAL_TESTS.md](MANUAL_TESTS.md)) and for prerelease handling in the
 release workflows.
 
+**Update, 2026-12-13: v0.7.0 released.** The maintainer chose a normal
+release over a beta tag (the whole project is still early). It publishes to
+the stable Flatpak channel and as "latest", so installed copies are offered
+it. Since the recommendation above:
+- native Windows and macOS SMB now pass manually started checks on GitHub's
+  Windows Server 2022/2025 and macOS 15/26 runners
+  ([WINDOWS_CI.md](WINDOWS_CI.md), [MACOS_CI.md](MACOS_CI.md)); they stay
+  marked experimental until a Windows 11 PC, a Mac and a NAS are checked;
+- those runs found and fixed real bugs: the macOS "no shares" code and
+  `find_mount` with spaces or non-ASCII names, the Windows error-67 message,
+  a Windows server that couldn't create its TLS key, and VLC losing track
+  of the playing file on Windows;
+- the release workflows can publish a pre-release version as a GitHub
+  prerelease for later betas.
+
+The manual checks in [MANUAL_TESTS.md](MANUAL_TESTS.md) are still to do.
+
 ## Progress
 
 | Stage | Items | State |
@@ -1007,10 +1024,14 @@ Declare the limited beta ready when every box is ticked.
       and [BETA_TESTING.md](BETA_TESTING.md)).
 - [ ] The Linux pilot's commit on `main` is recorded and passes CI; testers
       are told to update (`install.sh --update`) only when asked.
-- [ ] Before Windows or Flatpak testers: beta tags (e.g. `v0.7.0-beta.1`)
-      become GitHub prereleases and never reach the stable Flatpak channel.
-      The update check already ignores prereleases; the Flatpak and release
-      workflows don't yet. (Published builds are still 0.6.1.)
+- [x] Before Windows or Flatpak testers: beta tags become GitHub
+      prereleases and never reach the stable Flatpak channel. A PEP 440
+      pre-release version (e.g. `0.8.0b1`, tagged `v0.8.0b1`; the tag must match
+      `vizgui.__version__`) is published as a pre-release, not "latest", by
+      the release, Windows and Flatpak workflows; the Flatpak repository on
+      Pages isn't republished. The update check already ignores prereleases.
+      Note: a beta install itself isn't offered updates (`parse_version`
+      only reads plain X.Y.Z), so beta testers update when asked.
 - [ ] [MANUAL_TESTS.md](MANUAL_TESTS.md) has been run once on Windows 11,
       KDE, GNOME, iOS Safari and Android Chrome.
 - [x] Full suite plus `git diff --check` clean; CHANGELOG lists the beta

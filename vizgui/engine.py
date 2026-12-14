@@ -70,6 +70,12 @@ def unreadable_media(path):
     return None
 
 
+def _same_file(a, b):
+    """Two paths to the same file, however a player writes them (VLC may
+    differ from the path VizGui gave it in separators or, on Windows, case)."""
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
 class Engine:
     PLAYBACK_CONFIRM_TIMEOUT = 45
     FALLBACK_BUFFER_WAIT = 8
@@ -1066,8 +1072,8 @@ class Engine:
             self.recover_cast_item(st)
         self.now_live = st.get("live", False)
         reported_path = st.get("path")
-        if reported_path:
-            if self._now_path and reported_path != self._now_path:
+        if reported_path and not (self._now_path and _same_file(reported_path, self._now_path)):
+            if self._now_path:
                 # Native VLC playlist changes do not pass through cast(). Save
                 # the item we're leaving before adopting the receiver's new
                 # path and position.

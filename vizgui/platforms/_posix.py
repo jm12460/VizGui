@@ -6,7 +6,6 @@ to a log so the buffer never stalls it. Both are torn down by killing the whole
 process group (go-chromecast + any ffmpeg child).
 """
 import os
-import pty
 import signal
 import subprocess
 import threading
@@ -30,6 +29,8 @@ class _PosixCasterHandle(CasterHandle):
 
 
 def launch_caster(args, env=None, log_path=None, cwd=None):
+    import pty          # here, not at the top: pty needs termios, which Windows lacks, and
+                        # linux.py/macos.py (which import this) must import on any OS
     master, slave = pty.openpty()
     p = subprocess.Popen(args, stdin=slave, stdout=slave, stderr=slave,
                          start_new_session=True, close_fds=True, env=env, cwd=cwd)

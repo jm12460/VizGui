@@ -41,6 +41,11 @@ jobs:
             echo "Tag ${GITHUB_REF#refs/tags/} does not match vizgui.__version__ $v"; exit 1
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          # A PEP 440 pre-release (0.7.0b1, 0.7.0rc1, 0.7.0a1) is published as a
+          # GitHub pre-release, never "latest": installed copies only follow
+          # "latest", so nobody is offered it as an update.
+          if [[ "$v" =~ (a|b|rc)[0-9]+$ ]]; then pre=true; else pre=false; fi
+          echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
 
       - name: Icon
         run: python -c "from PIL import Image; Image.open('packaging/vizgui-256.png').save('packaging/windows/vizgui.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
@@ -104,4 +109,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          prerelease: ${{ steps.version.outputs.prerelease }}
+          make_latest: ${{ steps.version.outputs.prerelease == 'true' && 'false' || 'true' }}
           files: dist/VizGui-Setup-*.exe

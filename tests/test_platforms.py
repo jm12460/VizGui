@@ -7,6 +7,12 @@ import pytest
 
 from vizgui.platforms import linux, base
 
+# Linux and macOS behaviour that Windows can't express: these tests use '/'
+# paths, and gvfs folder names contain ':', which Windows paths can't hold.
+# (Found on the Windows runners; the code under test only runs on Linux/macOS.)
+posix_paths = pytest.mark.skipif(
+    os.name == "nt", reason="Linux/macOS path rules ('/' separators, ':' in gvfs names)")
+
 
 def test_linux_lan_cidr_reads_real_prefix():
     out = "2: enp8s0    inet 192.168.0.42/23 brd 192.168.1.255 scope global enp8s0\n"
@@ -43,11 +49,13 @@ def test_linux_firewall_cmd_none_when_no_firewall():
         assert linux.firewall_allow_cmd("10.0.0.0/24", 8950) is None
 
 
+@posix_paths
 def test_linux_config_dir_respects_xdg():
     with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/tmp/xdgcfg"}):
         assert linux.config_dir() == "/tmp/xdgcfg/vizgui"
 
 
+@posix_paths
 def test_linux_config_dir_default():
     env = {k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}
     with mock.patch.dict(os.environ, env, clear=True):
@@ -63,6 +71,7 @@ def test_linux_find_mount_none_without_gvfs():
         assert linux.find_mount("srv", "sh") is None
 
 
+@posix_paths
 def test_linux_find_mount_handles_url_encoded_spaces():
     with mock.patch.object(linux, "_gvfs_dir", return_value="/tmp/fakegvfs"), \
          mock.patch.object(linux.os, "listdir", return_value=["smb-share:server=nas,share=all%20videos"]), \
@@ -73,6 +82,8 @@ def test_linux_find_mount_handles_url_encoded_spaces():
 @pytest.fixture
 def gvfs(tmp_path):
     """A fake gvfs directory: real subdirectories named as gvfs names them."""
+    if os.name == "nt":
+        pytest.skip("gvfs folder names contain ':', which Windows paths can't hold")
     def make(*names):
         for n in names:
             (tmp_path / n).mkdir()
@@ -328,6 +339,7 @@ def test_linux_verifies_listening_socket_ownership(tmp_path):
     assert not linux.process_listens_on_port(123, 12345, proc_root=str(proc))
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the caster runs on a PTY (Linux/macOS only)")
 def test_linux_launch_caster_runs_and_terminates():
     import time
     h = linux.launch_caster(["cat"])   # reads pty stdin, stays alive
@@ -473,6 +485,7 @@ def test_windows_find_mount_unc():
 
 
 # ================= macOS backend ===============================================
+@posix_paths
 def test_macos_config_dir_in_library():
     assert macos.config_dir().endswith("Library/Application Support/vizgui")
 
@@ -531,3 +544,20 @@ def test_packaged_app_finds_its_bundled_tools_first(tmp_path, monkeypatch):
     assert base.has_tool("go-chromecast") and not base.bundled_tool("vlc")
     monkeypatch.setattr(base.sys, "frozen", False)
     assert base.bundled_tool("ffmpeg") is None        # source installs never look there
+
+
+def test_every_platform_module_imports_without_posix_only_modules():
+    """linux.py and macos.py promise to import on any OS, so their logic can be
+    tested anywhere. On Windows, Python has no termios (needed by pty), fcntl,
+    pwd, grp or resource: a top-level import of any of them broke the SMB and
+    platform tests on the Windows runners. A fresh interpreter with those
+    modules blocked must still import all three."""
+    import subprocess
+    import sys
+    script = ("import sys\n"
+              "for m in ('termios', 'tty', 'pty', 'fcntl', 'pwd', 'grp', 'resource'):\n"
+              "    sys.modules[m] = None\n"
+              "from vizgui.platforms import linux, macos, windows\n")
+    r = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0, r.stderr[-800:]

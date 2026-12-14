@@ -103,7 +103,7 @@ def test_existing_usable_connection_is_reused_without_calling_windows(wnet):
 
 @pytest.mark.parametrize("code, words", [
     (1219, "only one sign-in per server"), (1326, "user name or password"),
-    (67, "no share"), (53, "wasn't found"), (1272, "guest"), (31337, "error 31337"),
+    (67, "server or share wasn't found"), (53, "wasn't found"), (1272, "guest"), (31337, "error 31337"),
 ])
 def test_errors_are_mapped_and_never_echo_credentials(monkeypatch, code, words):
     monkeypatch.setattr(windows, "_wnet_add_connection", lambda: FakeWNet(code=code))

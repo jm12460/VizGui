@@ -91,6 +91,14 @@ tested; please report problems with the report from Setup → **Copy
 diagnostics…** (the Start menu's **VizGui logs** works even if the app won't
 start). The background server is Linux-only.
 
+NAS shares connect through Windows' own networking (`WNetAddConnection2W`),
+so passwords never appear on a command line. This is **experimental**: it
+passes checks on GitHub's Windows Server runners
+([docs/WINDOWS_CI.md](docs/WINDOWS_CI.md)) but hasn't been tried on a
+Windows 11 PC with a real NAS yet. Windows allows one sign-in per server: if
+File Explorer is already connected to the NAS as another user, VizGui says so
+and leaves that connection alone.
+
 The first time the phone remote starts, Windows Defender Firewall may ask
 whether VizGui can use the network: choose **Allow** for private networks. If
 you chose Cancel, run the command shown in Setup → Phone Remote from an
@@ -150,7 +158,9 @@ the firewall command for your system. No config files to edit by hand.
   Remote → Paired devices.
 - **Media sources:** local folders, mounted drives, or SMB shares mounted on
   demand (no root, no manual mounting).
-- **Auto-play next** through a folder, with previous/next.
+- **Next, Previous and auto-play** follow a show's episodes in Library order
+  (season, then episode), across folders, so one folder per episode works;
+  anything outside the Library plays in folder order.
 - **Update notice:** once a day VizGui checks GitHub for a newer release (no
   personal data sent); **Update and restart** updates a git clone or pipx
   install. Turn it off in Setup → Appearance (headless server:
@@ -197,10 +207,14 @@ the firewall command for your system. No config files to edit by hand.
 **A NAS share won't open.**
 - **Setup → Test connection** says which step failed.
 - Check the user name and password. Leave Domain empty unless your NAS uses one
-  (often `WORKGROUP`). For a share without a password, tick **Connect as
-  guest**.
+  (often `WORKGROUP`). For a share without a password, choose **Guest (no
+  sign-in)** under **Sign in**.
 - Very old NAS models that only speak SMB1 don't work with current Linux; turn
   on SMB2 or SMB3 on the NAS.
+- **Windows:** current Windows blocks guest access to shares by default, so
+  give the share a user name and password. "Only one sign-in per server" means
+  Windows is already connected to that NAS as a different user (File Explorer,
+  a mapped drive): disconnect it or use the same account.
 
 **The library takes a long time to appear.**
 - The first scan of a large NAS can take a while. Titles appear as they're
@@ -278,7 +292,11 @@ reconnection and recovery.
   and the PIN and admin code never cross the network
   ([how pairing works](docs/PAKE_DECISION.md)).
 - Phones can only control playback, and saved SMB passwords are never sent to
-  any client.
+  any client or put on a command line (Windows and macOS mount shares through
+  the system's own APIs).
+- The encrypted link's private key is readable only by you: mode 0600 on Linux
+  and macOS, and on Windows a file permission of its own (you, SYSTEM and
+  Administrators), whatever the folder allows.
 - Found a security problem? Please report it privately: see
   [SECURITY.md](SECURITY.md).
 
@@ -302,9 +320,14 @@ Setup → Copy diagnostics… → **Open logs folder** opens the right one.
 
 ## Platform support
 
-**Linux** is fully supported. Windows is experimental (installer above), and
-macOS has an untested backend. OS-specific code (paths, SMB, processes,
-firewall, hardware encoders, VLC) lives in `vizgui/platforms/`.
+**Linux** is fully supported. **Windows** is experimental (installer above).
+**macOS** has a backend but no installer yet. On both, the SMB code passes
+manually started checks on GitHub's runners (Windows Server 2022/2025,
+[docs/WINDOWS_CI.md](docs/WINDOWS_CI.md); macOS 15/26,
+[docs/MACOS_CI.md](docs/MACOS_CI.md)); a Windows 11 PC, a Mac and a real NAS
+are still to come ([checklist](docs/SMB_NATIVE_VALIDATION.md)). OS-specific
+code (paths, SMB, processes, firewall, hardware encoders, VLC) lives in
+`vizgui/platforms/`.
 
 ## Development
 
@@ -314,7 +337,10 @@ python -m pytest -q          # needs pytest; Qt checks run offscreen
 
 Tests use fake playback devices, temporary config and loopback servers; they
 never touch a real TV, server or your settings. Some checks use Node.js or
-FFmpeg when available.
+FFmpeg when available. CI runs the suite on Linux (Python 3.10 and 3.12) on
+every push; the **macOS native checks** and **Windows native checks**
+workflows run VizGui's platform code on real macOS and Windows runners, and
+are started by hand from the Actions tab.
 
 ```
 vizgui/

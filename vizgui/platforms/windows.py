@@ -75,7 +75,10 @@ _WNET_ERRORS = {
     5: "The server refused access to this share",                   # ERROR_ACCESS_DENIED
     53: "The server wasn't found on the network",                   # ERROR_BAD_NETPATH
     64: "The connection to the server was lost",                    # ERROR_NETNAME_DELETED
-    67: "The server has no share by that name",                     # ERROR_BAD_NET_NAME
+    # Not only a missing share: Windows Server 2022 and 2025 also return it
+    # for a server name that doesn't resolve and for a server that never
+    # answers (after ~21 s), as seen on the GitHub runners.
+    67: "The server or share wasn't found",                         # ERROR_BAD_NET_NAME
     86: "The server refused the password",                          # ERROR_INVALID_PASSWORD
     121: "The server didn't answer in time",                        # ERROR_SEM_TIMEOUT
     1203: "No network provider accepted the share's address",       # ERROR_NO_NET_OR_BAD_PATH

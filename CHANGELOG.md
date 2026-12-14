@@ -6,7 +6,30 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-13
+
+Native SMB mounting on Windows and macOS is **experimental**: it passes checks
+on GitHub's Windows Server 2022/2025 and macOS 15/26 runners, but hasn't yet
+been tried on a Windows 11 PC, a Mac or a real NAS.
+
 ### Fixed
+- **Next and Previous restarted the episode** when each episode is in its own
+  folder (common for downloads): VLC's playlist held only that episode. Next,
+  Previous, auto-play and the playlist now follow the show's episode order in
+  the library, across folders; elsewhere the folder's order as before.
+- **Windows: the encrypted desktop link didn't start.** A Windows server
+  couldn't create its certificate (`os.fchmod` is missing in Windows Python
+  before 3.13), so desktops on other computers couldn't pair with it.
+- **Windows: VLC lost track of the playing file:** VLC's `file:///D:/...`
+  addresses were read back as `/D:/...`, so Continue watching saved progress
+  against the wrong path and Next/Previous lost the episode.
+- **Windows: a missing server said "no share by that name".** Windows reports
+  a server that doesn't exist or doesn't answer with the same error as a
+  missing share; the message is now "The server or share wasn't found".
+- **macOS SMB:** NetFS's own "no shares available" code (-5998) gets its
+  message, and an already-mounted share whose name has a space or non-ASCII
+  letters is recognised instead of failing with "Mounted, but the /Volumes
+  folder wasn't found".
 - **Debian/Ubuntu install:** the installer asked for a `python3-pyside6`
   package that doesn't exist. It now installs the split PySide6 packages. On
   releases without them (Debian 12, Ubuntu 22.04/24.04) it stops before
@@ -62,6 +85,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Diagnostics:** public IPv6 addresses are now removed too.
 
 ### Added
+- **Native checks on real Windows and macOS:** manually started GitHub
+  workflows run VizGui's SMB code on Windows Server 2022/2025 and macOS 15/26,
+  including sign-ins to a throwaway share on the runner itself, judged by the
+  server's own logs (docs/WINDOWS_CI.md, docs/MACOS_CI.md).
+- **Pre-release versions:** a version like `0.8.0b1` (tag `v0.8.0b1`) would be
+  published as a GitHub pre-release, leaving "latest" and the stable Flatpak
+  channel alone. Release tags must now match `vizgui.__version__`.
 - **Beta documents:** a beta-testing guide (`docs/BETA_TESTING.md`), manual
   release checklists (`docs/MANUAL_TESTS.md`) and a feature-request form.
 - `install.sh --uninstall`: removes the menu entry, launcher, icons and
@@ -101,8 +131,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **SMB passwords are no longer in command lines.** Windows connects with
   `WNetAddConnection2W` instead of `net use`, and macOS mounts with NetFS in a
   helper process that reads the password from a pipe instead of `osascript`.
-  **Experimental:** both are implemented and tested against fakes, not yet on
-  real Windows or macOS (docs/SMB_NATIVE_VALIDATION.md). On Windows, a share
+  **Experimental:** both now pass checks on GitHub's Windows and macOS runners
+  against the runner's own SMB server (docs/WINDOWS_CI.md, docs/MACOS_CI.md),
+  but not yet on a Windows 11 PC, a Mac or a real NAS
+  (docs/SMB_NATIVE_VALIDATION.md). On Windows, a share
   with a user name but no saved password now asks for the password instead of
   failing obscurely.
 - **Linux SMB sources open the right share:** share `media` could resolve to
@@ -119,6 +151,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   unaffected, and full-width digits now count as digits.
 - **Non-ASCII tokens, PINs and confirmations** are refused instead of crashing
   the request (`compare_digest` raises for non-ASCII text).
+- **Windows: the server's private key gets its own permissions.** It's
+  readable only by the user VizGui runs as, SYSTEM and Administrators, whatever
+  the folder allows (a redirected or changed `%APPDATA%` included); on Linux
+  and macOS it stays mode 0600. A failed write no longer leaks a file handle
+  or leaves a half-written key.
 - **Pairing timing:** exponents that depend on the code are blinded with a
   random multiple of the group order, so their running time no longer depends
   only on the code (RFC 9382 section 7).
@@ -648,7 +685,8 @@ First tagged release.
   are additive rather than rewrites.
 - Pure-logic test suite (85 tests, no GUI/network/hardware).
 
-[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/jm12460/VizGui/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/jm12460/VizGui/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/jm12460/VizGui/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/jm12460/VizGui/compare/v0.4.1...v0.5.0
