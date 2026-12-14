@@ -303,19 +303,25 @@ def test_vizgui_exits_while_a_call_is_stuck():
 
 def test_hardware_encoder_is_never_one_that_cant_encode(monkeypatch):
     """The runners have no GPU, like an AMD or Intel PC as far as NVENC is
-    concerned: ffmpeg lists hardware encoders it can't use. VizGui must test-
-    encode, not trust the list, and fall back to libx264 (None) when nothing
-    works; whatever it picks must really encode here."""
+    concerned, and the ffmpeg the installer bundles (fetched by the workflow,
+    checksum pinned in windows.yml; $VIZGUI_TEST_FFMPEG) lists hardware
+    encoders it can't use. VizGui must test-encode, not trust the list, and
+    fall back to libx264 (None) when nothing works; whatever it picks must
+    really encode here."""
     import shutil
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = os.environ.get("VIZGUI_TEST_FFMPEG")
+    if ffmpeg:
+        assert os.path.isfile(ffmpeg), f"the workflow fetched ffmpeg, but {ffmpeg} is missing"
+    else:
+        ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
-        pytest.skip("no ffmpeg on this runner")
+        pytest.skip("the workflow didn't fetch ffmpeg (see its fetch step) and none is on PATH")
     hidden = {"creationflags": windows._CREATE_NO_WINDOW}
     listed = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True,
                             text=True, timeout=60, **hidden).stdout
     monkeypatch.delenv("VIZGUI_HW_ENCODER", raising=False)
     monkeypatch.setattr(windows, "_HW_CACHE", windows._HW_UNSET)
-    monkeypatch.setattr(windows, "find_tool", lambda name, *a: shutil.which(name) or name)
+    monkeypatch.setattr(windows, "find_tool", lambda name, *a: ffmpeg if name == "ffmpeg" else name)
     chosen = windows.hw_encode_args()
     names = ("h264_nvenc", "h264_qsv", "h264_amf")
     observe("hardware encoder", listed=[n for n in names if n in listed],

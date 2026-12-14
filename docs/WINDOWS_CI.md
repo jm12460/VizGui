@@ -59,6 +59,7 @@ No SMB server is involved.
 | Unreachable server (W11, W12) | Windows run | Against 192.0.2.1 (documentation-only; nothing answers): VizGui stops at its 3 s deadline; a retry says "still running"; the call ends on its own later (time and code recorded) |
 | Eight-attempt cap (W11b) | Windows run | Eight calls to unreachable shares run, a ninth says "Too many network shares…", and the threads end when Windows ends the calls |
 | Exit while stuck (W14) | Windows run | A process that gave up on an unreachable share exits at once |
+| Hardware encoder | Windows run | With the ffmpeg the installer bundles (fetched by the workflow, checksum pinned in `windows.yml`): it lists NVENC, Quick Sync and AMF, the runner has no GPU, and VizGui must not pick an encoder that can't encode there (libx264 instead). Recorded: what ffmpeg lists and what VizGui chose |
 
 If 192.0.2.x doesn't hang on a runner (refused or routed instead), the
 timing checks are skipped and say so; they aren't counted as passes.
