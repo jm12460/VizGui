@@ -454,22 +454,126 @@ def test_windows_firewall_cmd_is_netsh():
     assert "localport=8950-8951" in windows.firewall_allow_cmd("10.0.0.0/24", 8950, 8951)
 
 
-def test_windows_hw_encode_prefers_nvenc():
-    windows._HW_CACHE = windows._HW_UNSET
-    with mock.patch.object(windows.subprocess, "run",
-                           return_value=types.SimpleNamespace(stdout="h264_nvenc h264_qsv h264_amf", returncode=0)):
-        a = windows.hw_encode_args()
-    windows._HW_CACHE = windows._HW_UNSET
-    assert a and "h264_nvenc" in a[1]
+@pytest.fixture
+def fresh_windows_hw(monkeypatch):
+    """Reset the per-process encoder cache and any override; ffmpeg is the
+    bundled one."""
+    monkeypatch.delenv("VIZGUI_HW_ENCODER", raising=False)
+    monkeypatch.setattr(windows, "_HW_CACHE", windows._HW_UNSET)
+    monkeypatch.setattr(windows, "find_tool", lambda name, *a: rf"C:\VizGui\tools\{name}.exe")
+    return monkeypatch
 
 
-def test_windows_hw_encode_falls_to_qsv():
-    windows._HW_CACHE = windows._HW_UNSET
-    with mock.patch.object(windows.subprocess, "run",
-                           return_value=types.SimpleNamespace(stdout="has h264_qsv only", returncode=0)):
-        a = windows.hw_encode_args()
-    windows._HW_CACHE = windows._HW_UNSET
-    assert a and "h264_qsv" in a[1]
+def _windows_probe(working):
+    """Fake subprocess.run: a test encode succeeds only for encoders in
+    ``working`` (as on a PC whose ffmpeg lists all three but has one GPU)."""
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append((cmd, kw))
+        enc = cmd[cmd.index("-c:v") + 1]
+        ok = enc in working
+        return types.SimpleNamespace(returncode=0 if ok else 1, stdout="",
+                                     stderr="" if ok else "Cannot load nvcuda.dll\n")
+    return run, calls
+
+
+def _encoders(calls):
+    return [c[c.index("-c:v") + 1] for c, _ in calls]
+
+
+@pytest.mark.parametrize("working, chosen, probed", [
+    ({"h264_nvenc", "h264_qsv", "h264_amf"}, "h264_nvenc", ["h264_nvenc"]),
+    ({"h264_qsv"}, "h264_qsv", ["h264_nvenc", "h264_qsv"]),           # Intel
+    ({"h264_amf"}, "h264_amf", ["h264_nvenc", "h264_qsv", "h264_amf"]),  # AMD
+])
+def test_windows_hw_encoder_is_the_first_that_really_encodes(fresh_windows_hw, working,
+                                                             chosen, probed):
+    """The bundled ffmpeg lists all three encoders on every PC; only a test
+    encode tells which GPU is there (AMD and Intel PCs used to get NVENC)."""
+    run, calls = _windows_probe(working)
+    fresh_windows_hw.setattr(windows.subprocess, "run", run)
+    a = windows.hw_encode_args()
+    assert chosen in a[1] and _encoders(calls) == probed
+    assert a[0] == "" and a[2] == ""                 # CPU decode, no -hwaccel
+    assert "-pix_fmt" in a[1]                        # 8-bit 4:2:0 for H.264
+    for cmd, kw in calls:
+        assert cmd[0] == r"C:\VizGui\tools\ffmpeg.exe"
+        assert cmd[-3:] == ["-f", "null", "-"] and "-encoders" not in cmd   # a real encode
+        assert "-hwaccel" not in cmd
+        assert kw["creationflags"] == windows._CREATE_NO_WINDOW            # no console window
+
+
+def test_windows_nvenc_and_amf_convert_to_yuv420p(fresh_windows_hw):
+    """10-bit HEVC must become 8-bit 4:2:0 before H.264 NVENC/AMF (the
+    reason given in linux.py); QSV takes NV12, also 8-bit 4:2:0."""
+    assert "-pix_fmt yuv420p" in windows._NVENC[1]
+    assert "-pix_fmt yuv420p" in windows._AMF[1]
+    assert "-pix_fmt nv12" in windows._QSV[1]
+    for args in (windows._NVENC, windows._QSV, windows._AMF):
+        assert "hwaccel" not in args[0]
+
+
+def test_windows_no_working_encoder_falls_back_to_libx264_once(fresh_windows_hw):
+    run, calls = _windows_probe(set())
+    fresh_windows_hw.setattr(windows.subprocess, "run", run)
+    assert windows.hw_encode_args() is None
+    assert windows.hw_encode_args() is None
+    assert len(calls) == 3                           # probed once per process
+
+
+def test_windows_probe_failure_to_run_is_not_a_working_encoder(fresh_windows_hw):
+    for err in (windows.subprocess.TimeoutExpired("ffmpeg", 10), FileNotFoundError("ffmpeg")):
+        fresh_windows_hw.setattr(windows, "_HW_CACHE", windows._HW_UNSET)
+        fresh_windows_hw.setattr(windows.subprocess, "run", mock.Mock(side_effect=err))
+        assert windows.hw_encode_args() is None
+
+
+@pytest.mark.parametrize("env, working, expected, probed", [
+    ("none", {"h264_nvenc"}, None, []),
+    ("amf", {"h264_nvenc", "h264_amf"}, "h264_amf", ["h264_amf"]),
+    ("qsv", {"h264_nvenc"}, None, ["h264_qsv"]),     # forced and not working: libx264
+    ("vaapi", {"h264_qsv"}, "h264_qsv", ["h264_nvenc", "h264_qsv"]),   # unknown: auto
+])
+def test_windows_hw_encoder_env_override(fresh_windows_hw, env, working, expected, probed):
+    fresh_windows_hw.setenv("VIZGUI_HW_ENCODER", env)
+    run, calls = _windows_probe(working)
+    fresh_windows_hw.setattr(windows.subprocess, "run", run)
+    a = windows.hw_encode_args()
+    assert (a and a[1].split()[1]) == expected or (a is None and expected is None)
+    assert _encoders(calls) == probed
+
+
+def test_windows_concurrent_callers_share_one_probe(fresh_windows_hw):
+    import threading
+    release = threading.Event()
+    run, calls = _windows_probe({"h264_nvenc"})
+
+    def slow(cmd, **kw):
+        assert release.wait(5)
+        return run(cmd, **kw)
+
+    fresh_windows_hw.setattr(windows.subprocess, "run", slow)
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(windows.hw_encode_args()))
+               for _ in range(3)]
+    for t in threads:
+        t.start()
+    release.set()
+    for t in threads:
+        t.join(5)
+    assert results == [windows._NVENC] * 3 and len(calls) == 1
+
+
+def test_windows_transcode_uses_the_chosen_encoder_with_cpu_decoding(fresh_windows_hw):
+    """What the transcoder receives: no -hwaccel input prefix, the encoder's
+    own arguments."""
+    from vizgui import transcode
+    run, _ = _windows_probe({"h264_amf"})
+    fresh_windows_hw.setattr(windows.subprocess, "run", run)
+    hw = windows.hw_encode_args()
+    with mock.patch.object(transcode.platforms, "hw_encode_args", return_value=hw):
+        assert transcode.encoder_name() == "h264_amf"
 
 
 def test_windows_vlc_exe_from_fallback():

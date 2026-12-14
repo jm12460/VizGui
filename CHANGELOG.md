@@ -11,6 +11,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ffmpeg, ffprobe, git…) opened a console window from the installed app; with
   a TV set up, the playback check made one blink every 3 seconds. Every
   process now starts hidden, and a source check keeps it that way.
+- **Windows: hardware encoding on AMD and Intel PCs.** The bundled ffmpeg
+  lists NVIDIA, Intel and AMD encoders on every PC, and VizGui picked NVIDIA's
+  from that list, so every transcode failed without an NVIDIA GPU. It now
+  test-encodes each one (NVENC, Quick Sync, AMF) and uses the first that
+  works, or software x264. Video is decoded on the CPU and converted to 8-bit
+  first, which 10-bit HEVC needs. `VIZGUI_HW_ENCODER=nvenc|qsv|amf|none`
+  forces a choice.
 
 ## [0.7.0] - 2026-12-13
 

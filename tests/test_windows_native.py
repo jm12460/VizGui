@@ -299,3 +299,30 @@ def test_vizgui_exits_while_a_call_is_stuck():
             output=p.stdout.strip(), stderr_bytes=len(p.stderr))
     assert p.returncode == 0 and p.stdout.startswith("timeout")
     assert took < 30, f"the process took {took:.0f} s to exit"
+
+
+def test_hardware_encoder_is_never_one_that_cant_encode(monkeypatch):
+    """The runners have no GPU, like an AMD or Intel PC as far as NVENC is
+    concerned: ffmpeg lists hardware encoders it can't use. VizGui must test-
+    encode, not trust the list, and fall back to libx264 (None) when nothing
+    works; whatever it picks must really encode here."""
+    import shutil
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        pytest.skip("no ffmpeg on this runner")
+    hidden = {"creationflags": windows._CREATE_NO_WINDOW}
+    listed = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True,
+                            text=True, timeout=60, **hidden).stdout
+    monkeypatch.delenv("VIZGUI_HW_ENCODER", raising=False)
+    monkeypatch.setattr(windows, "_HW_CACHE", windows._HW_UNSET)
+    monkeypatch.setattr(windows, "find_tool", lambda name, *a: shutil.which(name) or name)
+    chosen = windows.hw_encode_args()
+    names = ("h264_nvenc", "h264_qsv", "h264_amf")
+    observe("hardware encoder", listed=[n for n in names if n in listed],
+            chosen=chosen[1].split()[1] if chosen else "libx264 (none worked)")
+    if chosen:
+        r = subprocess.run([ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error",
+                            "-f", "lavfi", "-i", "color=c=black:s=320x240:r=24",
+                            "-frames:v", "3", *chosen[1].split(), "-an", "-f", "null", "-"],
+                           capture_output=True, text=True, timeout=60, **hidden)
+        assert r.returncode == 0, r.stderr[-400:]
