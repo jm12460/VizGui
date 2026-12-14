@@ -204,7 +204,7 @@ Run [49159555673](https://github.com/jm12460/VizGui/actions/runs/49159555673)
   password, 1 refused guest.
 - **No password in any command line:** 305 processes on 2022, 308 on 2025.
 - **Still open, outside the SMB work:** the full suite's failures on
-  Windows, listed below for separate investigation.
+  Windows; investigated since, see "Known findings".
 
 ## What still needs a Windows 11 PC
 
@@ -288,10 +288,31 @@ Run [49159555673](https://github.com/jm12460/VizGui/actions/runs/49159555673)
   7 sign-ins as `vizsmbci`, 4 as `vizci-josé`, 1 refused wrong password,
   1 refused guest. "No user name" produced no logon event at all: on its
   own machine, Windows used the runner account's existing logon.
-- **Full suite on Windows (informational, not investigated):** 143 failures
-  on both runners, 31 not obviously Linux-only (path separators in history
-  and library tests, layout sizes, update instructions, folder pickers).
-  They're for separate work.
+- **Full suite on Windows (investigated 2026-12-13).** The second run had 143
+  failures; with the unit-test fixes, the fifth had 123, the same on both
+  runners. Two were real bugs, now fixed:
+  - **The encrypted link's key (61 failures):** `securelink._write_private`
+    called `os.fchmod`, which Windows Python lacks before 3.13, so a Windows
+    server never created its certificate. Fixed in 0.7.0, with the key given
+    its own protected ACL (this user, SYSTEM, Administrators); the 53
+    encrypted-link tests that couldn't even start now pass on Windows.
+  - **VLC's playing file (1):** VLC's `file:///D:/...` was read back as
+    `/D:/...`, so VizGui lost track of the file. Fixed in 0.7.0.
+
+  The seventh run had 64, and with two VLC tests fixed to expect Windows
+  paths, 62 remain, none a known VizGui bug on Windows:
+  - 28 test Linux-only features: the install script, the systemd service,
+    local source administration, MPRIS and the server handoff. One real gap
+    shows here: on a Windows-hosted server, Setup can't fetch the admin code
+    (it goes through the Linux-only local socket). And Windows reports a busy
+    port as `PermissionError` (10013), which the Linux-only handoff wait
+    doesn't treat as busy.
+  - 24 tests write POSIX paths (`/m/a.mkv`, `"TV/Arc Show"`, `/` in an
+    expected path); VizGui normalises real paths, so this is the tests.
+  - 6 check POSIX file modes (0600), which Windows doesn't have; the profile
+    folder's permissions protect those files there.
+  - 4 window-size checks give larger sizes under Windows' offscreen Qt: to
+    check on a real Windows screen.
 
 ## Known limits of this setup
 

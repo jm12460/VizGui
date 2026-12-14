@@ -33,8 +33,12 @@ Branches: `main` holds everything that works and is what the installed app and
 headless server run. `dev` is `main` plus one commit of experimental test
 tooling (AirPlay queue/PSK probes, the Sony script, the virtual receiver lab).
 Build features on `main`, then merge `main` into `dev`; never merge `dev` into
-`main`. Windows and macOS backends
-are experimental and have not been validated on real hardware.
+`main`. Windows and macOS backends are experimental: their platform code,
+native SMB included, passes the manually started **Windows native checks** and
+**macOS native checks** workflows on GitHub's runners (`docs/WINDOWS_CI.md`,
+`docs/MACOS_CI.md`; never start them without the maintainer's go-ahead), but
+hasn't run on a Windows 11 PC, a Mac or a real NAS
+(`docs/SMB_NATIVE_VALIDATION.md`).
 
 ## Current playback behavior
 

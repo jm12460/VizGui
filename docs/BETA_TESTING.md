@@ -6,9 +6,12 @@ install, what to try and how to tell us what went wrong. It takes about
 
 ## What you need
 
-- A Linux computer on the same home network as your TV: Arch, Debian 13,
-  Ubuntu 25.10 or newer, or Fedora. This first pilot is Linux-only, with the
-  install script; Windows and the Flatpak come later.
+- A computer on the same home network as your TV. The main route is Linux
+  with the install script: Arch, Debian 13, Ubuntu 25.10 or newer, or Fedora.
+  The [Flatpak](../README.md#flatpak-any-distro) and the
+  [Windows installer](../README.md#windows-experimental) from the latest
+  release (v0.7.0) work too, but are newer; Windows, and its NAS support in
+  particular, is experimental.
 - A Chromecast, a Google TV or a Vizio SmartCast TV. Without one you can still
   play to VLC on the computer.
 - Some videos, in a folder or on a network share (NAS).
@@ -22,9 +25,9 @@ Use the install script from [Install](../README.md#install) in the README:
 bash <(curl -fsSL https://raw.githubusercontent.com/jm12460/VizGui/main/install.sh)
 ```
 
-It installs the current development version. Your diagnostics report (below)
-names the exact version and commit, so we always know which build you
-tested.
+It installs the current development version (Flatpak and Windows testers
+use the latest release instead). Your diagnostics report (below) names the
+exact version and commit, so we always know which build you tested.
 
 ## What to try
 

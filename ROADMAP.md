@@ -17,7 +17,10 @@ guarded 4K compatibility fallback, SPAKE2 pairing, and the TV remote protocols
 test tooling (AirPlay queue/PSK probes, virtual receiver lab); features land on
 `main` first and are merged into `dev`, never the reverse.
 The Windows installer passes a CI smoke test but is not yet tested on a real
-Windows PC; macOS is untested. `install.sh` supports
+Windows PC. VizGui's Windows and macOS platform code, native SMB included,
+passes manually started checks on GitHub's Windows Server 2022/2025 and
+macOS 15/26 runners (docs/WINDOWS_CI.md, docs/MACOS_CI.md); a Windows 11 PC,
+a Mac and a real NAS are still to come. `install.sh` supports
 pacman/apt/dnf; AUR recipes are ready, but publication remains blocked.
 
 Phases ship in order; each one is usable on its own. Linux first (that's what
@@ -88,7 +91,7 @@ Real-device validation is recorded in the
 
 ---
 
-## Reliability milestone (v0.6.0 shipped; open items carry over to v0.7.0)
+## Reliability milestone (v0.6.0 shipped; open items carry over past v0.7.0)
 
 Finish the reliability work carried over from v0.5.0, and round out the Library.
 v0.6.0 shipped everything checked below; the two open items remain.
@@ -229,16 +232,22 @@ The ease-of-use half. Mostly hardening what already exists.
 ## Phase 4 — Windows & macOS backends
 
 `windows.py` / `macos.py` fill the existing platform contract (shared POSIX
-process launch factored into `_posix.py`). Written here; **untested on real
-Windows/macOS** — pure logic is unit-tested, hardware behavior is not.
+process launch factored into `_posix.py`). Pure logic is unit-tested on every
+OS. The platform code runs on GitHub's Windows Server 2022/2025 and macOS
+15/26 runners (docs/WINDOWS_CI.md, docs/MACOS_CI.md), including SMB sign-ins
+to a share on the runner itself; it hasn't run on a Windows 11 PC or a Mac.
 
 - [x] **Windows:** `%APPDATA%`/`%LOCALAPPDATA%` paths; VLC in Program Files; SMB
-      via UNC/`WNetAddConnection2W` (was `net use`; native API unverified on
-      real Windows, see docs/SMB_NATIVE_VALIDATION.md); firewall via `netsh`; no MPRIS; `CREATE_NO_WINDOW` +
-      taskkill tree; hw encode nvenc/qsv/amf.
+      via UNC/`WNetAddConnection2W` (was `net use`; checked on Windows Server
+      runners, not yet with a real NAS: docs/SMB_NATIVE_VALIDATION.md); firewall
+      via `netsh`; no MPRIS; `CREATE_NO_WINDOW` + taskkill tree; hw encode
+      nvenc/qsv/amf. The encrypted link's key gets its own ACL (v0.7.0; it
+      couldn't be created at all before), and VLC's playing file is followed
+      (v0.7.0).
 - [x] **macOS:** `~/Library` paths; VLC at `/Applications/VLC.app/...`; SMB via
-      NetFS in a helper process → /Volumes (was `osascript`; unverified on a
-      real Mac, see docs/SMB_NATIVE_VALIDATION.md); `ifconfig` subnet; no MPRIS;
+      NetFS in a helper process → /Volumes (was `osascript`; checked on macOS
+      runners against the runner's own file sharing, not yet on a Mac with a
+      NAS: docs/SMB_NATIVE_VALIDATION.md); `ifconfig` subnet; no MPRIS;
       hw encode videotoolbox; PTY caster shared with Linux.
 - [x] Add `vlc_exe()`/`has_vlc()` to the contract so VLC is found off-PATH.
 - [x] Platform unit tests for both backends (`test_platforms.py`).
@@ -248,6 +257,13 @@ Windows/macOS** — pure logic is unit-tested, hardware behavior is not.
       directly (after `--`), no bash script, on every OS. Untested on Windows
       hardware.
 - [ ] Verify go-chromecast stays alive on Windows without a PTY (unknown).
+- [ ] **Windows-hosted server:** Setup can't fetch the server's admin code
+      there (local source administration is Linux-only), so remote
+      administration needs a hand-edited `config.json`.
+- [ ] **Test suite on Windows:** 62 full-suite tests still fail on Windows,
+      all Linux/POSIX test assumptions or Linux-only features apart from four
+      window-size checks to look at (docs/WINDOWS_CI.md). The SMB and platform
+      tests pass there.
 
 **Risk:** medium — volume of per-OS detail, but the contract says exactly what
 to fill. Real-hardware testing is the remaining unknown.

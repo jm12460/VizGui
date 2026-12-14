@@ -43,6 +43,23 @@ and Flatpak testers wait for real-platform validation
 ([MANUAL_TESTS.md](MANUAL_TESTS.md)) and for prerelease handling in the
 release workflows.
 
+**Update, 2026-12-13: v0.7.0 released.** The maintainer chose a normal
+release over a beta tag (the whole project is still early). It publishes to
+the stable Flatpak channel and as "latest", so installed copies are offered
+it. Since the recommendation above:
+- native Windows and macOS SMB now pass manually started checks on GitHub's
+  Windows Server 2022/2025 and macOS 15/26 runners
+  ([WINDOWS_CI.md](WINDOWS_CI.md), [MACOS_CI.md](MACOS_CI.md)); they stay
+  marked experimental until a Windows 11 PC, a Mac and a NAS are checked;
+- those runs found and fixed real bugs: the macOS "no shares" code and
+  `find_mount` with spaces or non-ASCII names, the Windows error-67 message,
+  a Windows server that couldn't create its TLS key, and VLC losing track
+  of the playing file on Windows;
+- the release workflows can publish a pre-release version as a GitHub
+  prerelease for later betas.
+
+The manual checks in [MANUAL_TESTS.md](MANUAL_TESTS.md) are still to do.
+
 ## Progress
 
 | Stage | Items | State |

@@ -1,14 +1,18 @@
 # Manual release checks
 
 Checks the automated suite can't make: real desktops, real phones, real TVs.
-Run them on the exact build testers will get (the Linux pilot's commit on
-`main`; for Windows and Flatpak, a beta prerelease once one exists), and
-write the result next to each box: ✅, ❌ with an issue link, or "n/a".
+Run them on the exact build testers will get (for the install script, the
+commit on `main`; for Windows and Flatpak, the latest release, v0.7.0 as of
+2026-12-13), and write the result next to each box: ✅, ❌ with an issue
+link, or "n/a".
 
 Automated coverage (offscreen Qt, a fake DOM for the phone page, mocked
 network and TVs, installer containers) is listed in
 [BETA_READINESS.md](BETA_READINESS.md#whats-covered-by-automated-tests-and-what-needs-real-devices).
-Nothing below has been checked on real hardware yet.
+Nothing below has been checked on real hardware yet. On Windows and macOS,
+some of the SMB checks already pass on GitHub's runners
+([SMB_NATIVE_VALIDATION.md](SMB_NATIVE_VALIDATION.md#covered-on-the-github-runners-2026-12-13-vizgui-070));
+the boxes here are for a real PC, a real NAS and a real TV.
 
 **Record for every run:** VizGui version (Setup → Copy diagnostics…), OS and
 version, desktop and session (Wayland/X11), display scale, TV model, phone

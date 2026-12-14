@@ -6,9 +6,43 @@ VizGui's Windows and macOS SMB mounting now uses native APIs:
 - **macOS:** `NetFSMountURLSync` in a helper process, replacing `osascript`.
 
 The Linux CI tests replace both APIs with fakes. They show what VizGui
-*sends*, not what the OS *does*. **None of the checks below has been run yet.**
-Record results here, with the OS version and the VizGui commit, before
-relying on these backends.
+*sends*, not what the OS *does*. Since 2026-12-13 the manually started
+**Windows native checks** and **macOS native checks** workflows also run
+VizGui's real code on GitHub's runners, signing in to a throwaway share the
+runner serves to itself ([WINDOWS_CI.md](WINDOWS_CI.md),
+[MACOS_CI.md](MACOS_CI.md)). That's real Windows and macOS, but not a
+Windows 11 PC, a Mac a person is watching, or a real NAS, so the checks below
+still need running on real devices. Record results here, with the OS version
+and the VizGui commit.
+
+### Covered on the GitHub runners (2026-12-13, VizGui 0.7.0)
+
+Windows Server 2022 and 2025 (runs 49159555673 and later); macOS 15 and 26
+(run 49093208951). "Runner" means against the runner's own SMB server over
+loopback.
+
+| Check | On the runners | Still needs a real device |
+|---|---|---|
+| W1 | Passed: new sign-in confirmed by the server's log (4624), files read through the UNC path, no process started, no password in any command line, `net use` shows no drive letter | A NAS; Windows 11 as the client |
+| W2, W3 | Passed, with PowerShell's `New-SmbMapping` holding the other connection | File Explorer holding it |
+| W5 | Guest refused with 1331 (the runner's Guest account is off); no guest mount possible there | Both halves on Windows 11 |
+| W6 | Passed: 1326, and the server logged the rejection (`0xc000006a`) | A NAS's own log |
+| W7, W8 | Passed: non-ASCII account name, password starting with `/` with Cyrillic and `*`, share names with a space and Cyrillic | A password of exactly `*` (Windows' password rules refuse it) |
+| W10a | Passed: refused before any network call | — |
+| W11, W12 | Passed against a documentation-only address: VizGui stops at its deadline, a retry says "still running", Windows' call ends about 21 s later (error 67) | A real server switched off |
+| W11a | Passed over loopback: a connection Windows finishes after VizGui gave up is reused without a new call | Over a real network |
+| W11b | Passed: eight outstanding calls, the ninth refused, threads gone once Windows' calls end | — |
+| W13 | Passed with `::1` | A NAS on IPv6 |
+| W14 | Passed: the process exits at once (about 2 s) | A crash-dialog/WER check on a desktop |
+| W15 | Part: no Credential Manager entry is created | Signing out and back in |
+| W4, W9, W9a, W10, W11c, W16 | Not covered | All |
+| M1, M13 | Passed, through a test-only helper that adds NetFS's AllowLoopback option (the share is on the same Mac) | VizGui's own helper against a NAS |
+| M2, M7, M11 (same user) | Passed (M7 found the `find_mount` bug fixed in 0.7.0) | — |
+| M5, M6 | Passed in the CI environment: both refused with 80, no window | A session someone is watching |
+| M8, M8b, M8c, M10 | Passed against a local listener that never answers | A real unreachable server |
+| M14 | Matches the SDK headers | — |
+| M3, M4, M8a, M9, M12, M15 | Not covered | All |
+
 
 What each kind of evidence covers:
 

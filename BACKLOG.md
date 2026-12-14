@@ -71,6 +71,17 @@ deferred if they are not worth pursuing.
   sources have not been measured. Next: measure time to first picture and disk
   use across representative files and decide whether a user choice is needed.
 
+- **Windows-hosted server has no admin code in Setup** — Open (found
+  2026-12-13 by the Windows full-suite run). The admin code comes from the
+  local source-administration socket, which is Linux-only, so a server running
+  on Windows can't show it and remote administration needs a hand-edited
+  `config.json`. Next: decide whether the headless server is meant to run on
+  Windows at all; if so, give Setup another local way to read the code.
+- **Beta installs aren't offered updates** — Open. The update check reads only
+  plain `X.Y.Z` versions, so a pre-release install (e.g. `0.8.0b1`) is never
+  told about the final release. Next: parse PEP 440 pre-releases when the
+  first beta is cut.
+
 ## Technical Debt
 
 - **Verify encoder choices on real hardware** — Pending. NVENC worked on the
@@ -85,6 +96,23 @@ deferred if they are not worth pursuing.
 - **Document release checks** — Ongoing. The roadmap's test snapshot and the
   hardware checklist can drift from the current checkout. Next: refresh verified
   results and the changelog when preparing a release.
+
+- **Test suite on Windows and macOS** — Open. On Windows 62 full-suite tests
+  fail, all Linux/POSIX test assumptions or Linux-only features except four
+  window-size checks that need a real Windows screen (docs/WINDOWS_CI.md); on
+  macOS nine need a look (docs/MACOS_CI.md). The SMB and platform tests pass
+  on both. Next: make the tests express their platform (skip Linux-only
+  features, build paths with `os.path`), then look at the window sizes.
+- **Other secrets on Windows rely on the profile's permissions** — Open. Since
+  0.7.0 the encrypted link's TLS key gets its own ACL on Windows; `config.json`
+  (SMB passwords, tokens), the server identity file and the Android TV client
+  key still just inherit `%APPDATA%`'s, which is private in a normal profile
+  but not if it's redirected or changed. Next: write them through the same
+  protected-ACL helper.
+- **Real-device SMB validation** — Open. Windows and macOS SMB pass on GitHub's
+  runners; the rest of docs/SMB_NATIVE_VALIDATION.md (a NAS, File Explorer,
+  domain accounts, saved logins, real-network timing) needs a Windows 11 PC,
+  a Mac and a NAS before the "experimental" label comes off.
 
 ## Ideas
 

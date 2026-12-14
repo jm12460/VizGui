@@ -7,7 +7,11 @@ Status, 2026-12-12 (revision 3, after the integration-readiness review):
   (exact Linux gvfs matching). **Merged to `main` on 2026-12-12 as
   experimental on Windows and macOS:** implemented, but **not yet verified
   on real hardware** (see §4, "Integration readiness"). Saved-login mode is
-  hidden on both until tested.
+  hidden on both until tested. **Update, 2026-12-13 (released in v0.7.0):**
+  both native backends now pass manually started checks on GitHub's Windows
+  Server 2022/2025 and macOS 15/26 runners, against a share each runner serves
+  to itself; see "Verification status" in §4 for what that settles. They stay
+  experimental until a Windows 11 PC, a Mac and a NAS are checked.
   Validation checklist: [SMB_NATIVE_VALIDATION.md](SMB_NATIVE_VALIDATION.md).
 - **Phone remote:** design only. §5 is revised; the per-server CA is no
   longer recommended. Token hardening:
@@ -58,7 +62,7 @@ reproduction harness is kept outside the tracked tree.
 | Shared `web.token` | `config.json` | Loopback desktop; legacy devices (plain HTTP) |
 | Media ticket (`/media/<ticket>`, valid 6 h) | Server memory | **Plain HTTP**, in the URL path |
 | Admin code / admin token | `config.json` on the server | Code never sent (SPAKE2); token only over pinned TLS |
-| Server TLS key | `server-key.pem`, 0600 | Never |
+| Server TLS key | `server-key.pem`, 0600; on Windows its own protected ACL (this user, SYSTEM, Administrators) since 0.7.0 | Never |
 
 ### Trust boundaries
 
@@ -512,26 +516,39 @@ S-C is not used.
 | Arguments passed to `WNetAddConnection2W` (decoded from the real `ctypes` objects); password buffer wiped; non-BMP sizing | **Mocked**: VizGui's side only |
 | Arguments and option dictionary passed to NetFS; CF objects released; mountpoints untouched | **Mocked** (fake CoreFoundation) |
 | Timeouts, per-share and global caps, late completion, kill and reap, thread or reaper failure | **Mocked** (fakes that block) |
-| Everything Windows or macOS does in response | **Unverified**, listed below |
+| Everything Windows or macOS does in response | **Partly verified on GitHub's runners** (2026-12-13), against a share the runner serves to itself; still **unverified** with a real NAS or a desktop session. Per assumption below |
 
-**Unverified native-platform assumptions** (each has a W/M/L check):
+**Native-platform assumptions** (each has a W/M/L check; "runners" means
+GitHub's Windows Server 2022/2025 or macOS 15/26 runners, details in
+[WINDOWS_CI.md](WINDOWS_CI.md), [MACOS_CI.md](MACOS_CI.md) and
+[SMB_NATIVE_VALIDATION.md](SMB_NATIVE_VALIDATION.md)):
 
 1. `NETRESOURCEW` layout and `WNetAddConnection2W` argument order through
-   `ctypes` on x64 and ARM64 (from `winnetwk.h`). W1
-2. Which credential Windows uses for NULL user and password. W9, W9a
+   `ctypes` on x64 and ARM64 (from `winnetwk.h`). W1. **x64: verified** against
+   the SDK headers and by real sign-ins on the runners; ARM64 unverified.
+2. Which credential Windows uses for NULL user and password. W9, W9a. On the
+   runner it used the signed-in account; Credential Manager unverified.
 3. The Win32 code Windows returns for each failure (1326, 1219, 1272, 53,
-   67, …). W3, W5, W6
+   67, …). W3, W5, W6. **Seen on the runners:** 1326 wrong password, 1219
+   another account, 1331 disabled guest, and 67 not only for a missing share
+   but for a missing or silent server (the message now says so). 1272
+   (guest blocked) not seen.
 4. `CONNECT_TEMPORARY` leaves no persistent connection or saved credential.
-   W15
+   W15. No Credential Manager entry on the runners; sign-out unverified.
 5. A call VizGui stopped waiting for completes or fails on its own, and
-   process exit during it is clean. W11a, W14
-6. NetFS option keys `UIOption`=`NoUI` and `Guest`. M14
-7. `NoUI` never shows a window, including when no password is saved. M5, M6
+   process exit during it is clean. W11a, W14. **Verified on the runners.**
+6. NetFS option keys `UIOption`=`NoUI` and `Guest`. M14. **Verified** against
+   the SDK headers.
+7. `NoUI` never shows a window, including when no password is saved. M5, M6.
+   Refused with 80 on the runners, but nobody was watching a session there.
 8. The URL form `smb://DOMAIN;user@host/share` carries the domain. M4
-9. NetFS result codes (0, 17, 80, −128, −6003). M5, M6, M11
-10. The mountpoints array holds CFStrings. M13
+9. NetFS result codes (0, 17, 80, −128, −6003). M5, M6, M11. **Seen on the
+   runners:** 0, 17 (already mounted), 80 (refused), 2 (unknown share); the
+   SDK's "no shares" code is −5998, now mapped too.
+10. The mountpoints array holds CFStrings. M13. **Verified on the runners.**
 11. Killing a helper inside NetFS leaves no half-mounted volume, and
-    whether NetFS starts child processes. M8a, M8b
+    whether NetFS starts child processes. M8a, M8b. No child processes seen
+    on the runners (M8b); M8a unverified.
 12. Keychain behaviour without a login (saved-login mode). M15
 13. gvfs directory naming (`smb-share:` + percent-encoded `key=value`
     pairs), and gvfs's handling of `%23`, `%25` and `%3F` in share URLs.
