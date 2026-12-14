@@ -16,6 +16,7 @@ import time
 import urllib.request
 
 from . import __version__
+from . import platforms
 from .paths import LOG_DIR, log
 
 RELEASES_URL = "https://api.github.com/repos/jm12460/VizGui/releases/latest"
@@ -139,13 +140,14 @@ def how_to_update(module_file=None):
 
 def _git(here, *args, run=subprocess.run, timeout=30):
     return run(["git", "-C", here, *args], capture_output=True, text=True,
-               timeout=timeout, stdin=subprocess.DEVNULL)
+               timeout=timeout, stdin=subprocess.DEVNULL, **platforms.no_window())
 
 
 def _starts(here, run=subprocess.run):
     """The updated code imports (catches e.g. a new dependency not installed)."""
     out = run([sys.executable, "-c", "import vizgui.app, vizgui.server"], cwd=here,
-              capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+              capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+              **platforms.no_window())
     if out.returncode == 0:
         return None
     lines = (out.stderr or out.stdout or "").strip().splitlines()
@@ -193,7 +195,7 @@ def apply_update(module_file=None, run=subprocess.run):
             return {"ok": True, "changed": True, "message": "Updated."}
         if kind == "pipx":
             out = run(["pipx", "upgrade", "vizgui"], capture_output=True, text=True,
-                      timeout=600, stdin=subprocess.DEVNULL)
+                      timeout=600, stdin=subprocess.DEVNULL, **platforms.no_window())
             if out.returncode != 0:
                 detail = (out.stderr or out.stdout or "").strip().splitlines()
                 return {"ok": False, "changed": False, "message": (

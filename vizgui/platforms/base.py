@@ -11,6 +11,21 @@ import sys
 
 APP = "vizgui"
 
+# Popen creation flag (a literal, so this imports on every OS).
+CREATE_NO_WINDOW = 0x08000000
+
+
+def no_window():
+    """Keyword arguments for every ``subprocess.run`` / ``Popen`` call:
+    ``subprocess.run(cmd, ..., **platforms.no_window())``.
+
+    On Windows a console program (go-chromecast, ffmpeg, ffprobe, git…)
+    started from the windowed app opens a console window of its own, which
+    flashes on screen; the playback poll runs go-chromecast every 3 seconds.
+    CREATE_NO_WINDOW keeps it hidden. Elsewhere there's nothing to add.
+    tests/test_static_guards.py checks every call outside vizgui/platforms/."""
+    return {"creationflags": CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+
 
 def _home(*parts):
     return os.path.join(os.path.expanduser("~"), *parts)
@@ -169,14 +184,22 @@ def launch_caster(args, env=None, log_path=None):
     return CasterHandle(p)
 
 
-def launch_detached(args, log_path=None):
+def launch_detached(args, log_path=None, env=None):
     """Launch a process that keeps running after we exit (e.g. VLC). Returns the
-    Popen; control it with ``.terminate()`` / ``.kill()``."""
+    Popen; control it with ``.terminate()`` / ``.kill()``. ``env`` None inherits
+    ours."""
     out = open(log_path, "wb") if log_path else subprocess.DEVNULL
-    p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+    p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env)
     if log_path:
         out.close()
     return p
+
+
+def desktop_env():
+    """``(env, found)`` for launching a program that opens a window (VLC).
+    ``env`` None means inherit ours; ``found`` False means there is no desktop
+    session to show the window on. Default: assume ours can show windows."""
+    return None, True
 
 
 def process_listens_on_port(pid, port):

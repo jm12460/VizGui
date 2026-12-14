@@ -23,7 +23,7 @@ def _ffprobe_json(path):
         r = subprocess.run(
             [platforms.find_tool("ffprobe"), "-v", "quiet", "-print_format", "json",
              "-show_format", "-show_streams", "-show_chapters", path],
-            capture_output=True, text=True, timeout=20)
+            capture_output=True, text=True, timeout=20, **platforms.no_window())
         return json.loads(r.stdout) if r.returncode == 0 and r.stdout else {}
     except Exception as e:
         log.warning("ffprobe %s failed: %s", os.path.basename(path or ""), e)

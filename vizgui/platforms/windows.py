@@ -329,11 +329,12 @@ def launch_caster(args, env=None, log_path=None, cwd=None):
     return _WinCasterHandle(p)
 
 
-def launch_detached(args, log_path=None):
+def launch_detached(args, log_path=None, env=None):
     out = open(log_path, "wb") if log_path else subprocess.DEVNULL
     try:
         p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
-                             creationflags=_DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP)
+                             creationflags=_DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP,
+                             env=env)
     finally:
         if log_path:
             out.close()
@@ -342,29 +343,74 @@ def launch_detached(args, log_path=None):
 
 _HW_UNSET = object()
 _HW_CACHE = _HW_UNSET
+_HW_LOCK = threading.Lock()
+_HW_ENV = "VIZGUI_HW_ENCODER"            # auto (default) | nvenc | qsv | amf | none
+_PROBE_TIMEOUT = 10
+_log = logging.getLogger("viz-gui")
+
+# Decode on the CPU (no -hwaccel) and convert to 8-bit 4:2:0 before H.264
+# encoding: hardware decoding can hand 10-bit HEVC frames to an H.264 encoder
+# that can't take them (see linux.py). h264_qsv takes NV12 rather than yuv420p;
+# both are 8-bit 4:2:0. (input_prefix, codec_args, upload_filter), as on Linux.
+_NVENC = ("", "-c:v h264_nvenc -pix_fmt yuv420p -preset p4 -rc vbr -cq 23 -b:v 0 "
+              "-maxrate 12M -bufsize 24M -g 48 -bf 0", "")
+_QSV = ("", "-c:v h264_qsv -pix_fmt nv12 -global_quality 23 -maxrate 12M "
+            "-bufsize 24M -g 48", "")
+_AMF = ("", "-c:v h264_amf -pix_fmt yuv420p -quality balanced -rc vbr_latency "
+            "-b:v 8M -maxrate 12M -g 48", "")
+_CANDIDATES = (("nvenc", _NVENC), ("qsv", _QSV), ("amf", _AMF))
+
+
+def _encoder_works(codec_args):
+    """Encode a few frames of a synthetic clip with exactly these arguments.
+
+    ``ffmpeg -encoders`` only lists what ffmpeg was built with: the bundled
+    Gyan build lists h264_nvenc, h264_qsv and h264_amf on every PC, and the
+    ones without that GPU fail at runtime. A real encode is the only reliable
+    check. Hidden: no console window."""
+    cmd = [find_tool("ffmpeg"), "-hide_banner", "-nostdin", "-loglevel", "error",
+           "-f", "lavfi", "-i", "color=c=black:s=320x240:r=24", "-frames:v", "3",
+           *codec_args.split(), "-an", "-f", "null", "-"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=_PROBE_TIMEOUT,
+                           creationflags=_CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as e:
+        _log.info("hw encoder probe failed to run (%s): %s", codec_args.split()[1], e)
+        return False
+    if r.returncode != 0:
+        first = (r.stderr or "").strip().splitlines()[:1] or [""]
+        _log.info("hw encoder probe rejected %s: %s", codec_args.split()[1], first[0])
+        return False
+    return True
 
 
 def hw_encode_args():
-    """First available hardware H.264 encoder: NVIDIA, then Intel QSV, then AMD."""
+    """First hardware H.264 encoder that actually works here: NVIDIA NVENC,
+    Intel Quick Sync, then AMD AMF; None means software libx264.
+
+    Returns ``(input_prefix, codec_args, upload_filter)``. Each candidate is
+    verified with a tiny test encode once per process. Set VIZGUI_HW_ENCODER to
+    nvenc, qsv, amf or none to force a choice."""
     global _HW_CACHE
-    if _HW_CACHE is _HW_UNSET:
-        _HW_CACHE = None
-        try:
-            enc = subprocess.run([find_tool("ffmpeg"), "-hide_banner", "-encoders"],
-                                 capture_output=True, text=True, timeout=10,
-                                 creationflags=_CREATE_NO_WINDOW).stdout
-            if "h264_nvenc" in enc:
-                _HW_CACHE = ("-hwaccel cuda",
-                             "-c:v h264_nvenc -preset p4 -rc vbr -cq 23 -b:v 0 "
-                             "-maxrate 12M -bufsize 24M -g 48 -bf 0")
-            elif "h264_qsv" in enc:
-                _HW_CACHE = ("-hwaccel qsv",
-                             "-c:v h264_qsv -global_quality 23 -maxrate 12M "
-                             "-bufsize 24M -g 48")
-            elif "h264_amf" in enc:
-                _HW_CACHE = ("",
-                             "-c:v h264_amf -quality balanced -rc vbr_latency "
-                             "-b:v 8M -maxrate 12M -g 48")
-        except Exception:
-            _HW_CACHE = None
-    return _HW_CACHE
+    if _HW_CACHE is not _HW_UNSET:
+        return _HW_CACHE
+    with _HW_LOCK:                       # one probe; other threads wait for it
+        if _HW_CACHE is _HW_UNSET:
+            _HW_CACHE = _probe_hw_encoder()
+        return _HW_CACHE
+
+
+def _probe_hw_encoder():
+    choice = os.environ.get(_HW_ENV, "auto").strip().lower() or "auto"
+    if choice in ("none", "off", "cpu", "software"):
+        _log.info("hw encoder disabled by %s; using libx264", _HW_ENV)
+        return None
+    if choice not in ("auto", "nvenc", "qsv", "amf"):
+        _log.warning("ignoring unknown %s=%r; probing automatically", _HW_ENV, choice)
+        choice = "auto"
+    for label, args in _CANDIDATES:
+        if choice in ("auto", label) and _encoder_works(args[1]):
+            _log.info("hw encoder: %s", label)
+            return args
+    _log.info("no working hw encoder; using libx264")
+    return None

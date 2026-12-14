@@ -36,7 +36,8 @@ def _ffmpeg_filters():
     if _FILTERS is None:
         try:
             out = subprocess.run([platforms.find_tool("ffmpeg"), "-hide_banner", "-filters"],
-                                 capture_output=True, text=True, timeout=10).stdout
+                                 capture_output=True, text=True, timeout=10,
+                                 **platforms.no_window()).stdout
         except (OSError, subprocess.SubprocessError):
             return frozenset()
         _FILTERS = frozenset(parts[1] for parts in (line.split() for line in out.splitlines())
@@ -86,7 +87,7 @@ def prepare_subtitle(media_path, sub):
             cmd = [ff, "-y", "-i", media_path, "-map", f"0:s:{int(sub['si'])}", _SUB_FILE]
         else:
             return None
-        r = subprocess.run(cmd, capture_output=True, timeout=120)
+        r = subprocess.run(cmd, capture_output=True, timeout=120, **platforms.no_window())
         if r.returncode == 0 and os.path.isfile(_SUB_FILE) and os.path.getsize(_SUB_FILE) > 0:
             return {"kind": "text", "file": _SUB_FILE}
         log.warning("subtitle prep failed (rc=%s): %s", r.returncode,

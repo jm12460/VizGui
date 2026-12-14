@@ -73,6 +73,30 @@ jobs:
             "VIZGUI_NATIVE_REPORT=$env:RUNNER_TEMP\observations.jsonl"
           ) | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
+      # The ffmpeg the installer bundles, for the hardware-encoder check: it
+      # lists NVENC, Quick Sync and AMF on every PC, and the runner has no GPU.
+      # URL and checksum are read from windows.yml, so the two can't drift. Not
+      # put on PATH (other tests would start using it). If this fails, the
+      # encoder check skips and says why; the native checks still run.
+      - name: Fetch the installer's ffmpeg (checksum pinned in windows.yml)
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          $wf = Get-Content -Raw .github/workflows/windows.yml
+          $url = [regex]::Match($wf, '(?m)^\s*FFMPEG_URL:\s*(\S+)').Groups[1].Value
+          $sha = [regex]::Match($wf, '(?m)^\s*FFMPEG_SHA256:\s*([0-9a-f]{64})').Groups[1].Value
+          if (-not $url -or -not $sha) { throw "FFMPEG_URL or FFMPEG_SHA256 not found in windows.yml" }
+          $zip = Join-Path $env:RUNNER_TEMP "ffmpeg.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $sha) { throw "Checksum mismatch for ${url}: $got" }
+          Expand-Archive $zip (Join-Path $env:RUNNER_TEMP "ffmpeg")
+          $exe = Get-ChildItem (Join-Path $env:RUNNER_TEMP "ffmpeg") -Recurse -Filter ffmpeg.exe |
+            Select-Object -First 1
+          if (-not $exe) { throw "ffmpeg.exe not found in the archive" }
+          & $exe.FullName -hide_banner -encoders | Select-String "libx264|h264_nvenc|h264_qsv|h264_amf"
+          "VIZGUI_TEST_FFMPEG=$($exe.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
       # Must pass. No SMB server involved.
       - name: Native Windows checks (mpr.dll, SDK headers, real calls, timeouts)
         timeout-minutes: 25

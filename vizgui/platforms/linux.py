@@ -176,6 +176,59 @@ def supports_mpris():
     return True
 
 
+_DESKTOP_VARS = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY")
+
+
+def _manager_env(run=subprocess.run):
+    """The systemd user manager's environment. A desktop session imports its
+    DISPLAY/WAYLAND_DISPLAY there at login, but a service started at boot, before
+    the login, never sees them."""
+    try:
+        out = run(["systemctl", "--user", "show-environment"], capture_output=True,
+                  text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if out.returncode != 0:
+        return {}
+    env = {}
+    for line in out.stdout.splitlines():
+        key, sep, value = line.partition("=")
+        # systemd writes values with special characters as $'...'; ours never need it
+        if sep and key in _DESKTOP_VARS and value and not value.startswith("$'"):
+            env[key] = value
+    return env
+
+
+def _display_live(env, runtime_dir, x11_dir):
+    """True if a display named in ``env`` has a socket, so a window can open."""
+    wayland = env.get("WAYLAND_DISPLAY")
+    if wayland:
+        if os.path.isabs(wayland) or runtime_dir:
+            if os.path.exists(os.path.join(runtime_dir or "", wayland)):
+                return True
+    m = re.fullmatch(r"[^:]*:(\d+)(?:\.\d+)?", env.get("DISPLAY", ""))
+    if m:
+        if not m.group(0).startswith(":"):
+            return True             # a TCP display (host:0): can't check a socket
+        return os.path.exists(os.path.join(x11_dir, f"X{m.group(1)}"))
+    return False
+
+
+def desktop_env(*, environ=None, run=subprocess.run, x11_dir="/tmp/.X11-unix"):
+    """See ``base.desktop_env``. A process that has DISPLAY or WAYLAND_DISPLAY
+    keeps its own environment; one without (the server, started at boot) borrows
+    the logged-in desktop's from the systemd user manager, if it's still live."""
+    environ = os.environ if environ is None else environ
+    if environ.get("DISPLAY") or environ.get("WAYLAND_DISPLAY"):
+        return None, True
+    borrowed = _manager_env(run)
+    if not _display_live(borrowed, environ.get("XDG_RUNTIME_DIR"), x11_dir):
+        return None, False
+    env = dict(environ)
+    env.update(borrowed)
+    return env, True
+
+
 def process_listens_on_port(pid, port, *, proc_root="/proc"):
     """Check that this process owns the listening socket, without opening it."""
     if type(pid) is not int or pid <= 0 or type(port) is not int or not 0 < port < 65536:

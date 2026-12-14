@@ -57,10 +57,10 @@ def launch_caster(args, env=None, log_path=None, cwd=None):
     return _PosixCasterHandle(p)
 
 
-def launch_detached(args, log_path=None):
+def launch_detached(args, log_path=None, env=None):
     out = open(log_path, "wb") if log_path else subprocess.DEVNULL
     p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
-                         start_new_session=True)
+                         start_new_session=True, env=env)
     if log_path:
         out.close()
     return p

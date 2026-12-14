@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import config
+from .. import platforms
 from .. import health
 from .. import history
 from .. import server_handoff
@@ -948,7 +949,8 @@ class MainWindow(QMainWindow):
         from PySide6.QtWidgets import QApplication
         from .. import updates
         argv, cwd = updates.relaunch_command()
-        atexit.register(lambda: subprocess.Popen(argv, cwd=cwd, start_new_session=True))
+        atexit.register(lambda: subprocess.Popen(argv, cwd=cwd, start_new_session=True,
+                                                 **platforms.no_window()))
         self.close()
         app = QApplication.instance()
         if app is not None:

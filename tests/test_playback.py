@@ -112,7 +112,7 @@ def test_vlc_launch_includes_start_time_on_resume():
     t = targets.VlcTarget()
     captured = {}
 
-    def fake_launch(args, log_path=None):
+    def fake_launch(args, log_path=None, env=None):
         captured["args"] = args
         return mock.Mock(poll=lambda: None, pid=1)
 
@@ -121,6 +121,7 @@ def test_vlc_launch_includes_start_time_on_resume():
          mock.patch.object(targets.platforms, "supports_mpris", return_value=False), \
          mock.patch.object(targets.platforms, "launch_detached", fake_launch), \
          mock.patch.object(targets.platforms, "vlc_exe", return_value="vlc"), \
+         mock.patch.object(targets.platforms, "desktop_env", return_value=(None, True)), \
          mock.patch.object(targets.time, "sleep", lambda *a: None):
         res = t.start("/m/x.mkv", ["/m/x.mkv"], False, resume=300)
     assert res == "playing"

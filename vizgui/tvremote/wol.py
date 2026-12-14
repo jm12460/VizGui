@@ -3,6 +3,8 @@ import re
 import socket
 import subprocess
 
+from .. import platforms
+
 _MAC = re.compile(r"^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$", re.IGNORECASE)
 
 
@@ -49,7 +51,8 @@ def mac_for(host, run=subprocess.run, arp_file="/proc/net/arp"):
         return mac
     for cmd in (["ip", "neigh", "show", host], ["arp", "-a", host], ["arp", "-a"]):
         try:
-            out = run(cmd, capture_output=True, text=True, timeout=3).stdout
+            out = run(cmd, capture_output=True, text=True, timeout=3,
+                      **platforms.no_window()).stdout
         except (OSError, subprocess.SubprocessError):
             continue
         for line in out.splitlines():

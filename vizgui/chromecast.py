@@ -5,6 +5,7 @@ import threading
 import time
 
 from . import config
+from . import platforms
 from .paths import GC, log
 
 # Devices this process found by scanning: addr -> (device, monotonic time).
@@ -39,7 +40,7 @@ def gc(*args, timeout=15):
         return False, "no cast device configured"
     try:
         p = subprocess.run([GC, "--addr", config.TV_IP, "--port", config.CAST_PORT, *args],
-                           capture_output=True, text=True, timeout=timeout)
+                           capture_output=True, text=True, timeout=timeout, **platforms.no_window())
         out = (p.stdout + p.stderr).strip()
         if args and args[0] != "status":
             log.info("gc %s -> rc=%s %s", " ".join(args), p.returncode, out)
@@ -66,7 +67,8 @@ def discover(timeout=SCAN_TIMEOUT):
     then, and only a broken discovery exits non-zero.
     """
     try:
-        r = subprocess.run([GC, "ls"], capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run([GC, "ls"], capture_output=True, text=True, timeout=timeout,
+                           **platforms.no_window())
     except FileNotFoundError:
         from .health import how_to_fix
         return _scan_error(MISSING, "go-chromecast isn't installed, so VizGui can't look "
