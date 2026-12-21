@@ -127,8 +127,16 @@ QLabel#emptyhead { color: #e9ebef; font-size: 16px; font-weight: 600; }
 class VizStyle(QProxyStyle):
     """Draws check-box indicators itself, so they look the same on Breeze,
     Windows and Fusion: a visible box when unchecked, an accent tick when
-    checked, and a focus ring for keyboard users. Everything else is the
-    platform style."""
+    checked, and a focus ring for keyboard users. Drop-down lists open below
+    their box. Everything else is the platform style."""
+
+    def styleHint(self, hint, option=None, widget=None, returnData=None):
+        # Fusion-like styles open a combo box's list on top of it, with the
+        # current item over the box. With little room above, Qt shrank the
+        # list to one row behind scroll arrows; a plain list below avoids it.
+        if hint == QStyle.SH_ComboBox_Popup:
+            return 0
+        return super().styleHint(hint, option, widget, returnData)
 
     def drawPrimitive(self, element, option, painter, widget=None):
         if element != QStyle.PE_IndicatorCheckBox:

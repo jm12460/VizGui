@@ -237,6 +237,12 @@ class MainWindow(QMainWindow):
         self.b_cast = QPushButton("Cast selected"); self.b_cast.setProperty("class", "accent")
         self.b_cast.clicked.connect(self.cast_selected)
         self.target_box = QComboBox()
+        # Size to the names it holds, not to the list it had when first shown:
+        # in connected mode the targets arrive later from the server, and the
+        # default policy left "VLC (this PC)" cut off. Capped so a long TV name
+        # can't push the window past a small screen; Qt elides past the cap.
+        self.target_box.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.target_box.setMaximumWidth(self.target_box.fontMetrics().averageCharWidth() * 34)
         if not self.connected_mode:
             self._reload_targets()
         # Point the engine at the configured selection (so a VLC-only setup doesn't

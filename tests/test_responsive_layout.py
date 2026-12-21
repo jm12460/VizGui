@@ -182,3 +182,51 @@ def test_add_media_opens_setup_on_sources(window, monkeypatch):
     tabs = shown[0].findChild(QTabWidget)
     assert tabs.tabText(tabs.currentIndex()) == "Sources"
     shown[0].done(0)
+
+
+def _text_room(combo):
+    from PySide6.QtWidgets import QStyle, QStyleOptionComboBox
+    opt = QStyleOptionComboBox(); combo.initStyleOption(opt)
+    return combo.style().subControlRect(
+        QStyle.CC_ComboBox, opt, QStyle.SC_ComboBoxEditField, combo).width()
+
+
+def test_target_names_that_arrive_late_are_not_cut_off(window):
+    # Connected mode fills the box from server status after the window is up;
+    # it stayed sized for the empty list, showing "VLC (this".
+    w = window(1366, 704)
+    box = w.target_box
+    box.clear(); settle()
+    for name in ("Basement TV (Cast)", "VLC (this PC)"):
+        box.addItem(name)
+    settle()
+    longest = max(box.fontMetrics().horizontalAdvance(box.itemText(i))
+                  for i in range(box.count()))
+    assert _text_room(box) >= longest
+
+
+def test_long_target_name_does_not_widen_the_window(window):
+    w = window(960, 496)
+    w.target_box.addItem("Living Room Samsung QN90 Neo QLED Television (DLNA/UPnP) (unavailable)")
+    settle()
+    assert w.minimumSizeHint().width() <= 960
+
+
+def test_drop_down_list_opens_below_its_box(themed):
+    from PySide6.QtWidgets import QComboBox, QVBoxLayout, QWidget
+    from vizgui.ui.theme import VizStyle
+    style = VizStyle()
+    host = QWidget(); QVBoxLayout(host).addStretch(1)
+    box = QComboBox(); box.setStyle(style)
+    host.layout().addWidget(box)
+    for name in ("Basement TV (Cast)", "VLC (this PC)"):
+        box.addItem(name)
+    box.setCurrentIndex(1)              # the current item used to sit over the box
+    host.resize(400, 300); host.show(); settle()
+    box.showPopup(); settle()
+    popup = box.view().window()
+    try:
+        assert popup.geometry().top() >= box.mapToGlobal(QPoint(0, box.height())).y() - 1
+        assert box.view().verticalScrollBar().maximum() == 0, "list should show both rows"
+    finally:
+        box.hidePopup(); host.close(); host.deleteLater(); settle()

@@ -23,6 +23,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   VLC it opened quit at once ("VLC failed to start"). It now borrows the
   logged-in desktop's display from the systemd user manager when launching
   VLC, and says "No desktop to show VLC on" when no one is logged in.
+- **"Plays on" drop-down cut off.** Next to Cast selected, the box stayed
+  sized for an empty list when the targets arrived from the server, showing
+  "VLC (this". It now fits its names, up to a cap past which they're elided.
+  Its list also opened on top of the box and, with little room above, shrank
+  to one row behind scroll arrows; drop-down lists now open below their box.
 
 ## [0.7.0] - 2026-12-13
 
