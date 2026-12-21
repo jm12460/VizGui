@@ -8,6 +8,7 @@ on every request.
 TMDB is only contacted when the user has entered an API key; the request carries
 the parsed show or movie title (and year), nothing else.
 """
+import hashlib
 import json
 import os
 import re
@@ -24,6 +25,7 @@ from .paths import CONFIG_PATH, LOG_DIR, log
 
 ART_DIR = os.path.join(LOG_DIR, "library")
 POSTER_DIR = os.path.join(ART_DIR, "posters")
+STILL_DIR = os.path.join(ART_DIR, "stills")     # one frame per episode file
 META_PATH = os.path.join(ART_DIR, "meta.json")
 
 TMDB_API = "https://api.themoviedb.org/3"
@@ -173,16 +175,17 @@ def local_image(folder):
     return None
 
 
-def grab_frame(video, dest, at=120, ffmpeg=None, run=subprocess.run):
+def grab_frame(video, dest, at=120, ffmpeg=None, run=subprocess.run, size=(342, 513)):
     ffmpeg = ffmpeg or shutil.which("ffmpeg")
     if not ffmpeg:
         return False
     tmp = dest + ".part.jpg"
+    w, h = size
     for ts in (at, 5):                      # short clips: retry near the start
         try:
             run([ffmpeg, "-nostdin", "-loglevel", "error", "-y", "-ss", str(ts),
                  "-i", video, "-frames:v", "1",
-                 "-vf", "scale=342:513:force_original_aspect_ratio=increase,crop=342:513",
+                 "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}",
                  "-q:v", "4", tmp], timeout=30, check=False,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **platforms.no_window())
         except (OSError, subprocess.TimeoutExpired):
@@ -191,6 +194,47 @@ def grab_frame(video, dest, at=120, ffmpeg=None, run=subprocess.run):
             os.replace(tmp, dest)
             return True
     return False
+
+
+STILL_SIZE = (480, 270)
+STILL_AT = 150                  # seconds in: past most cold opens and title cards
+
+
+def episode_still(video, frame=None, now=time.time):
+    """Path to a cached 16:9 frame from an episode file, grabbing it with
+    ffmpeg the first time. None if the file can't be read or ffmpeg fails
+    (remembered for MISS_RETRY so a bad file isn't retried on every view).
+    Blocking - call from a worker or HTTP thread, never the UI thread.
+
+    Cached by the file's real path, size and modification time, so a
+    replaced file gets a fresh frame."""
+    frame = frame or grab_frame
+    try:
+        real = os.path.realpath(video)
+        st = os.stat(real)
+    except (OSError, TypeError, ValueError):
+        return None
+    ident = hashlib.sha1(f"{real}\0{st.st_size}\0{int(st.st_mtime)}".encode(
+        "utf-8", "surrogateescape")).hexdigest()
+    dest = os.path.join(STILL_DIR, ident + ".jpg")
+    miss = dest + ".miss"
+    with _key_lock("still:" + ident):
+        if os.path.isfile(dest):
+            return dest
+        try:
+            if now() - os.path.getmtime(miss) < MISS_RETRY:
+                return None
+        except OSError:
+            pass
+        os.makedirs(STILL_DIR, exist_ok=True)
+        if frame(real, dest, at=STILL_AT, size=STILL_SIZE):
+            return dest
+        try:
+            with open(miss, "w"):
+                pass
+        except OSError:
+            pass
+        return None
 
 
 # ── entry point ────────────────────────────────────────────────────────────

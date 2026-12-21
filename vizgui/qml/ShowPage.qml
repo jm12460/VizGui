@@ -165,8 +165,22 @@ Flickable {
                         spacing: 14
                         Rectangle {
                             width: 120; height: 68; radius: 10; color: Theme.subtle; clip: true
-                            Text { anchors.centerIn: parent; text: ep.modelData.number; color: Theme.textFaint
-                                   font.family: Theme.font; font.pixelSize: 20; font.weight: Font.ExtraBold }
+                            Text { anchors.centerIn: parent; visible: !frame.hasFrame; text: ep.modelData.number
+                                   color: Theme.textFaint; font.family: Theme.font; font.pixelSize: 20; font.weight: Font.ExtraBold }
+                            // A frame from the file, grabbed the first time the row shows.
+                            Image {
+                                id: frame
+                                readonly property bool hasFrame: status === Image.Ready && implicitWidth > 1
+                                anchors.fill: parent
+                                source: ep.modelData.still || ""
+                                asynchronous: true
+                                cache: true
+                                fillMode: Image.PreserveAspectCrop
+                                sourceSize: Qt.size(240, 136)
+                                visible: hasFrame
+                                opacity: hasFrame ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: 160 } }
+                            }
                             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 4; color: Qt.rgba(0, 0, 0, 0.3)
                                 Rectangle { height: 4; width: parent.width * ep.modelData.progress; color: Theme.accent } }
                         }

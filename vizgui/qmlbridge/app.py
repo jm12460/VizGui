@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import Property, QObject, QSettings, QUrl, Signal, Slot
 from PySide6.QtQml import QQmlApplicationEngine
 
-from .library import ArtProvider, LibraryModel, NoiseProvider
+from .library import ArtProvider, LibraryModel, NoiseProvider, StillProvider
 from .playback import PlaybackModel
 from .status import StatusFeed
 
@@ -50,6 +50,7 @@ class QmlInterface(QObject):
         self.library = LibraryModel(backend.provider(), self)
         self.engine.addImageProvider("art", ArtProvider(backend.provider()))
         self.engine.addImageProvider("noise", NoiseProvider())
+        self.engine.addImageProvider("still", StillProvider(backend.provider()))
         self.state = AppState(settings, self)
 
         backend.message.connect(self.status.add)

@@ -191,6 +191,9 @@ class _WebHandler(BaseHTTPRequestHandler):
         if u.path == "/api/art":
             q = urllib.parse.parse_qs(u.query)
             return self._art(q.get("key", [""])[0])
+        if u.path == "/api/still":
+            q = urllib.parse.parse_qs(u.query)
+            return self._still(q.get("path", [""])[0])
         if u.path in ("/api/history", "/api/sessions/default/history"):
             return self._json({"ok": True, "items": self.win.web_history()})
         return self._send(404, "not found", "text/plain")
@@ -352,6 +355,16 @@ class _WebHandler(BaseHTTPRequestHandler):
             return self._send(404, b"", "text/plain")
         item = LIBRARY.item(key)
         path = artwork.poster_path(item) if item else None
+        return self._jpeg(path)
+
+    def _still(self, media):
+        """A frame from one episode file, for the desktop's episode rows. Only
+        files inside the configured sources, like casting (web_path_ok)."""
+        if not media or not web_path_ok(media):
+            return self._send(404, b"", "text/plain")
+        return self._jpeg(artwork.episode_still(media))
+
+    def _jpeg(self, path):
         if not path:
             return self._send(404, b"", "text/plain")
         try:

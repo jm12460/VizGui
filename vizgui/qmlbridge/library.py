@@ -1,4 +1,5 @@
 """Library data for QML: home rows, shows, movies, one show's seasons, posters."""
+import base64
 import datetime
 import os
 
@@ -20,6 +21,20 @@ def greeting(hour):
 
 def _art(key):
     return f"image://art/{key}" if key else ""
+
+
+def still_url(path):
+    """``image://still/<id>`` for an episode file. The path is base64url
+    encoded so slashes, spaces and '#' survive the image URL untouched."""
+    if not path:
+        return ""
+    token = base64.urlsafe_b64encode(path.encode("utf-8", "surrogateescape")).decode("ascii")
+    return "image://still/" + token.rstrip("=")
+
+
+def still_path(token):
+    padded = token + "=" * (-len(token) % 4)
+    return base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8", "surrogateescape")
 
 
 def _pct(pos, dur):
@@ -81,7 +96,8 @@ def episode_row(ep):
     title = ep.get("title") or ""
     label = ep.get("label", "")
     number = ep.get("episode")
-    return {"path": ep.get("path", ""), "number": str(number) if number is not None else "",
+    return {"path": ep.get("path", ""), "still": still_url(ep.get("path", "")),
+            "number": str(number) if number is not None else "",
             "title": title if title and title != label else _short_label(label),
             "label": _short_label(label), "state": state, "finished": bool(ep.get("finished")),
             "progress": 1.0 if ep.get("finished") else _pct(pos, dur),
@@ -224,6 +240,31 @@ class ArtProvider(QQuickImageProvider):
             # typeset title (a null image would log a warning per poster).
             image = QImage(1, 1, QImage.Format_ARGB32)
             image.fill(0)
+        return image
+
+
+class StillProvider(QQuickImageProvider):
+    """``image://still/<id>`` (see still_url): one frame from an episode file,
+    from this PC or the server. A 1x1 transparent image means "none"."""
+
+    def __init__(self, provider):
+        super().__init__(QQuickImageProvider.Image)
+        self._provider = provider
+
+    def requestImage(self, token, size, requested):
+        image = QImage()
+        try:
+            data = self._provider.still(still_path(token))
+        except Exception:
+            data = None
+        if data:
+            image.loadFromData(data)
+        if image.isNull():
+            image = QImage(1, 1, QImage.Format_ARGB32)
+            image.fill(0)
+        if size is not None:
+            size.setWidth(image.width())
+            size.setHeight(image.height())
         return image
 
 

@@ -51,6 +51,18 @@ class LocalProvider:
         with open(path, "rb") as f:
             return f.read()
 
+    def still(self, path):
+        """A frame from an episode file inside the configured sources."""
+        from .. import artwork
+        from ..webremote import web_path_ok
+        if not web_path_ok(path):
+            return None
+        found = artwork.episode_still(path)
+        if not found:
+            return None
+        with open(found, "rb") as f:
+            return f.read()
+
     def rename(self, oids, title, year=None):
         """Save (or clear, title None) a title override in this app's config."""
         from copy import deepcopy
@@ -85,6 +97,9 @@ class ServerProvider:
 
     def art(self, key):
         return self.client.art(key)
+
+    def still(self, path):
+        return self.client.still(path)
 
 
 def _placeholder(title):
