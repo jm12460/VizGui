@@ -3,9 +3,16 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "."
 
+// The Shows and Movies tabs: a poster grid with sorting. Shows open their
+// page; movies start playing.
 Flickable {
     id: page
     signal openNowPlaying()
+    signal openShow(string key)
+    property string heading: "Movies"
+    property string noun: "movie"
+    property string emptyText: "No movies yet. Add a movies folder in Settings."
+    property var items: []
     property string sort: "added"
     contentHeight: column.implicitHeight
     clip: true
@@ -13,11 +20,12 @@ Flickable {
     ScrollBar.vertical: ScrollBar {}
 
     readonly property var sorted: {
-        const items = library.movies.slice()
+        const items = page.items.slice()
         const byTitle = (a, b) => a.title.localeCompare(b.title)
         if (sort === "title") return items.sort(byTitle)
         if (sort === "year") return items.sort((a, b) => (b.year || 0) - (a.year || 0) || byTitle(a, b))
-        if (sort === "unwatched") return items.filter(m => m.progress < 0.95).sort(byTitle)
+        if (sort === "unwatched")
+            return items.filter(m => m.kind === "show" ? m.state !== "done" : m.progress < 0.95).sort(byTitle)
         return items   // library order: the server's "recently added" sort comes later
     }
 
@@ -27,8 +35,8 @@ Flickable {
         spacing: 24
         RowLayout {
             spacing: 16
-            Text { text: "Movies"; color: Theme.text; font.family: Theme.font; font.pixelSize: 40; font.weight: Font.ExtraBold }
-            Text { text: library.movies.length + (library.movies.length === 1 ? " movie" : " movies")
+            Text { text: page.heading; color: Theme.text; font.family: Theme.font; font.pixelSize: 40; font.weight: Font.ExtraBold }
+            Text { text: page.items.length + " " + page.noun + (page.items.length === 1 ? "" : "s")
                    color: Theme.textDim; font.family: Theme.font; font.pixelSize: 14 }
         }
         Glass {
@@ -59,8 +67,8 @@ Flickable {
             }
         }
         Text {
-            visible: library.movies.length === 0 && !library.loading
-            text: "No movies yet. Add a movies folder in Settings."
+            visible: page.items.length === 0 && !library.loading
+            text: page.emptyText
             color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 15
         }
         GridLayout {
@@ -80,13 +88,18 @@ Flickable {
                     implicitHeight: posterItem.height + 28
                     hoverEnabled: true
                     Accessible.name: modelData.title
-                    onClicked: { playback.play(modelData.path, modelData.resume); page.openNowPlaying() }
+                    onClicked: {
+                        if (modelData.kind === "show") { page.openShow(modelData.key); return }
+                        playback.play(modelData.path, modelData.resume)
+                        page.openNowPlaying()
+                    }
                     contentItem: ColumnLayout {
                         spacing: 8
                         Poster { id: posterItem; Layout.fillWidth: true; Layout.preferredHeight: width * 1.5
                                  source: tile.modelData.art; title: tile.modelData.title; progress: tile.modelData.progress
                                  border.color: tile.hovered ? Qt.rgba(1, 1, 1, 0.5) : "transparent"; border.width: 2 }
-                        Text { text: tile.modelData.year ? String(tile.modelData.year) : ""; color: Theme.textDim
+                        Text { text: tile.modelData.kind === "show" ? (tile.modelData.meta || "")
+                                     : tile.modelData.year ? String(tile.modelData.year) : ""; color: Theme.textDim
                                font.family: Theme.font; font.pixelSize: 12 }
                     }
                 }

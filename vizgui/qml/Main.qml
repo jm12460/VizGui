@@ -23,11 +23,15 @@ ApplicationWindow {
         if (next === page) return
         trail.push(page)
         page = next
-        if (next === "shows" && !library.currentShow.key && library.shows.length)
-            library.openShow(library.shows[0].key)
     }
+    // Back from a show returns to where it was opened (the Shows grid or
+    // Home); from Now playing, to the page before it.
     function back() { page = trail.length ? trail.pop() : "home" }
-    function openShow(key) { library.openShow(key); go("shows") }
+    function openShow(key) { library.openShow(key); go("show") }
+
+    // An explicit arrow everywhere: on Hyprland the pointer vanished over
+    // any part of the window that didn't set a cursor of its own.
+    HoverHandler { cursorShape: Qt.ArrowCursor }
 
     Backdrop { anchors.fill: parent }
 
@@ -38,7 +42,7 @@ ApplicationWindow {
         TopBar {
             Layout.fillWidth: true
             Layout.leftMargin: 32; Layout.rightMargin: 32; Layout.topMargin: 24
-            current: window.page === "nowplaying" ? "shows" : window.page
+            current: window.page === "nowplaying" || window.page === "show" ? "shows" : window.page
             onNavigate: p => window.go(p)
         }
 
@@ -52,15 +56,25 @@ ApplicationWindow {
             StackLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: ["home", "shows", "movies", "files", "search", "settings", "nowplaying"].indexOf(window.page)
+                currentIndex: ["home", "shows", "movies", "files", "search", "settings", "nowplaying", "show"].indexOf(window.page)
 
                 HomePage { onOpenShow: key => window.openShow(key); onOpenNowPlaying: window.go("nowplaying") }
-                ShowPage { onBack: window.back(); onOpenNowPlaying: window.go("nowplaying"); onOpenFiles: window.go("files") }
-                MoviesPage { onOpenNowPlaying: window.go("nowplaying") }
+                LibraryGridPage {
+                    heading: "Shows"; noun: "show"; items: library.shows
+                    emptyText: "No shows yet. Add a TV folder in Settings."
+                    onOpenShow: key => window.openShow(key)
+                }
+                LibraryGridPage { items: library.movies; onOpenNowPlaying: window.go("nowplaying") }
                 NotYetPage { title: "Files"; detail: "Browsing folders and fixing matches hasn't moved to the new interface yet. Start VizGui without --ui=qml for the file browser." }
                 NotYetPage { title: "Search"; detail: "Search hasn't moved to the new interface yet. Start VizGui without --ui=qml to search your media." }
                 SettingsPage {}
                 NowPlayingPage { onBack: window.back(); upNext: window.upNext }
+                ShowPage {
+                    onBack: window.back()
+                    onOpenShows: window.go("shows")
+                    onOpenNowPlaying: window.go("nowplaying")
+                    onOpenFiles: window.go("files")
+                }
             }
 
             // The rail scrolls instead of forcing a taller window.

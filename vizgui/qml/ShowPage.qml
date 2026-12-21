@@ -6,6 +6,7 @@ import "."
 Flickable {
     id: page
     signal back()
+    signal openShows()
     signal openNowPlaying()
     signal openFiles()
     readonly property var show: library.currentShow
@@ -33,7 +34,14 @@ Flickable {
         RowLayout {
             spacing: 12
             IconButton { glyph: "chevronLeft"; tip: "Back"; onClicked: page.back() }
-            Text { text: "Shows  /  "; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 14 }
+            Text {
+                text: "Shows"
+                color: crumb.containsMouse ? Theme.text : Theme.textDim
+                font.family: Theme.font; font.pixelSize: 14
+                MouseArea { id: crumb; anchors.fill: parent; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor; onClicked: page.openShows() }
+            }
+            Text { text: "/"; color: Theme.textFaint; font.family: Theme.font; font.pixelSize: 14 }
             Text { text: page.show.title || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
         }
 

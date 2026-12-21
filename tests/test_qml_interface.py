@@ -13,7 +13,7 @@ from vizgui import app as vizapp
 from vizgui.qmlbridge.app import QmlInterface
 from vizgui.qmlbridge.backend import Backend
 
-PAGES = ["home", "shows", "movies", "files", "search", "settings", "nowplaying"]
+PAGES = ["home", "shows", "show", "movies", "files", "search", "settings", "nowplaying"]
 
 
 def settle(ms=50):
@@ -118,3 +118,26 @@ def test_glass_switch_reaches_the_theme(interface):
 ])
 def test_qml_is_opt_in(argv, env, expected):
     assert vizapp.wants_qml(argv, env) is expected
+
+
+def call(root, name, *args):
+    from PySide6.QtCore import Q_ARG, QMetaObject
+    QMetaObject.invokeMethod(root, name, *[Q_ARG("QVariant", a) for a in args])
+    settle()
+
+
+def test_shows_tab_lists_shows_and_back_returns_to_the_list(interface):
+    """The Shows tab is a grid (it used to jump into the first show), and
+    Back from a show goes to the grid it was opened from, not Home."""
+    ui, root, warnings = interface
+    call(root, "go", "shows")
+    assert root.property("page") == "shows"
+    call(root, "openShow", "k1")
+    assert root.property("page") == "show"
+    call(root, "back")
+    assert root.property("page") == "shows"
+    call(root, "go", "home")
+    call(root, "openShow", "k1")
+    call(root, "back")
+    assert root.property("page") == "home"
+    assert warnings == []

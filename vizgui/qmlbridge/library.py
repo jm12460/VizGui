@@ -51,6 +51,7 @@ def card(item):
         left = (nxt.get("dur") or 0) - (nxt.get("pos") or 0)
         out["detail"] = (f"{left // 60} min left" if nxt.get("pos") and left > 0
                          else "Up next" if nxt else "")
+        out["state"] = item.get("state", "")
         seasons = item.get("seasons") or 0
         out["meta"] = f"{seasons} season{'s' if seasons != 1 else ''}" if isinstance(seasons, int) else ""
     else:
