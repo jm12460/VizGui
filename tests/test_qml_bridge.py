@@ -167,8 +167,17 @@ def test_show_card_points_at_next_episode():
                       "seasons": 13, "next": ep(6, "Naked Ambition", pos=500)})
     assert card["path"] == "/tv/KotH/S05E06.mkv" and card["resume"] == 500
     assert card["subtitle"] == "S5 E6 · Naked Ambition"
-    assert card["detail"] == "13 min left" and card["meta"] == "13 seasons"
+    assert card["detail"] == "13 min left" and card["meta"] == "1997 · 13 seasons"
     assert card["art"] == "image://art/k"
+
+
+def test_show_card_meta_and_sort_fields():
+    card = qlib.card({"key": "k", "kind": "show", "title": "Archer", "seasons": 1,
+                      "watched": 3, "total": 10, "added": 50, "last_ts": 70, "next": None})
+    assert card["meta"] == "1 season · 3 of 10 watched"
+    assert (card["added"], card["lastWatched"]) == (50, 70)
+    done = qlib.card({"key": "k", "kind": "show", "title": "A", "seasons": 2, "watched": 4, "total": 4})
+    assert done["meta"] == "2 seasons · Watched"
 
 
 def test_finished_movie_starts_from_the_beginning():

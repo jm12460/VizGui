@@ -8,6 +8,8 @@ Rectangle {
     property string title: ""
     property real progress: 0
     property bool landscape: false
+    // Off where a caption under the poster already names it.
+    property bool typesetTitle: true
     radius: 12
     color: fallbackTint(title)
     clip: true
@@ -20,7 +22,7 @@ Rectangle {
     }
 
     Text {
-        visible: !art.hasArt
+        visible: poster.typesetTitle && !art.hasArt
         anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
         anchors.margins: 12
         text: poster.title

@@ -141,3 +141,25 @@ def test_shows_tab_lists_shows_and_back_returns_to_the_list(interface):
     call(root, "back")
     assert root.property("page") == "home"
     assert warnings == []
+
+
+def test_grid_sort_orders_differ(interface):
+    from PySide6.QtCore import QObject
+    ui, root, warnings = interface
+    grid = root.findChild(QObject, "showsGrid")
+    grid.setProperty("items", [
+        {"title": "Rick and Morty", "kind": "show", "added": 30, "lastWatched": 0, "state": "new", "year": 2013},
+        {"title": "Archer", "kind": "show", "added": 10, "lastWatched": 90, "state": "watching", "year": 0},
+        {"title": "24", "kind": "show", "added": 20, "lastWatched": 50, "state": "done", "year": 2001},
+    ])
+    order = {}
+    for mode in ("added", "title", "watched", "unwatched", "year"):
+        grid.setProperty("sort", mode)
+        settle()
+        order[mode] = [i["title"] for i in grid.property("sorted").toVariant()]
+    assert order["added"] == ["Rick and Morty", "24", "Archer"]
+    assert order["title"] == ["24", "Archer", "Rick and Morty"]          # numbers before letters
+    assert order["watched"] == ["Archer", "24", "Rick and Morty"]
+    assert order["unwatched"] == ["Archer", "Rick and Morty"]            # finished shows drop out
+    assert order["year"] == ["Rick and Morty", "24", "Archer"]           # no year goes last
+    assert warnings == []

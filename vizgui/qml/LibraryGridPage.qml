@@ -19,15 +19,20 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
 
+    // Same orders as the classic library view (library.sort_items); ties
+    // and items without the field fall back to title order.
     readonly property var sorted: {
         const items = page.items.slice()
-        const byTitle = (a, b) => a.title.localeCompare(b.title)
-        if (sort === "title") return items.sort(byTitle)
-        if (sort === "year") return items.sort((a, b) => (b.year || 0) - (a.year || 0) || byTitle(a, b))
+        const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" })
+        items.sort(byTitle)
+        if (sort === "added") return items.sort((a, b) => (b.added || 0) - (a.added || 0))
+        if (sort === "watched") return items.sort((a, b) => (b.lastWatched || 0) - (a.lastWatched || 0))
+        if (sort === "year") return items.sort((a, b) => (!a.year - !b.year) || (b.year || 0) - (a.year || 0))
         if (sort === "unwatched")
-            return items.filter(m => m.kind === "show" ? m.state !== "done" : m.progress < 0.95).sort(byTitle)
-        return items   // library order: the server's "recently added" sort comes later
+            return items.filter(m => m.kind === "show" ? m.state !== "done" : m.progress < 0.95)
+        return items
     }
+    readonly property bool anyYears: items.some(m => m.year)
 
     ColumnLayout {
         id: column
@@ -48,7 +53,8 @@ Flickable {
                 anchors.centerIn: parent
                 spacing: 2
                 Repeater {
-                    model: [["added", "Library order"], ["title", "A–Z"], ["year", "Year"], ["unwatched", "Unwatched"]]
+                    model: [["added", "Recently added"], ["title", "A–Z"], ["watched", "Recently watched"],
+                            ["unwatched", "Unwatched"]].concat(page.anyYears ? [["year", "Year"]] : [])
                     delegate: AbstractButton {
                         id: pill
                         required property var modelData
@@ -65,6 +71,11 @@ Flickable {
                     }
                 }
             }
+        }
+        Text {
+            visible: page.sort === "unwatched" && page.items.length > 0 && page.sorted.length === 0
+            text: "You've watched everything here."
+            color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 15
         }
         Text {
             visible: page.items.length === 0 && !library.loading
@@ -85,7 +96,7 @@ Flickable {
                     id: tile
                     required property var modelData
                     Layout.preferredWidth: movieGrid.tileWidth
-                    implicitHeight: posterItem.height + 28
+                    implicitHeight: posterItem.height + 68
                     hoverEnabled: true
                     Accessible.name: modelData.title
                     onClicked: {
@@ -96,10 +107,12 @@ Flickable {
                     contentItem: ColumnLayout {
                         spacing: 8
                         Poster { id: posterItem; Layout.fillWidth: true; Layout.preferredHeight: width * 1.5
-                                 source: tile.modelData.art; title: tile.modelData.title; progress: tile.modelData.progress
+                                 source: tile.modelData.art || ""; title: tile.modelData.title || ""; progress: tile.modelData.progress || 0; typesetTitle: false
                                  border.color: tile.hovered ? Qt.rgba(1, 1, 1, 0.5) : "transparent"; border.width: 2 }
-                        Text { text: tile.modelData.kind === "show" ? (tile.modelData.meta || "")
-                                     : tile.modelData.year ? String(tile.modelData.year) : ""; color: Theme.textDim
+                        Text { Layout.fillWidth: true; text: tile.modelData.title; color: Theme.text
+                               elide: Text.ElideRight; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
+                        Text { Layout.fillWidth: true; text: tile.modelData.meta || ""; color: Theme.textDim
+                               wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
                                font.family: Theme.font; font.pixelSize: 12 }
                     }
                 }

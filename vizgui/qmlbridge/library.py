@@ -39,7 +39,8 @@ def card(item):
     kind = item.get("kind")
     out = {"key": item.get("key", ""), "kind": kind, "title": item.get("title", ""),
            "year": item.get("year") or 0, "art": _art(item.get("key")),
-           "progress": 0.0, "subtitle": "", "detail": "", "path": "", "resume": 0}
+           "progress": 0.0, "subtitle": "", "detail": "", "path": "", "resume": 0,
+           "added": item.get("added") or 0, "lastWatched": item.get("last_ts") or 0}
     if kind == "show":
         nxt = item.get("next") or {}
         out["path"] = nxt.get("path", "")
@@ -53,7 +54,11 @@ def card(item):
                          else "Up next" if nxt else "")
         out["state"] = item.get("state", "")
         seasons = item.get("seasons") or 0
-        out["meta"] = f"{seasons} season{'s' if seasons != 1 else ''}" if isinstance(seasons, int) else ""
+        count = f"{seasons} season{'s' if seasons != 1 else ''}" if isinstance(seasons, int) and seasons else ""
+        watched, total = item.get("watched") or 0, item.get("total") or 0
+        progress = ("Watched" if total and watched >= total
+                    else f"{watched} of {total} watched" if watched else "")
+        out["meta"] = " · ".join(p for p in (str(item["year"]) if item.get("year") else "", count, progress) if p)
     else:
         out["path"] = item.get("path", "")
         out["resume"] = int(item.get("pos") or 0) if not item.get("finished") else 0

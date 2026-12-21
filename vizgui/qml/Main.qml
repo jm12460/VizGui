@@ -60,6 +60,7 @@ ApplicationWindow {
 
                 HomePage { onOpenShow: key => window.openShow(key); onOpenNowPlaying: window.go("nowplaying") }
                 LibraryGridPage {
+                    objectName: "showsGrid"
                     heading: "Shows"; noun: "show"; items: library.shows
                     emptyText: "No shows yet. Add a TV folder in Settings."
                     onOpenShow: key => window.openShow(key)

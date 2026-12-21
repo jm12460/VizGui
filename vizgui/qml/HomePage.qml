@@ -83,7 +83,7 @@ Flickable {
         Text { text: shelf.title; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 16; font.weight: Font.Bold }
         ListView {
             Layout.fillWidth: true
-            implicitHeight: shelf.landscape ? 180 : 230
+            implicitHeight: shelf.landscape ? 176 : 250
             orientation: ListView.Horizontal
             spacing: 14
             clip: true
@@ -107,16 +107,16 @@ Flickable {
                         title: tile.modelData.title
                         progress: shelf.landscape ? tile.modelData.progress : 0
                         landscape: shelf.landscape
+                        typesetTitle: false
                         border.color: tile.hovered ? Qt.rgba(1, 1, 1, 0.5) : "transparent"
                         border.width: 2
                     }
-                    Text { Layout.fillWidth: true; text: shelf.landscape ? tile.modelData.subtitle || tile.modelData.title
-                                                                         : tile.modelData.meta || ""
-                           color: shelf.landscape ? Theme.text : Theme.textDim; elide: Text.ElideRight
-                           font.family: Theme.font; font.pixelSize: shelf.landscape ? 14 : 12
-                           font.weight: shelf.landscape ? Font.Bold : Font.Normal }
-                    Text { visible: shelf.landscape; Layout.fillWidth: true; text: tile.modelData.detail || ""
-                           color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12; elide: Text.ElideRight }
+                    Text { Layout.fillWidth: true; text: tile.modelData.title; color: Theme.text; elide: Text.ElideRight
+                           font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
+                    Text { Layout.fillWidth: true; elide: Text.ElideRight
+                           text: shelf.landscape ? [tile.modelData.subtitle, tile.modelData.detail].filter(s => s).join(" · ")
+                                                 : tile.modelData.meta || ""
+                           color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
                     Item { Layout.fillHeight: true }
                 }
             }
