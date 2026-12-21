@@ -1,0 +1,188 @@
+"""What's playing, where, and the buttons that control it, for QML."""
+from PySide6.QtCore import Property, QObject, Signal, Slot
+
+from ..helpers import fmt_time
+from .names import display_name
+
+TV_KEYS = ("power", "input", "volup", "voldown", "mute", "up", "down", "left",
+           "right", "ok", "back", "exit", "home", "menu", "info")
+TRANSPORT = ("playpause", "rewind", "forward", "stop", "next", "prev")
+
+
+def describe(status):
+    """Everything the player bar, dock and remote show, from one snapshot.
+
+    Pure function of the status dict, so it's tested without Qt."""
+    status = status or {}
+    now = status.get("now") or {}
+    request = status.get("playback_request") or {}
+    targets = status.get("targets") or []
+    index = int(status.get("target_index", -1) if status.get("target_index") is not None else -1)
+    target = targets[index]["name"] if 0 <= index < len(targets) else ""
+    names = display_name(now.get("title") or "")
+    pos = int(now.get("pos") or 0)
+    dur = int(now.get("dur") or 0)
+    state = (now.get("state") or "").upper()
+    live = bool(now.get("live"))
+    has_media = bool(now.get("title"))
+
+    tone, text = "idle", "Nothing playing"
+    if has_media:
+        if state == "PLAYING":
+            tone, text = "ok", f"Playing on {target}" if target else "Playing"
+        elif state == "PAUSED":
+            tone, text = "idle", "Paused"
+        elif state in ("BUFFERING", "LOADING"):
+            tone, text = "info", "Loading…"
+        elif state:
+            tone, text = "idle", state.capitalize()
+    req_state = request.get("state")
+    req_names = display_name(request.get("title") or "")
+    if req_state in ("accepted", "starting"):
+        tone = "info"
+        text = ("Trying 1080p for this TV…" if request.get("compatibility_mode")
+                else f"Starting on {target}…" if target else "Starting…")
+        if not has_media:
+            names = req_names
+    elif req_state == "failed":
+        tone = "error"
+        text = "Playback stopped: " + (request.get("error") or "couldn't start")
+        if not has_media:
+            names = req_names
+    elif req_state == "interrupted" and not has_media:
+        tone, names = "warn", req_names
+        text = "Stopped early" + (f": {request['error']}" if request.get("error") else "")
+    if status.get("receiver_unreachable"):
+        tone, text = "warn", "TV not answering · last position " + fmt_time(pos)
+
+    caps = status.get("capabilities") or {}
+    audio = (status.get("audio") or {}).get("tracks") or []
+    subs = (status.get("subs") or {}).get("tracks") or []
+    return {
+        "hasMedia": has_media or req_state in ("accepted", "starting", "failed"),
+        "showTitle": names["show"],
+        "episodeLabel": names["episode"],
+        "episodeTitle": names["episode_title"],
+        "line": names["line"],
+        "fileName": now.get("title") or "",
+        "playing": state == "PLAYING",
+        "live": live,
+        "position": pos,
+        "duration": dur,
+        "progress": (min(pos, dur) / dur) if dur > 0 else 0.0,
+        "positionText": fmt_time(pos) if (dur or live or pos) else "",
+        "remainingText": ("−" + fmt_time(max(dur - pos, 0))) if dur > 0 else ("live" if live else ""),
+        "statusTone": tone,
+        "statusText": text,
+        "targets": [{"name": t.get("name", "?"), "selectable": bool(t.get("selectable", True))}
+                    for t in targets],
+        "targetIndex": index,
+        "targetName": target,
+        "tvText": status.get("tv") or "",
+        "tvKeys": bool(status.get("tv_keys", bool(status.get("tv")))),
+        "volumeKeys": status.get("volume", bool(status.get("tv"))) is True,
+        "autoNext": bool(status.get("auto_next")),
+        "audioTracks": [{"index": i, "label": _track_label(t, i)} for i, t in enumerate(audio)]
+        if caps.get("audio_selection", True) and len(audio) > 1 else [],
+        "subtitleTracks": [{"index": t.get("i", i), "label": _track_label(t, i)}
+                           for i, t in enumerate(subs)]
+        if caps.get("subtitle_selection", True) else [],
+    }
+
+
+def _track_label(track, i):
+    if isinstance(track, dict):
+        for key in ("label", "title", "name", "lang"):
+            if track.get(key):
+                return str(track[key])
+    elif track:
+        return str(track)
+    return f"Track {i + 1}"
+
+
+class PlaybackModel(QObject):
+    """QML-facing playback state. Every property changes with ``changed``."""
+    changed = Signal()
+
+    def __init__(self, backend, parent=None):
+        super().__init__(parent)
+        self._backend = backend
+        self._values = describe({})
+        self._connected = backend.connected
+        backend.statusChanged.connect(self._update)
+        backend.connectionChanged.connect(self._connection)
+
+    def _update(self, status):
+        self._values = describe(status)
+        self.changed.emit()
+
+    def _connection(self, ok):
+        self._connected = bool(ok)
+        self.changed.emit()
+
+    def _get(name):                      # noqa: N805 - property factory
+        return lambda self: self._values[name]
+
+    hasMedia = Property(bool, _get("hasMedia"), notify=changed)
+    showTitle = Property(str, _get("showTitle"), notify=changed)
+    episodeLabel = Property(str, _get("episodeLabel"), notify=changed)
+    episodeTitle = Property(str, _get("episodeTitle"), notify=changed)
+    line = Property(str, _get("line"), notify=changed)
+    fileName = Property(str, _get("fileName"), notify=changed)
+    playing = Property(bool, _get("playing"), notify=changed)
+    live = Property(bool, _get("live"), notify=changed)
+    position = Property(int, _get("position"), notify=changed)
+    duration = Property(int, _get("duration"), notify=changed)
+    progress = Property(float, _get("progress"), notify=changed)
+    positionText = Property(str, _get("positionText"), notify=changed)
+    remainingText = Property(str, _get("remainingText"), notify=changed)
+    statusTone = Property(str, _get("statusTone"), notify=changed)
+    statusText = Property(str, _get("statusText"), notify=changed)
+    targets = Property("QVariantList", _get("targets"), notify=changed)
+    targetIndex = Property(int, _get("targetIndex"), notify=changed)
+    targetName = Property(str, _get("targetName"), notify=changed)
+    tvText = Property(str, _get("tvText"), notify=changed)
+    tvKeys = Property(bool, _get("tvKeys"), notify=changed)
+    volumeKeys = Property(bool, _get("volumeKeys"), notify=changed)
+    autoNext = Property(bool, _get("autoNext"), notify=changed)
+    audioTracks = Property("QVariantList", _get("audioTracks"), notify=changed)
+    subtitleTracks = Property("QVariantList", _get("subtitleTracks"), notify=changed)
+    connected = Property(bool, lambda self: self._connected, notify=changed)
+    mode = Property(str, lambda self: self._backend.mode, constant=True)
+    del _get
+
+    @Slot(str)
+    def transport(self, action):
+        if action in TRANSPORT:
+            self._backend.command("transport", action=action)
+
+    @Slot(str)
+    def sendKey(self, key):
+        if key in TV_KEYS:
+            self._backend.command("key", cmd=key)
+
+    @Slot(int)
+    def selectTarget(self, index):
+        self._backend.command("target", index=int(index))
+
+    @Slot(bool)
+    def setAutoNext(self, on):
+        self._backend.command("autonext", on=bool(on))
+
+    @Slot(float)
+    def seekTo(self, fraction):
+        dur = self._values["duration"]
+        if dur > 0:
+            self._backend.command("jump", secs=int(max(0.0, min(1.0, fraction)) * dur))
+
+    @Slot(int)
+    def selectAudio(self, index):
+        self._backend.command("audio", i=int(index))
+
+    @Slot("QVariant")
+    def selectSubtitle(self, index):
+        self._backend.command("sub", i=None if index is None or index == -1 else int(index))
+
+    @Slot(str, int)
+    def play(self, path, resume):
+        self._backend.command("cast", path=path, resume=int(resume))

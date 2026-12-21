@@ -1,0 +1,120 @@
+"""The QML interface loads, every page builds without QML errors, and its
+buttons reach the backend. Uses Qt's software renderer, so no GPU is needed."""
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QUICK_BACKEND", "software")
+
+import pytest
+from PySide6.QtCore import QEventLoop, QSettings, QTimer
+from PySide6.QtWidgets import QApplication
+
+from vizgui import app as vizapp
+from vizgui.qmlbridge.app import QmlInterface
+from vizgui.qmlbridge.backend import Backend
+
+PAGES = ["home", "shows", "movies", "files", "search", "settings", "nowplaying"]
+
+
+def settle(ms=50):
+    loop = QEventLoop()
+    QTimer.singleShot(ms, loop.quit)
+    loop.exec()
+
+
+EP = [{"path": f"/tv/KotH/King.of.the.Hill.S05E{n:02d}.mkv", "label": f"S05E{n:02d}",
+       "title": t, "season": 5, "episode": n, "pos": 0, "dur": 1300, "finished": n < 3}
+      for n, t in enumerate(["Spin the Choice", "Peggy Makes the Big Leagues",
+                             "When Cotton Comes Marching Home", "Hanky Panky"], 1)]
+SHOW = {"ok": True, "key": "k1", "kind": "show", "title": "King of the Hill", "year": 1997,
+        "overview": "Propane.", "source": "NAS · tv", "watched": 2, "total": 4, "next": EP[2],
+        "seasons": [{"season": 5, "label": "Season 5", "watched": 2, "total": 4, "episodes": EP}]}
+
+
+class Provider:
+    def overview(self, refresh=False):
+        return {"ok": True, "continue": [dict(SHOW, seasons=13)], "shows": [dict(SHOW, seasons=13)],
+                "movies": [{"key": "m1", "kind": "movie", "title": "Alien", "year": 1979,
+                            "path": "/m/Alien.mkv", "pos": 0, "dur": 7000}],
+                "sources": [{"name": "NAS · tv"}]}
+
+    def show(self, key):
+        return SHOW
+
+    def art(self, key):
+        return None
+
+
+class FakeBackend(Backend):
+    mode = "connected"
+
+    def __init__(self):
+        super().__init__()
+        self.sent = []
+
+    def start(self):
+        self.connected = True
+        self.connectionChanged.emit(True)
+        self._set_status({
+            "targets": [{"name": "Basement TV", "selectable": True}], "target_index": 0,
+            "tv": "TV On · HDMI 2", "tv_keys": True, "volume": True, "auto_next": True,
+            "now": {"title": "King.of.the.Hill.S05E02.mkv", "pos": 60, "dur": 1300,
+                    "state": "PLAYING"}})
+
+    def command(self, kind, **payload):
+        self.sent.append((kind, payload))
+
+    def provider(self):
+        return Provider()
+
+
+@pytest.fixture
+def interface(tmp_path):
+    QApplication.instance() or QApplication([])
+    ui = QmlInterface(FakeBackend(), settings=QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat))
+    warnings = []
+    ui.engine.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
+    root = ui.load()
+    ui.library.reload()
+    settle(200)
+    yield ui, root, warnings
+    root.close()
+    ui.deleteLater()
+    settle()
+
+
+def test_every_page_builds_without_qml_errors(interface):
+    ui, root, warnings = interface
+    ui.library.openShow("k1")
+    settle(200)
+    for page in PAGES:
+        root.setProperty("page", page)
+        settle()
+    root.setWidth(860)                        # narrow layout: the rail becomes a pop-up
+    settle()
+    assert warnings == []
+    assert root.property("title") == "VizGui — Connected"
+
+
+def test_up_next_comes_from_the_open_show(interface):
+    ui, root, _ = interface
+    ui.library.openShow("k1")
+    settle(200)
+    assert [e["number"] for e in root.property("upNext")] == ["3", "4"]
+
+
+def test_glass_switch_reaches_the_theme(interface):
+    ui, root, warnings = interface
+    ui.state.setGlass(False)
+    settle()
+    assert ui.state.glass is False and warnings == []
+
+
+@pytest.mark.parametrize("argv,env,expected", [
+    ([], {}, False),
+    (["--ui=qml"], {}, True),
+    ([], {"VIZGUI_UI": "QML"}, True),
+    (["--ui=classic"], {"VIZGUI_UI": "qml"}, False),
+])
+def test_qml_is_opt_in(argv, env, expected):
+    assert vizapp.wants_qml(argv, env) is expected

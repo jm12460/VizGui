@@ -1,0 +1,184 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import "."
+
+Flickable {
+    id: page
+    signal back()
+    signal openNowPlaying()
+    signal openFiles()
+    readonly property var show: library.currentShow
+    property int seasonIndex: 0
+    contentHeight: column.implicitHeight
+    clip: true
+    boundsBehavior: Flickable.StopAtBounds
+    ScrollBar.vertical: ScrollBar {}
+
+    // Open on the season holding the next episode.
+    onShowChanged: {
+        seasonIndex = 0
+        const seasons = show.seasons || []
+        for (let i = 0; i < seasons.length; i++)
+            if (seasons[i].season === show.nextSeason) seasonIndex = i
+        contentY = 0
+    }
+    readonly property var season: (show.seasons || [])[seasonIndex] || ({ episodes: [] })
+
+    ColumnLayout {
+        id: column
+        width: page.width
+        spacing: 24
+
+        RowLayout {
+            spacing: 12
+            IconButton { glyph: "chevronLeft"; tip: "Back"; onClicked: page.back() }
+            Text { text: "Shows  /  "; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 14 }
+            Text { text: page.show.title || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 28
+            Poster {
+                Layout.alignment: Qt.AlignBottom
+                width: 180; height: 270
+                radius: 16
+                source: page.show.art || ""
+                title: page.show.title || ""
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignBottom
+                spacing: 12
+                Text {
+                    visible: !!page.show.source
+                    text: ("TV series · " + (page.show.source || "")).toUpperCase()
+                    color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12
+                    font.weight: Font.Bold; font.letterSpacing: 1.6
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: page.show.title || (library.loading ? "" : "Loading…")
+                    wrapMode: Text.WordWrap
+                    color: Theme.text; font.family: Theme.font; font.pixelSize: 54
+                    font.weight: Font.ExtraBold; font.letterSpacing: -1.5
+                }
+                Text {
+                    text: [page.show.year ? String(page.show.year) : "",
+                           (page.show.seasons || []).length + ((page.show.seasons || []).length === 1 ? " season" : " seasons"),
+                           page.show.total ? page.show.watched + " of " + page.show.total + " watched" : ""]
+                          .filter(s => s).join("   ·   ")
+                    color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 14
+                }
+                Text {
+                    visible: !!page.show.overview
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 640
+                    text: page.show.overview || ""
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 4
+                    elide: Text.ElideRight
+                    color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 15; lineHeight: 1.3
+                }
+                RowLayout {
+                    Layout.topMargin: 4
+                    spacing: 10
+                    PillButton {
+                        visible: !!page.show.nextPath
+                        primary: true; glyph: "play"; pillHeight: 52
+                        text: (page.show.nextResume ? "Resume " : "Play ") + (page.show.nextLabel || "")
+                        onClicked: { playback.play(page.show.nextPath, page.show.nextResume); page.openNowPlaying() }
+                    }
+                    PillButton { text: "Open folder"; glyph: "folder"; pillHeight: 52; onClicked: page.openFiles() }
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 18
+            Text { text: "Episodes"; color: Theme.text; font.family: Theme.font; font.pixelSize: 20; font.weight: Font.ExtraBold }
+            Glass {
+                visible: (page.show.seasons || []).length > 1
+                radius: 22
+                implicitHeight: 44
+                implicitWidth: Math.min(seasonList.contentWidth + 8, page.width - 300)
+                ListView {
+                    id: seasonList
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    orientation: ListView.Horizontal
+                    spacing: 2
+                    clip: true
+                    model: page.show.seasons || []
+                    delegate: AbstractButton {
+                        id: pill
+                        required property var modelData
+                        required property int index
+                        readonly property bool active: index === page.seasonIndex
+                        height: 36
+                        width: pillText.implicitWidth + 28
+                        hoverEnabled: true
+                        Accessible.name: modelData.label
+                        onClicked: page.seasonIndex = index
+                        background: Rectangle { radius: 18; color: pill.active ? "white" : pill.hovered ? Theme.hover : "transparent" }
+                        contentItem: Text { id: pillText; text: pill.modelData.label
+                                            color: pill.active ? Theme.ground : Theme.textSoft
+                                            font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Bold
+                                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    }
+                }
+            }
+            Item { Layout.fillWidth: true }
+            Text { text: page.season.total ? page.season.total + " episodes · " + page.season.watched + " watched" : ""
+                   color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
+        }
+
+        GridLayout {
+            Layout.fillWidth: true
+            Layout.bottomMargin: 24
+            columns: Math.max(1, Math.floor((page.width + 12) / 392))
+            columnSpacing: 12
+            rowSpacing: 12
+            Repeater {
+                model: page.season.episodes
+                delegate: Glass {
+                    id: ep
+                    required property var modelData
+                    Layout.fillWidth: true
+                    implicitHeight: 88
+                    radius: 16
+                    border.color: epArea.containsMouse ? Qt.rgba(1, 1, 1, 0.3) : Theme.panelBorder
+                    MouseArea { id: epArea; anchors.fill: parent; hoverEnabled: true }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        spacing: 14
+                        Rectangle {
+                            width: 120; height: 68; radius: 10; color: Theme.subtle; clip: true
+                            Text { anchors.centerIn: parent; text: ep.modelData.number; color: Theme.textFaint
+                                   font.family: Theme.font; font.pixelSize: 20; font.weight: Font.ExtraBold }
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 4; color: Qt.rgba(0, 0, 0, 0.3)
+                                Rectangle { height: 4; width: parent.width * ep.modelData.progress; color: Theme.accent } }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { Layout.fillWidth: true; elide: Text.ElideRight
+                                   text: (ep.modelData.number ? ep.modelData.number + " · " : "") + ep.modelData.title
+                                   color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Bold }
+                            Text { Layout.fillWidth: true; elide: Text.ElideRight
+                                   text: [ep.modelData.length, ep.modelData.state].filter(s => s).join(" · ")
+                                   color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
+                        }
+                        IconButton {
+                            glyph: "play"; iconSize: 16; tip: "Play " + ep.modelData.title
+                            onClicked: { playback.play(ep.modelData.path, ep.modelData.resume); page.openNowPlaying() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

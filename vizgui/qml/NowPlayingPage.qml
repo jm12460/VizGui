@@ -1,0 +1,93 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import "."
+
+Flickable {
+    id: page
+    signal back()
+    property var upNext: []
+    contentHeight: column.implicitHeight
+    clip: true
+    boundsBehavior: Flickable.StopAtBounds
+
+    ColumnLayout {
+        id: column
+        width: page.width
+        spacing: 24
+
+        PillButton { text: playback.showTitle || "Back"; glyph: "chevronLeft"; pillHeight: 44; onClicked: page.back() }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 24
+            Rectangle {
+                width: 300; height: 169; radius: 18
+                color: Theme.subtle
+                border.color: Qt.rgba(1, 1, 1, 0.12)
+                Icon { anchors.centerIn: parent; name: "tv"; size: 40; color: Theme.textFaint }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Text {
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    text: playback.episodeTitle ? [playback.showTitle, playback.episodeLabel].filter(s => s).join(" · ")
+                                                : playback.episodeLabel
+                    color: Theme.accentSoft; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold
+                    elide: Text.ElideRight
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: playback.hasMedia ? (playback.episodeTitle || playback.showTitle || playback.line)
+                                            : "Nothing playing"
+                    wrapMode: Text.WordWrap
+                    color: Theme.text; font.family: Theme.font; font.pixelSize: 46
+                    font.weight: Font.ExtraBold; font.letterSpacing: -1.2
+                }
+                RowLayout {
+                    spacing: 8
+                    StatusDot { tone: playback.statusTone }
+                    Text { text: playback.statusText; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 14 }
+                }
+            }
+        }
+
+        ColumnLayout {
+            visible: page.upNext.length > 0
+            Layout.fillWidth: true
+            spacing: 10
+            RowLayout {
+                Layout.fillWidth: true
+                Text { text: "Up next"; color: Theme.text; font.family: Theme.font; font.pixelSize: 16; font.weight: Font.ExtraBold }
+                Item { Layout.fillWidth: true }
+                Text { text: "Autoplay"; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Bold }
+                Toggle { checked: playback.autoNext; label: "Autoplay next episode"; onToggled: on => playback.setAutoNext(on) }
+            }
+            Repeater {
+                model: page.upNext
+                delegate: AbstractButton {
+                    id: row
+                    required property var modelData
+                    Layout.fillWidth: true
+                    implicitHeight: 64
+                    hoverEnabled: true
+                    Accessible.name: "Play " + modelData.title
+                    onClicked: playback.play(modelData.path, modelData.resume)
+                    background: Glass { radius: 14; border.color: row.hovered ? Qt.rgba(1, 1, 1, 0.3) : Theme.panelBorder }
+                    contentItem: RowLayout {
+                        spacing: 14
+                        Rectangle { Layout.leftMargin: 8; width: 84; height: 47; radius: 8; color: Theme.subtle
+                            Text { anchors.centerIn: parent; text: "E" + row.modelData.number; color: Theme.textFaint
+                                   font.family: Theme.font; font.pixelSize: 14; font.weight: Font.ExtraBold } }
+                        Text { Layout.fillWidth: true; text: row.modelData.title; color: Theme.text; elide: Text.ElideRight
+                               font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
+                        Text { Layout.rightMargin: 14; text: row.modelData.state || row.modelData.length; color: Theme.textDim
+                               font.family: Theme.font; font.pixelSize: 13 }
+                    }
+                }
+            }
+        }
+    }
+}

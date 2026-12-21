@@ -1,0 +1,279 @@
+"""The QML interface's Python side: titles, playback state, library shapes,
+status feed and commands. No QML is loaded here (see test_qml_interface)."""
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QApplication
+
+from vizgui.qmlbridge import library as qlib
+from vizgui.qmlbridge.app import AppState, tv_health
+from vizgui.qmlbridge.backend import Backend, tone_of
+from vizgui.qmlbridge.names import display_name
+from vizgui.qmlbridge.playback import PlaybackModel, describe
+from vizgui.qmlbridge.status import StatusFeed
+
+
+@pytest.fixture(autouse=True)
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+class FakeBackend(Backend):
+    mode = "connected"
+
+    def __init__(self):
+        super().__init__()
+        self.sent = []
+
+    def start(self):
+        pass
+
+    def command(self, kind, **payload):
+        self.sent.append((kind, payload))
+
+    def provider(self):
+        return None
+
+
+# ── names ──────────────────────────────────────────────────────────────────
+
+def test_release_filename_reads_as_show_and_episode():
+    d = display_name("King.of.the.Hill.S05E05.1080p.WEBRip.x265-KONTRAST.mkv")
+    assert (d["show"], d["episode"], d["episode_title"]) == ("King of the Hill", "S5 E5", "")
+    assert d["line"] == "King of the Hill · S5 E5"
+
+
+def test_episode_title_in_the_name_is_kept_and_capitalised():
+    d = display_name("/media/tv/KOTH 5x08 bill of sales.avi")
+    assert d["episode"] == "S5 E8"
+    assert d["episode_title"] == "Bill Of Sales"
+
+
+def test_movie_filename_reads_as_title_and_year():
+    d = display_name("Alien.1979.Directors.Cut.1080p.BluRay.mkv")
+    assert (d["show"], d["year"], d["episode"]) == ("Alien", 1979, "")
+    assert d["line"] == "Alien (1979)"
+
+
+def test_empty_name_is_empty():
+    assert display_name("")["line"] == ""
+    assert display_name(None)["line"] == ""
+
+
+# ── playback state ─────────────────────────────────────────────────────────
+
+STATUS = {
+    "targets": [{"name": "Basement TV", "selectable": True},
+                {"name": "VLC (this PC)", "selectable": False}],
+    "target_index": 0, "tv": "TV On  ·  HDMI 2", "tv_keys": True, "volume": True,
+    "auto_next": True,
+    "now": {"title": "King.of.the.Hill.S05E05.1080p.mkv", "pos": 492, "dur": 1304,
+            "state": "PLAYING", "live": False},
+    "audio": {"tracks": [{"label": "English"}, {"label": "Commentary"}]},
+    "subs": {"tracks": [{"i": 3, "lang": "eng"}]},
+}
+
+
+def test_describe_playing():
+    d = describe(STATUS)
+    assert d["hasMedia"] and d["playing"]
+    assert d["showTitle"] == "King of the Hill" and d["episodeLabel"] == "S5 E5"
+    assert d["statusTone"] == "ok" and d["statusText"] == "Playing on Basement TV"
+    assert d["positionText"] == "8:12" and d["remainingText"] == "−13:32"
+    assert d["progress"] == pytest.approx(492 / 1304)
+    assert d["targets"][1] == {"name": "VLC (this PC)", "selectable": False}
+    assert [t["label"] for t in d["audioTracks"]] == ["English", "Commentary"]
+    assert d["subtitleTracks"] == [{"index": 3, "label": "eng"}]
+
+
+def test_describe_nothing_playing_has_no_filename_or_times():
+    d = describe({})
+    assert not d["hasMedia"]
+    assert d["statusText"] == "Nothing playing" and d["positionText"] == ""
+    assert d["targetIndex"] == -1 and d["targetName"] == ""
+
+
+def test_describe_paused_and_failed_and_unreachable():
+    paused = dict(STATUS, now=dict(STATUS["now"], state="PAUSED"))
+    assert describe(paused)["statusText"] == "Paused"
+    failed = dict(STATUS, now={}, playback_request={
+        "state": "failed", "title": "Bill.of.Sales.S05E08.avi", "error": "the TV couldn't open this file"})
+    d = describe(failed)
+    assert d["statusTone"] == "error" and d["hasMedia"]
+    assert d["statusText"] == "Playback stopped: the TV couldn't open this file"
+    assert d["episodeLabel"] == "S5 E8"
+    lost = dict(STATUS, receiver_unreachable=True)
+    assert describe(lost)["statusTone"] == "warn"
+    assert "last position 8:12" in describe(lost)["statusText"]
+
+
+def test_describe_starting_mentions_target():
+    starting = dict(STATUS, now={}, playback_request={"state": "starting", "title": "x.S01E02.mkv"})
+    assert describe(starting)["statusText"] == "Starting on Basement TV…"
+    compat = dict(starting, playback_request={"state": "accepted", "compatibility_mode": True})
+    assert describe(compat)["statusText"] == "Trying 1080p for this TV…"
+
+
+def test_single_audio_track_offers_no_menu():
+    one = dict(STATUS, audio={"tracks": [{"label": "English"}]})
+    assert describe(one)["audioTracks"] == []
+
+
+def test_playback_model_sends_the_engine_commands():
+    backend = FakeBackend()
+    model = PlaybackModel(backend)
+    backend._set_status(STATUS)
+    assert model.showTitle == "King of the Hill" and model.targetName == "Basement TV"
+    model.transport("playpause")
+    model.transport("rm -rf")                      # not a transport action: ignored
+    model.sendKey("ok")
+    model.sendKey("format")                        # not a TV key: ignored
+    model.selectTarget(1)
+    model.setAutoNext(False)
+    model.seekTo(0.5)
+    model.selectAudio(1)
+    model.selectSubtitle(-1)
+    model.play("/media/tv/x.mkv", 30)
+    assert backend.sent == [
+        ("transport", {"action": "playpause"}),
+        ("key", {"cmd": "ok"}),
+        ("target", {"index": 1}),
+        ("autonext", {"on": False}),
+        ("jump", {"secs": 652}),
+        ("audio", {"i": 1}),
+        ("sub", {"i": None}),
+        ("cast", {"path": "/media/tv/x.mkv", "resume": 30}),
+    ]
+
+
+def test_seek_without_a_duration_sends_nothing():
+    backend = FakeBackend()
+    PlaybackModel(backend).seekTo(0.5)
+    assert backend.sent == []
+
+
+# ── library shapes ─────────────────────────────────────────────────────────
+
+def ep(n, title, finished=False, pos=0, dur=1300):
+    return {"path": f"/tv/KotH/S05E{n:02d}.mkv", "label": f"S05E{n:02d}", "title": title,
+            "season": 5, "episode": n, "pos": pos, "dur": dur, "finished": finished}
+
+
+def test_show_card_points_at_next_episode():
+    card = qlib.card({"key": "k", "kind": "show", "title": "King of the Hill", "year": 1997,
+                      "seasons": 13, "next": ep(6, "Naked Ambition", pos=500)})
+    assert card["path"] == "/tv/KotH/S05E06.mkv" and card["resume"] == 500
+    assert card["subtitle"] == "S5 E6 · Naked Ambition"
+    assert card["detail"] == "13 min left" and card["meta"] == "13 seasons"
+    assert card["art"] == "image://art/k"
+
+
+def test_finished_movie_starts_from_the_beginning():
+    card = qlib.card({"key": "m", "kind": "movie", "title": "Alien", "year": 1979,
+                      "path": "/m/Alien.mkv", "pos": 7000, "dur": 7000, "finished": True})
+    assert card["resume"] == 0 and card["subtitle"] == "Movie · 1979"
+
+
+def test_show_page_rows():
+    page = qlib.show_page({"key": "k", "title": "KotH", "next": ep(2, "B", pos=60),
+                           "seasons": [{"season": 5, "label": "Season 5", "watched": 1, "total": 2,
+                                        "episodes": [ep(1, "A", finished=True, pos=1300), ep(2, "B", pos=60)]}]})
+    rows = page["seasons"][0]["episodes"]
+    assert rows[0]["state"] == "Watched" and rows[0]["resume"] == 0 and rows[0]["progress"] == 1.0
+    assert rows[1]["state"] == "20 min left" and rows[1]["resume"] == 60
+    assert page["nextLabel"] == "S5 E2 · B" and page["nextSeason"] == 5
+
+
+def test_greeting_by_hour():
+    assert qlib.greeting(8) == "Good morning."
+    assert qlib.greeting(14) == "Good afternoon."
+    assert qlib.greeting(21) == "Good evening." and qlib.greeting(2) == "Good evening."
+
+
+class SyncProvider:
+    def __init__(self, overview=None, show=None):
+        self._overview, self._show = overview, show
+
+    def overview(self, refresh=False):
+        return self._overview
+
+    def show(self, key):
+        return self._show
+
+
+def sync(fn, done):
+    done(fn())
+
+
+def test_library_model_loads_and_reports_problems():
+    problems = []
+    model = qlib.LibraryModel(SyncProvider(
+        overview={"ok": True, "continue": [], "movies": [],
+                  "shows": [{"key": "k", "kind": "show", "title": "KotH", "next": None}],
+                  "errors": ["NAS · movies is offline"]}), run=sync)
+    model.problem.connect(problems.append)
+    model.reload()
+    assert [s["title"] for s in model.shows] == ["KotH"]
+    assert problems == ["NAS · movies is offline"] and not model.loading
+
+
+def test_library_model_failure_keeps_old_data_and_says_why():
+    model = qlib.LibraryModel(SyncProvider(overview={"ok": False, "error": "Server unavailable"}), run=sync)
+    model.reload()
+    assert model.error == "Server unavailable" and model.shows == []
+
+
+def test_up_next_follows_the_playing_file():
+    model = qlib.LibraryModel(SyncProvider(show={"ok": True, "key": "k", "title": "KotH", "seasons": [
+        {"season": 5, "label": "Season 5", "episodes": [ep(i, f"E{i}") for i in range(1, 7)]}]}), run=sync)
+    model.openShow("k")
+    after = model.upNextAfter("/somewhere/else/S05E03.mkv")
+    assert [e["number"] for e in after] == ["4", "5", "6"]
+    assert model.upNextAfter("S05E06.mkv") == []
+    assert model.upNextAfter("") == []
+
+
+# ── status feed ────────────────────────────────────────────────────────────
+
+def test_status_feed_latest_problem_until_something_recovers():
+    feed = StatusFeed(now=lambda: 0)
+    toasts = []
+    feed.toast.connect(lambda tone, text: toasts.append(text))
+    feed.add("info", "Server restarted")
+    assert feed.latest == {}
+    feed.add("warn", "E8 has no English subtitles")
+    assert feed.latest["text"] == "E8 has no English subtitles"
+    feed.add("warn", "E8 has no English subtitles")          # repeat: not logged twice
+    assert len(feed.events) == 2
+    feed.add("ok", "Basement TV connected")
+    assert feed.latest == {} and toasts == ["Basement TV connected"]
+    assert feed.log_text().splitlines()[0].endswith("Server restarted")
+
+
+def test_status_feed_health():
+    feed = StatusFeed()
+    assert feed.allGood
+    feed.set_tv("off")
+    assert not feed.allGood and feed.tvHealth == "off"
+    feed.set_tv("none")
+    feed.set_server(False)
+    assert feed.serverHealth == "error" and not feed.allGood
+
+
+def test_tv_health_and_message_tone():
+    assert tv_health({}) == "none"
+    assert tv_health({"tv_keys": True, "tv": "TV: unreachable"}) == "off"
+    assert tv_health({"tv_keys": True, "tv": "TV On · HDMI 2"}) == "ok"
+    assert tone_of("Cast receiver unreachable") == "warn"
+    assert tone_of("Added Basement TV") == "info"
+
+
+def test_glass_setting_persists(tmp_path):
+    settings = QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat)
+    state = AppState(settings)
+    assert state.glass is True
+    state.setGlass(False)
+    assert AppState(QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat)).glass is False

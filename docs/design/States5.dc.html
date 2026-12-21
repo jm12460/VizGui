@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VizGui — problem and status states</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#07080c}
+a{color:#fff}a:hover{color:#dbe6ff}
+button{font-family:inherit;cursor:pointer}
+.gl{background:rgba(22,26,38,0.55);backdrop-filter:blur(28px) saturate(1.4);-webkit-backdrop-filter:blur(28px) saturate(1.4);border:1px solid rgba(255,255,255,0.10)}
+.gb:hover{background:rgba(255,255,255,0.16)}
+.card:hover{border-color:rgba(255,255,255,0.30)}
+</style>
+</helmet>
+<div style="position: relative; min-height: 1240px; overflow: hidden; background: #07080c; color: #fff; font-family: Manrope, system-ui, sans-serif; padding: 40px; box-sizing: border-box">
+  <div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none">
+    <div style="position: absolute; width: 700px; height: 700px; left: 40%; top: -240px; border-radius: 50%; background: #c2410c; filter: blur(100px); opacity: 0.7"></div>
+    <div style="position: absolute; width: 540px; height: 540px; left: 70%; top: 380px; border-radius: 50%; background: #1d4ed8; filter: blur(110px); opacity: 0.5"></div>
+    <div style="position: absolute; width: 460px; height: 460px; left: -6%; top: 560px; border-radius: 50%; background: #0f766e; filter: blur(120px); opacity: 0.4"></div>
+  </div>
+  <div style="position: relative; display: flex; flex-direction: column; gap: 14px; max-width: 1200px">
+      <h1 style="margin: 0; font-size: 34px; font-weight: 800; letter-spacing: -0.02em">When something goes wrong</h1>
+      <div style="margin-top: 12px"><h2 style="margin: 0; font-size: 20px; font-weight: 800">Banners</h2><p style="margin: 4px 0 0; font-size: 14px; color: rgba(255,255,255,0.75)">Shown at the top of the screen until the problem is fixed, each with a button that fixes it.</p></div>
+      <div role="alert" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 16px; border-radius: 16px; background: rgba(127,29,29,0.40); border: 1px solid rgba(248,113,113,0.45); backdrop-filter: blur(20px)">
+        <span style="flex: none"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#f87171" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m15 9-6 6M9 9l6 6"></path></svg></span>
+        <div style="flex: 1 1 320px"><div style="font-size: 15px; font-weight: 800">Basement TV isn’t answering</div><div style="font-size: 13px; color: rgba(255,255,255,0.85); margin-top: 2px">It may be off or asleep. VizGui can try to wake it.</div></div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap"><button style="height: 38px; padding: 0 16px; border-radius: 19px; background: #fff; border: 0; color: #07080c; font-size: 13px; font-weight: 800">Turn on TV</button><button class="gb" style="height: 38px; padding: 0 16px; border-radius: 19px; background: rgba(255,255,255,0.10); border: 0; color: #fff; font-size: 13px; font-weight: 700">Choose another TV</button></div>
+      </div>
+      <div role="alert" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 16px; border-radius: 16px; background: rgba(30,58,138,0.40); border: 1px solid rgba(147,197,253,0.40); backdrop-filter: blur(20px)">
+        <span style="flex: none"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path><path d="M16 16h5v5"></path></svg></span>
+        <div style="flex: 1 1 320px"><div style="font-size: 15px; font-weight: 800">Reconnecting to the server…</div><div style="font-size: 13px; color: rgba(255,255,255,0.85); margin-top: 2px">The connection dropped. Trying again, attempt 2 of 5.</div></div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap"><button class="gb" style="height: 38px; padding: 0 16px; border-radius: 19px; background: rgba(255,255,255,0.10); border: 0; color: #fff; font-size: 13px; font-weight: 700">Details</button></div>
+      </div>
+      <div role="alert" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 16px; border-radius: 16px; background: rgba(120,53,15,0.40); border: 1px solid rgba(251,191,36,0.40); backdrop-filter: blur(20px)">
+        <span style="flex: none"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4M12 17h.01"></path></svg></span>
+        <div style="flex: 1 1 320px"><div style="font-size: 15px; font-weight: 800">NAS · movies is offline</div><div style="font-size: 13px; color: rgba(255,255,255,0.85); margin-top: 2px">Its movies are hidden until the share is back.</div></div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap"><button style="height: 38px; padding: 0 16px; border-radius: 19px; background: #fff; border: 0; color: #07080c; font-size: 13px; font-weight: 800">Retry</button><button class="gb" style="height: 38px; padding: 0 16px; border-radius: 19px; background: rgba(255,255,255,0.10); border: 0; color: #fff; font-size: 13px; font-weight: 700">Edit source</button></div>
+      </div>
+      <div role="alert" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 16px; border-radius: 16px; background: rgba(120,53,15,0.40); border: 1px solid rgba(251,191,36,0.40); backdrop-filter: blur(20px)">
+        <span style="flex: none"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4M12 17h.01"></path></svg></span>
+        <div style="flex: 1 1 320px"><div style="font-size: 15px; font-weight: 800">Living Room TV needs pairing again</div><div style="font-size: 13px; color: rgba(255,255,255,0.85); margin-top: 2px">The TV forgot this PC, which happens after a TV reset.</div></div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap"><button style="height: 38px; padding: 0 16px; border-radius: 19px; background: #fff; border: 0; color: #07080c; font-size: 13px; font-weight: 800">Pair now</button></div>
+      </div>
+
+      <div style="margin-top: 12px"><h2 style="margin: 0; font-size: 20px; font-weight: 800">Player bar status</h2><p style="margin: 4px 0 0; font-size: 14px; color: rgba(255,255,255,0.75)">The line under the title always says what playback is doing.</p></div>
+      <div class="gl" style="border-radius: 18px; padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px">
+        <div style="flex: 0 1 230px; min-width: 0; display: flex; align-items: center; gap: 12px">
+          <div style="width: 44px; height: 44px; flex: none; border-radius: 12px; background: #c2410c"></div>
+          <div style="min-width: 0"><div style="font-size: 14px; font-weight: 800">King of the Hill</div><div style="font-size: 12px; color: rgba(255,255,255,0.75)">S5 E5 · High Anxiety</div></div>
+        </div>
+        <div style="flex: 1 1 300px; display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px"><span style="display: flex; align-items: center; gap: 8px; font-weight: 700"><span style="width: 8px; height: 8px; border-radius: 50%; background: #4ade80"></span>Playing on Basement TV</span><span style="color: rgba(255,255,255,0.75)">08:12 / 21:44</span></div>
+          <div style="height: 4px; border-radius: 2px; background: rgba(255,255,255,0.14)"><div style="width: 38%; height: 4px; border-radius: 2px; background: #ff8a3d"></div></div>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap"></div>
+      </div>
+      <div class="gl" style="border-radius: 18px; padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px">
+        <div style="flex: 0 1 230px; min-width: 0; display: flex; align-items: center; gap: 12px">
+          <div style="width: 44px; height: 44px; flex: none; border-radius: 12px; background: #c2410c"></div>
+          <div style="min-width: 0"><div style="font-size: 14px; font-weight: 800">King of the Hill</div><div style="font-size: 12px; color: rgba(255,255,255,0.75)">S5 E5 · High Anxiety</div></div>
+        </div>
+        <div style="flex: 1 1 300px; display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px"><span style="display: flex; align-items: center; gap: 8px; font-weight: 700"><span style="width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.6)"></span>Paused</span><span style="color: rgba(255,255,255,0.75)">08:12 / 21:44</span></div>
+          <div style="height: 4px; border-radius: 2px; background: rgba(255,255,255,0.14)"><div style="width: 38%; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.6)"></div></div>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap"></div>
+      </div>
+      <div class="gl" style="border-radius: 18px; padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px">
+        <div style="flex: 0 1 230px; min-width: 0; display: flex; align-items: center; gap: 12px">
+          <div style="width: 44px; height: 44px; flex: none; border-radius: 12px; background: #c2410c"></div>
+          <div style="min-width: 0"><div style="font-size: 14px; font-weight: 800">King of the Hill</div><div style="font-size: 12px; color: rgba(255,255,255,0.75)">S5 E5 · High Anxiety</div></div>
+        </div>
+        <div style="flex: 1 1 300px; display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px"><span style="display: flex; align-items: center; gap: 8px; font-weight: 700"><span style="width: 8px; height: 8px; border-radius: 50%; background: #93c5fd"></span>Loading from NAS · tv…</span><span style="color: rgba(255,255,255,0.75)">42% buffered</span></div>
+          <div style="height: 4px; border-radius: 2px; background: rgba(255,255,255,0.14)"><div style="width: 42%; height: 4px; border-radius: 2px; background: #93c5fd"></div></div>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap"></div>
+      </div>
+      <div class="gl" style="border-radius: 18px; padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px">
+        <div style="flex: 0 1 230px; min-width: 0; display: flex; align-items: center; gap: 12px">
+          <div style="width: 44px; height: 44px; flex: none; border-radius: 12px; background: #c2410c"></div>
+          <div style="min-width: 0"><div style="font-size: 14px; font-weight: 800">King of the Hill</div><div style="font-size: 12px; color: rgba(255,255,255,0.75)">S5 E5 · High Anxiety</div></div>
+        </div>
+        <div style="flex: 1 1 300px; display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px"><span style="display: flex; align-items: center; gap: 8px; font-weight: 700"><span style="width: 8px; height: 8px; border-radius: 50%; background: #ffb27a"></span>Converting for the TV</span><span style="color: rgba(255,255,255,0.75)">This TV can’t play HEVC 10-bit directly. Starts in about 20 s.</span></div>
+          <div style="height: 4px; border-radius: 2px; background: rgba(255,255,255,0.14)"><div style="width: 12%; height: 4px; border-radius: 2px; background: #ff8a3d"></div></div>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap"></div>
+      </div>
+      <div class="gl" style="border-radius: 18px; padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px">
+        <div style="flex: 0 1 230px; min-width: 0; display: flex; align-items: center; gap: 12px">
+          <div style="width: 44px; height: 44px; flex: none; border-radius: 12px; background: #c2410c"></div>
+          <div style="min-width: 0"><div style="font-size: 14px; font-weight: 800">King of the Hill</div><div style="font-size: 12px; color: rgba(255,255,255,0.75)">S5 E5 · High Anxiety</div></div>
+        </div>
+        <div style="flex: 1 1 300px; display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px"><span style="display: flex; align-items: center; gap: 8px; font-weight: 700"><span style="width: 8px; height: 8px; border-radius: 50%; background: #f87171"></span>Playback stopped</span><span style="color: rgba(255,255,255,0.75)">The TV couldn’t open this file.</span></div>
+          <div style="height: 4px; border-radius: 2px; background: rgba(255,255,255,0.14)"><div style="width: 38%; height: 4px; border-radius: 2px; background: #f87171"></div></div>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap"><button style="height: 38px; padding: 0 16px; border-radius: 19px; background: #fff; border: 0; color: #07080c; font-size: 13px; font-weight: 800">Try converting</button><button class="gb" style="height: 38px; padding: 0 16px; border-radius: 19px; background: rgba(255,255,255,0.10); border: 0; color: #fff; font-size: 13px; font-weight: 700">Play on This PC</button></div>
+      </div>
+
+      <div style="margin-top: 12px"><h2 style="margin: 0; font-size: 20px; font-weight: 800">Quick confirmations</h2><p style="margin: 4px 0 0; font-size: 14px; color: rgba(255,255,255,0.75)">Pop up in the corner for a few seconds, then go to the Status panel.</p></div>
+      <div style="display: flex; flex-wrap: wrap; gap: 12px"><div role="status" class="gl" style="display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 14px; font-size: 14px; font-weight: 700; box-shadow: 0 16px 40px rgba(0,0,0,0.4)"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>Now playing on Living Room TV</div><div role="status" class="gl" style="display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 14px; font-size: 14px; font-weight: 700; box-shadow: 0 16px 40px rgba(0,0,0,0.4)"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>Renamed 20 files</div><div role="status" class="gl" style="display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 14px; font-size: 14px; font-weight: 700; box-shadow: 0 16px 40px rgba(0,0,0,0.4)"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path><path d="M16 16h5v5"></path></svg>Log copied</div></div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1240}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VizGui — Now playing</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#07080c}
+a{color:#fff}a:hover{color:#dbe6ff}
+button{font-family:inherit;cursor:pointer}
+.gl{background:rgba(22,26,38,0.55);backdrop-filter:blur(28px) saturate(1.4);-webkit-backdrop-filter:blur(28px) saturate(1.4);border:1px solid rgba(255,255,255,0.10)}
+.gb:hover{background:rgba(255,255,255,0.16)}
+.card:hover{border-color:rgba(255,255,255,0.30)}
+</style>
+</helmet>
+<div style="position: relative; min-height: 1080px; overflow: hidden; background: #07080c; color: #fff; font-family: Manrope, system-ui, sans-serif; display: flex; flex-direction: column">
+  <div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none">
+    <div style="position: absolute; width: 700px; height: 700px; left: 40%; top: -240px; border-radius: 50%; background: #c2410c; filter: blur(100px); opacity: 0.7"></div>
+    <div style="position: absolute; width: 540px; height: 540px; left: 70%; top: 380px; border-radius: 50%; background: #1d4ed8; filter: blur(110px); opacity: 0.5"></div>
+    <div style="position: absolute; width: 460px; height: 460px; left: -6%; top: 560px; border-radius: 50%; background: #0f766e; filter: blur(120px); opacity: 0.4"></div>
+  </div>
+  <div style="position: relative; padding: 24px 32px 0">
+    <dc-import name="Header6" active="shows" solid="{{ false }}" hint-size="100%,48px"></dc-import>
+  </div>
+  <div style="position: relative; flex: 1; display: flex; flex-wrap: wrap; gap: 24px; padding: 24px 32px; align-items: stretch">
+    <main style="flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+      <a href="Show6.dc.html" class="gl gb" style="align-self: flex-start; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px 0 12px; border-radius: 22px; color: #fff; text-decoration: none; font-size: 14px; font-weight: 700"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg>King of the Hill</a>
+      <section aria-label="Now playing" style="display: flex; flex-wrap: wrap; gap: 24px; align-items: center">
+        <div data-picture-slot style="width: 300px; aspect-ratio: 16 / 9; border-radius: 18px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); color: rgba(255,255,255,0.55); font-size: 13px; display: grid; place-items: center; box-shadow: 0 24px 50px rgba(0,0,0,0.45)">Frame from the file</div>
+        <div style="flex: 1 1 320px; display: flex; flex-direction: column; gap: 10px">
+          <div style="font-size: 14px; font-weight: 700; color: #ffb27a">King of the Hill · Season 5, Episode 5</div>
+          <h1 style="margin: 0; font-size: 46px; line-height: 1; letter-spacing: -0.03em; font-weight: 800">High Anxiety</h1>
+          <div style="font-size: 14px; color: rgba(255,255,255,0.8)">22 min · from NAS · tv</div>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px; font: 12px 'IBM Plex Mono', monospace; color: rgba(255,255,255,0.85)">
+            <span style="background: rgba(255,255,255,0.08); padding: 4px 9px; border-radius: 6px">1080p</span><span style="background: rgba(255,255,255,0.08); padding: 4px 9px; border-radius: 6px">x265</span><span style="background: rgba(255,255,255,0.08); padding: 4px 9px; border-radius: 6px">AAC 2.0</span><span style="background: rgba(255,255,255,0.08); padding: 4px 9px; border-radius: 6px">340 MB</span>
+            <button class="gb" style="height: 26px; padding: 0 10px; border-radius: 6px; background: none; border: 1px solid rgba(255,255,255,0.18); color: rgba(255,255,255,0.85); font: 12px 'IBM Plex Mono', monospace">File info</button>
+          </div>
+        </div>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; align-items: center; gap: 12px">
+          <h2 style="margin: 0; font-size: 16px; font-weight: 800">Up next in Season 5</h2>
+          <button role="switch" aria-checked="true" style="margin-left: auto; display: flex; align-items: center; gap: 10px; height: 36px; background: none; border: 0; color: rgba(255,255,255,0.85); font-size: 13px; font-weight: 700">Autoplay<span style="width: 40px; height: 24px; border-radius: 12px; background: #ff8a3d; position: relative"><span style="position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff"></span></span></button>
+        </div>
+        <sc-for list="{{ next }}" as="e" hint-placeholder-count="3">
+          <a href="Player6.dc.html" class="gl card" style="display: flex; align-items: center; gap: 14px; padding: 8px 14px 8px 8px; border-radius: 14px; text-decoration: none">
+            <div style="width: 84px; flex: none; aspect-ratio: 16 / 9; border-radius: 8px; background: rgba(255,255,255,0.08); display: grid; place-items: center; font-size: 14px; font-weight: 800; color: rgba(255,255,255,0.45)">{{ e.n }}</div>
+            <span style="flex: 1; min-width: 0; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ e.title }}</span>
+            <span style="font-size: 13px; color: rgba(255,255,255,0.7)">{{ e.meta }}</span>
+          </a>
+        </sc-for>
+      </section>
+    </main>
+    <div style="flex: 0 0 300px; display: flex; flex-direction: column; gap: 16px">
+      <dc-import name="Remote4" hint-size="300px,500px"></dc-import>
+      <section aria-label="Status" class="gl" style="border-radius: 20px; padding: 14px 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; align-items: center; gap: 6px"><span style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 14px; background: rgba(255,255,255,0.07); font-size: 12px; font-weight: 700"><span style="width: 7px; height: 7px; border-radius: 50%; background: #4ade80"></span>TV</span><span style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 14px; background: rgba(255,255,255,0.07); font-size: 12px; font-weight: 700"><span style="width: 7px; height: 7px; border-radius: 50%; background: #4ade80"></span>Server</span><span style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 14px; background: rgba(255,255,255,0.07); font-size: 12px; font-weight: 700"><span style="width: 7px; height: 7px; border-radius: 50%; background: #4ade80"></span>NAS</span><a href="#" style="margin-left: auto; font-size: 12px; font-weight: 700; color: rgba(255,255,255,0.75); text-decoration: none">History</a></div>
+        <div style="display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.4; color: rgba(255,255,255,0.88)"><span style="flex: none; margin-top: 1px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4M12 17h.01"></path></svg></span><span style="flex: 1">E8 has no English subtitles</span><span style="font-size: 11px; color: rgba(255,255,255,0.6)">8:41</span></div>
+      </section>
+    </div>
+  </div>
+      <div class="gl" style="position: sticky; bottom: 0; border-radius: 0; border-width: 1px 0 0; padding: 16px 32px 18px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 13px">
+          <span style="display: flex; align-items: center; gap: 8px; font-weight: 700"><span style="width: 8px; height: 8px; border-radius: 50%; background: #4ade80"></span>Playing on Basement TV</span>
+          <span style="color: rgba(255,255,255,0.7)">Direct play, no conversion needed</span>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px"><button class="gb" aria-label="Back 10 seconds" style="width: 56px; height: 56px; border-radius: 28px; background: rgba(255,255,255,0.06); border: 0; color: #fff; display: grid; place-items: center"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg></button><button class="gb" aria-label="Previous episode" style="width: 60px; height: 60px; border-radius: 30px; background: rgba(255,255,255,0.06); border: 0; color: #fff; display: grid; place-items: center"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><polygon points="19 20 9 12 19 4 19 20"></polygon><rect x="4" y="5" width="2.5" height="14"></rect></svg></button><button aria-label="Pause" style="width: 84px; height: 84px; border-radius: 42px; background: #ff8a3d; border: 0; color: #1a0f06; display: grid; place-items: center; box-shadow: 0 10px 26px rgba(255,138,61,0.30)"><svg aria-hidden="true" width="33" height="33" viewBox="0 0 24 24" fill="currentColor"><rect x="14" y="4" width="4" height="16" rx="1"></rect><rect x="6" y="4" width="4" height="16" rx="1"></rect></svg></button><button class="gb" aria-label="Next episode" style="width: 60px; height: 60px; border-radius: 30px; background: rgba(255,255,255,0.06); border: 0; color: #fff; display: grid; place-items: center"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 4 15 12 5 20 5 4"></polygon><rect x="17.5" y="5" width="2.5" height="14"></rect></svg></button><button class="gb" aria-label="Forward 30 seconds" style="width: 56px; height: 56px; border-radius: 28px; background: rgba(255,255,255,0.06); border: 0; color: #fff; display: grid; place-items: center"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path></svg></button></div>
+        <div style="width: 100%; display: flex; align-items: center; gap: 12px; font-size: 12px; color: rgba(255,255,255,0.75); font-variant-numeric: tabular-nums">08:12<div style="position: relative; flex: 1; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.16)"><div style="width: 38%; height: 8px; border-radius: 4px; background: #ff8a3d"></div><div style="position: absolute; left: 38%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.4)"></div></div>−13:32</div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+          <button class="gb" style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 20px; color: #fff; font-size: 13px; font-weight: 700; background: rgba(255,255,255,0.07); border: 0"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect width="18" height="14" x="3" y="5" rx="2"></rect><path d="M7 15h4M15 15h2M7 11h2M13 11h4"></path></svg>Subtitles: English<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"></path></svg></button>
+          <button class="gb" style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 20px; color: #fff; font-size: 13px; font-weight: 700; background: rgba(255,255,255,0.07); border: 0"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3"></path></svg>Audio: English 2.0<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"></path></svg></button>
+          <button class="gb" style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 20px; color: #fff; font-size: 13px; font-weight: 700; margin-left: auto; background: none; border: 1px solid rgba(255,255,255,0.18)"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"></rect></svg>Stop on TV</button>
+        </div>
+      </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1080}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { next: [
+      { n: 'E6', title: 'Naked Ambition', meta: '14 min left' },
+      { n: 'E7', title: 'Movin\u2019 On Up', meta: '22 min' },
+      { n: 'E8', title: 'Bill of Sales', meta: '22 min' }
+    ] };
+  }
+}
+</script>
+</body>
+</html>

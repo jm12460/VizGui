@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VizGui — narrow window</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#07080c}
+a{color:#fff}a:hover{color:#dbe6ff}
+button{font-family:inherit;cursor:pointer}
+.gl{background:rgba(22,26,38,0.55);backdrop-filter:blur(28px) saturate(1.4);-webkit-backdrop-filter:blur(28px) saturate(1.4);border:1px solid rgba(255,255,255,0.10)}
+.gb:hover{background:rgba(255,255,255,0.16)}
+.card:hover{border-color:rgba(255,255,255,0.30)}
+</style>
+</helmet>
+<div style="position: relative; width: 900px; height: 900px; overflow: hidden; background: #07080c; color: #fff; font-family: Manrope, system-ui, sans-serif; display: flex; flex-direction: column">
+  <div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none">
+    <div style="position: absolute; width: 700px; height: 700px; left: 40%; top: -240px; border-radius: 50%; background: #c2410c; filter: blur(100px); opacity: 0.7"></div>
+    <div style="position: absolute; width: 540px; height: 540px; left: 70%; top: 380px; border-radius: 50%; background: #1d4ed8; filter: blur(110px); opacity: 0.5"></div>
+    <div style="position: absolute; width: 460px; height: 460px; left: -6%; top: 560px; border-radius: 50%; background: #0f766e; filter: blur(120px); opacity: 0.4"></div>
+  </div>
+  <div style="position: relative; padding: 20px 24px 0"><dc-import name="Header6" active="shows" solid="{{ false }}" hint-size="100%,48px"></dc-import></div>
+  <main style="position: relative; flex: 1; min-height: 0; overflow: hidden; padding: 20px 24px; display: flex; flex-direction: column; gap: 18px">
+    <section style="display: flex; gap: 20px; align-items: flex-end">
+      <div style="width: 116px; flex: none; aspect-ratio: 2 / 3; border-radius: 12px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14)"></div>
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+        <h1 style="margin: 0; font-size: 38px; line-height: 1; letter-spacing: -0.03em; font-weight: 800">King of the Hill</h1>
+        <div style="font-size: 13px; color: rgba(255,255,255,0.8)">13 seasons · Animation · Comedy</div>
+        <div style="display: flex; gap: 8px"><a href="Player6.dc.html" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px; border-radius: 22px; background: #fff; color: #07080c; text-decoration: none; font-size: 14px; font-weight: 800"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>Resume S5 · E6</a><button class="gl gb" aria-label="More for this show" style="width: 44px; height: 44px; border-radius: 22px; color: #fff; display: grid; place-items: center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg></button></div>
+      </div>
+    </section>
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <div class="gl" style="display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 14px"><span style="position: relative; width: 104px; flex: none; aspect-ratio: 16 / 9; border-radius: 8px; background: rgba(255,255,255,0.08); overflow: hidden; display: grid; place-items: center; font-size: 18px; font-weight: 800; color: rgba(255,255,255,0.45)">5<span style="position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,0.3)"><span style="display: block; height: 4px; width: 38%; background: #ff8a3d"></span></span></span><span style="flex: 1; min-width: 0"><span style="display: block; font-size: 14px; font-weight: 700">5 · High Anxiety</span><span style="display: block; font-size: 12px; color: rgba(255,255,255,0.75)">Now playing</span></span><a href="Player6.dc.html" aria-label="Play episode 5" class="gb" style="width: 44px; height: 44px; flex: none; border-radius: 22px; background: rgba(255,255,255,0.08); color: #fff; display: grid; place-items: center"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg></a></div><div class="gl" style="display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 14px"><span style="position: relative; width: 104px; flex: none; aspect-ratio: 16 / 9; border-radius: 8px; background: rgba(255,255,255,0.08); overflow: hidden; display: grid; place-items: center; font-size: 18px; font-weight: 800; color: rgba(255,255,255,0.45)">6<span style="position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,0.3)"><span style="display: block; height: 4px; width: 36%; background: #ff8a3d"></span></span></span><span style="flex: 1; min-width: 0"><span style="display: block; font-size: 14px; font-weight: 700">6 · Naked Ambition</span><span style="display: block; font-size: 12px; color: rgba(255,255,255,0.75)">14 min left</span></span><a href="Player6.dc.html" aria-label="Play episode 6" class="gb" style="width: 44px; height: 44px; flex: none; border-radius: 22px; background: rgba(255,255,255,0.08); color: #fff; display: grid; place-items: center"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg></a></div><div class="gl" style="display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 14px"><span style="position: relative; width: 104px; flex: none; aspect-ratio: 16 / 9; border-radius: 8px; background: rgba(255,255,255,0.08); overflow: hidden; display: grid; place-items: center; font-size: 18px; font-weight: 800; color: rgba(255,255,255,0.45)">7<span style="position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,0.3)"><span style="display: block; height: 4px; width: 0%; background: #ff8a3d"></span></span></span><span style="flex: 1; min-width: 0"><span style="display: block; font-size: 14px; font-weight: 700">7 · Movin’ On Up</span><span style="display: block; font-size: 12px; color: rgba(255,255,255,0.75)">22 min</span></span><a href="Player6.dc.html" aria-label="Play episode 7" class="gb" style="width: 44px; height: 44px; flex: none; border-radius: 22px; background: rgba(255,255,255,0.08); color: #fff; display: grid; place-items: center"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg></a></div><div class="gl" style="display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 14px"><span style="position: relative; width: 104px; flex: none; aspect-ratio: 16 / 9; border-radius: 8px; background: rgba(255,255,255,0.08); overflow: hidden; display: grid; place-items: center; font-size: 18px; font-weight: 800; color: rgba(255,255,255,0.45)">8<span style="position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,0.3)"><span style="display: block; height: 4px; width: 0%; background: #ff8a3d"></span></span></span><span style="flex: 1; min-width: 0"><span style="display: block; font-size: 14px; font-weight: 700">8 · Bill of Sales</span><span style="display: block; font-size: 12px; color: rgba(255,255,255,0.75)">22 min</span></span><a href="Player6.dc.html" aria-label="Play episode 8" class="gb" style="width: 44px; height: 44px; flex: none; border-radius: 22px; background: rgba(255,255,255,0.08); color: #fff; display: grid; place-items: center"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg></a></div><div class="gl" style="display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 14px"><span style="position: relative; width: 104px; flex: none; aspect-ratio: 16 / 9; border-radius: 8px; background: rgba(255,255,255,0.08); overflow: hidden; display: grid; place-items: center; font-size: 18px; font-weight: 800; color: rgba(255,255,255,0.45)">9<span style="position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,0.3)"><span style="display: block; height: 4px; width: 0%; background: #ff8a3d"></span></span></span><span style="flex: 1; min-width: 0"><span style="display: block; font-size: 14px; font-weight: 700">9 · Won’t You Pimai Neighbor?</span><span style="display: block; font-size: 12px; color: rgba(255,255,255,0.75)">22 min</span></span><a href="Player6.dc.html" aria-label="Play episode 9" class="gb" style="width: 44px; height: 44px; flex: none; border-radius: 22px; background: rgba(255,255,255,0.08); color: #fff; display: grid; place-items: center"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg></a></div>
+    </div>
+  </main>
+  <sc-if value="{{ open }}" hint-placeholder-val="{{ true }}">
+    <div style="position: absolute; right: 20px; bottom: 96px; box-shadow: 0 30px 70px rgba(0,0,0,0.6); border-radius: 28px">
+      <dc-import name="Remote4" hint-size="300px,500px"></dc-import>
+    </div>
+  </sc-if>
+  <div class="gl" style="position: relative; border-radius: 0; border-width: 1px 0 0; padding: 10px 20px; display: flex; align-items: center; gap: 14px">
+    <div style="width: 44px; height: 44px; flex: none; border-radius: 12px; background: #c2410c"></div>
+    <div style="flex: 1; min-width: 0"><div style="font-size: 14px; font-weight: 800">King of the Hill</div><div style="font-size: 12px; color: rgba(255,255,255,0.75)">S5 E5 · High Anxiety · <span style="color: #4ade80">●</span> Basement TV</div><div style="margin-top: 6px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.16)"><div style="width: 38%; height: 4px; border-radius: 2px; background: #ff8a3d"></div></div></div>
+    <button class="gb" aria-label="Previous episode" style="width: 44px; height: 44px; border-radius: 22px; background: rgba(255,255,255,0.06); border: 0; color: #fff; display: grid; place-items: center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="19 20 9 12 19 4 19 20"></polygon><rect x="4" y="5" width="2.5" height="14"></rect></svg></button>
+    <button aria-label="Pause" style="width: 52px; height: 52px; border-radius: 26px; background: #ff8a3d; border: 0; color: #1a0f06; display: grid; place-items: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="14" y="4" width="4" height="16" rx="1"></rect><rect x="6" y="4" width="4" height="16" rx="1"></rect></svg></button>
+    <button class="gb" aria-label="Next episode" style="width: 44px; height: 44px; border-radius: 22px; background: rgba(255,255,255,0.06); border: 0; color: #fff; display: grid; place-items: center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 4 15 12 5 20 5 4"></polygon><rect x="17.5" y="5" width="2.5" height="14"></rect></svg></button>
+    <button onClick="{{ toggle }}" aria-expanded="{{ open }}" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 22px; background: {{ btnBg }}; border: 1px solid rgba(255,255,255,0.2); color: {{ btnFg }}; font-size: 13px; font-weight: 800"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="7" y="2" width="10" height="20" rx="3"></rect><circle cx="12" cy="8" r="2"></circle><path d="M10 14h4M10 17h4"></path></svg>Remote</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":900,"height":900}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { open: true }; }
+  renderVals() {
+    const open = this.state.open;
+    return { open, btnBg: open ? '#fff' : 'rgba(255,255,255,0.08)', btnFg: open ? '#07080c' : '#fff', toggle: () => this.setState({ open: !this.state.open }) };
+  }
+}
+</script>
+</body>
+</html>

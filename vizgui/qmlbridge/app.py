@@ -1,0 +1,81 @@
+"""Start the QML interface (``vizgui --ui=qml``) on top of a playback backend."""
+import logging
+from pathlib import Path
+
+from PySide6.QtCore import Property, QObject, QSettings, QUrl, Signal, Slot
+from PySide6.QtQml import QQmlApplicationEngine
+
+from .library import ArtProvider, LibraryModel, NoiseProvider
+from .playback import PlaybackModel
+from .status import StatusFeed
+
+log = logging.getLogger(__name__)
+QML_DIR = Path(__file__).resolve().parent.parent / "qml"
+
+
+def tv_health(status):
+    """'none' (no TV remote set up), 'off' (not answering) or 'ok'."""
+    if not status.get("tv_keys", bool(status.get("tv"))):
+        return "none"
+    return "off" if "unreachable" in (status.get("tv") or "").lower() else "ok"
+
+
+class AppState(QObject):
+    """Interface preferences that live with this desktop, not the server."""
+    changed = Signal()
+
+    def __init__(self, settings=None, parent=None):
+        super().__init__(parent)
+        self._settings = settings if settings is not None else QSettings("vizgui", "vizgui-qml")
+
+    glass = Property(bool, lambda self: self._settings.value("glass", True, type=bool), notify=changed)
+
+    @Slot(bool)
+    def setGlass(self, on):
+        self._settings.setValue("glass", bool(on))
+        self.changed.emit()
+
+
+class QmlInterface(QObject):
+    """Owns the bridge objects and the QML engine for one window."""
+
+    def __init__(self, backend, qml_dir=QML_DIR, settings=None, parent=None):
+        super().__init__(parent)
+        self.backend = backend
+        # The engine first: children are deleted in creation order, so QML is
+        # gone before the objects its bindings read.
+        self.engine = QQmlApplicationEngine(self)
+        self.status = StatusFeed(self)
+        self.playback = PlaybackModel(backend, self)
+        self.library = LibraryModel(backend.provider(), self)
+        self.engine.addImageProvider("art", ArtProvider(backend.provider()))
+        self.engine.addImageProvider("noise", NoiseProvider())
+        self.state = AppState(settings, self)
+
+        backend.message.connect(self.status.add)
+        backend.connectionChanged.connect(self.status.set_server)
+        backend.statusChanged.connect(lambda s: self.status.set_tv(tv_health(s)))
+        self.library.problem.connect(lambda text: self.status.add("warn", text))
+        self.library.changed.connect(lambda: self.status.set_media(bool(self.library.error)))
+        backend.connectionChanged.connect(lambda ok: ok and self.library.reload())
+
+        ctx = self.engine.rootContext()
+        ctx.setContextProperty("playback", self.playback)
+        ctx.setContextProperty("library", self.library)
+        ctx.setContextProperty("statusFeed", self.status)
+        ctx.setContextProperty("appState", self.state)
+        self.qml_dir = Path(qml_dir)
+
+    def load(self):
+        self.engine.warnings.connect(
+            lambda warnings: [log.warning("QML: %s", w.toString()) for w in warnings])
+        self.engine.load(QUrl.fromLocalFile(str(self.qml_dir / "Main.qml")))
+        if not self.engine.rootObjects():
+            raise RuntimeError("The QML interface failed to load (see the log)")
+        self.backend.start()
+        if self.backend.mode == "standalone":
+            self.library.reload()
+        return self.engine.rootObjects()[0]
+
+    def close(self):
+        self.backend.close()
