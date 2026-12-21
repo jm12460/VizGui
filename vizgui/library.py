@@ -428,7 +428,47 @@ def apply_overrides(items, overrides):
             del view[g["key"]]
         if main.get("year") is None:
             main["year"] = next((g["year"] for g in rest if g.get("year")), None)
+    for it in view.values():
+        if it["kind"] == "show":
+            it["episodes"] = arc_seasons(it["episodes"])
     return view, alias
+
+
+# Fan edits named by story arc, e.g. One Pace:
+#   "[One Pace][69-71] Arlong Park 01 [1080p][En Dub][4D9A1C0A].mp4"
+# group, the original episodes it covers (the first number orders the arcs),
+# the arc's name, and the part within the arc (an "Extended" cut is the same part).
+_ARC = re.compile(r"^\[[^\]]+\]\[\s*(\d+)[^\]]*\]\s*(.+?)\s+(\d{1,3})"
+                  r"(?:\s+(?:extended|alternate|alt|redux|v\d+))?(?=\s*(?:[\[(]|$))", re.I)
+
+
+def arc_seasons(eps):
+    """Arc-named episodes (no season or episode numbers of their own) become
+    one season per arc, in story order, numbered by part: "Romance Dawn",
+    "Orange Town", ... instead of one long unnumbered list. Other episodes are
+    untouched; arcs come after any real seasons. Returns a new sorted list,
+    or ``eps`` itself when there are no arcs."""
+    found = {}
+    for i, e in enumerate(eps):
+        if e.get("season") is not None or e.get("episode") is not None:
+            continue
+        m = _ARC.match(os.path.splitext(os.path.basename(e["path"]))[0])
+        if m:
+            found[i] = (int(m.group(1)), m.group(2).strip(), int(m.group(3)))
+    if len({arc for _, arc, _ in found.values()}) < 1 or len(found) < 2:
+        return eps
+    first = {}
+    for start, arc, _ in found.values():
+        first[arc] = min(start, first.get(arc, start))
+    after = max((e["season"] for e in eps if isinstance(e.get("season"), int)), default=0)
+    number = {arc: after + n for n, arc in enumerate(sorted(first, key=lambda a: (first[a], a)), 1)}
+    out = []
+    for i, e in enumerate(eps):
+        if i in found:
+            _, arc, part = found[i]
+            e = dict(e, season=number[arc], episode=part, arc=arc)
+        out.append(e)
+    return _sort_episodes(out)
 
 
 def library_overrides():
@@ -471,6 +511,8 @@ def set_override(cfg, oids, title, year=None):
 # ── Progress ───────────────────────────────────────────────────────────────
 
 def _label(ep):
+    if ep.get("arc"):                       # arc seasons are VizGui's numbering, not the show's
+        return f"{ep['arc']} {ep['episode']:02d}"
     s, n = ep.get("season"), ep.get("episode")
     if s is not None and n is not None:
         return f"S{s:02d}E{n:02d}"
@@ -528,7 +570,8 @@ def _seasons(eps):
     out = []
     for s in sorted(groups, key=lambda s: (s is None, s == 0, s or 0)):
         items = groups[s]
-        label = ("Specials" if s == 0 else f"Season {s}") if s is not None else (
+        arc = items[0].get("arc")
+        label = arc if arc else ("Specials" if s == 0 else f"Season {s}") if s is not None else (
             "Episodes" if len(groups) == 1 else "Other")
         out.append({"season": s, "label": label, "episodes": items,
                     "watched": sum(1 for e in items if e["finished"]),
