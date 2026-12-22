@@ -698,3 +698,39 @@ def test_a_text_setting_saves_only_what_passes_its_check():
     assert saved == [] and model.rows["x.port"]["error"] == "A number"
     model.setValue("x.port", "9000")
     assert saved == ["9000"] and model.rows["x.port"]["error"] == ""
+
+
+def test_files_doesnt_warn_when_a_source_is_removed_and_opens_one_that_exists():
+    from vizgui.qmlbridge.files import FilesModel
+
+    class Provider:
+        def __init__(self):
+            self.count = 2
+            self.opened = []
+
+        def browse(self, index, sub=""):
+            self.opened.append((index, sub))
+            if index >= self.count:
+                return {"ok": False, "error": "no such source"}
+            return {"ok": True, "up": None, "entries": [{"name": f"from {index}", "path": "/x", "rel": "x"}]}
+    backend = FakeBackend()
+    backend.status = {"sources": [{"i": 0, "name": "Videos"}, {"i": 1, "name": "NAS"}]}
+    provider = Provider()
+    model = FilesModel(backend, provider, run=sync)
+    problems = []
+    model.problem.connect(problems.append)
+    model.open(1, "TV")
+    provider.count = 1                                     # NAS removed in Settings…
+    model.reload()                                         # …and Files reloads first
+    assert problems == [] and model.error == ""
+    backend.statusChanged.emit({"sources": [{"i": 0, "name": "Videos"}]})   # then the new list
+    assert model.sourceIndex == 0 and model.folder == "" and provider.opened[-1] == (0, "")
+    assert model.entries[0]["name"] == "from 0" and problems == []
+
+
+def test_a_working_setup_change_clears_an_old_warning_in_the_status_card():
+    feed = StatusFeed(now=lambda: 0)
+    feed.add("warn", "no such source")
+    assert feed.latest["text"] == "no such source"
+    feed.add("ok", "Added Videos")
+    assert feed.latest == {}

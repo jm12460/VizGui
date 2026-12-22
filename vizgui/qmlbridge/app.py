@@ -95,8 +95,12 @@ class QmlInterface(QObject):
         self.setup.saved.connect(self.library.reload)
         self.setup.saved.connect(self.files.reload)
         self.settings.restartRequested.connect(lambda: self.restart())
-        self.server_sources.saved.connect(self.library.reload)
-        self.server_sources.saved.connect(self.files.reload)
+        self.server_sources.saved.connect(lambda _: self.library.reload())
+        self.server_sources.saved.connect(lambda _: self.files.reload())
+        # A setup change that worked is said in the status card, which also
+        # retires any warning before it (e.g. a folder that was missing).
+        self.setup.saved.connect(lambda: self.status.add("ok", self.setup.status))
+        self.server_sources.saved.connect(lambda text: self.status.add("ok", text))
         self.engine.addImageProvider("art", ArtProvider(backend.provider()))
         self.engine.addImageProvider("noise", NoiseProvider())
         self.engine.addImageProvider("qr", QrProvider())

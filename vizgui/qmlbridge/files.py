@@ -62,9 +62,16 @@ class FilesModel(QObject):
         sources = [{"index": s.get("i", n), "name": s.get("name", "?")}
                    for n, s in enumerate((status or {}).get("sources") or [])]
         if sources != self._sources:
+            previous = next((x["name"] for x in self._sources if x["index"] == self._src), None)
             self._sources = sources
-            if self._src >= len(sources):
-                self._src, self._sub = 0, ""
+            same = next((x for x in sources if x["index"] == self._src and x["name"] == previous), None)
+            if same is None:
+                # The open source was removed or renumbered: start from the
+                # first one rather than show another source's folder.
+                self._src, self._sub = (sources[0]["index"] if sources else 0), ""
+            if self._loaded_once and sources:
+                self.open(self._src, self._sub)
+                return
             self.changed.emit()
 
     sources = Property("QVariantList", lambda self: self._sources, notify=changed)
@@ -101,6 +108,13 @@ class FilesModel(QObject):
                 self._error = ""
                 self._up = result.get("up")
                 self._entries = [entry_row(e) for e in result.get("entries") or []]
+            elif isinstance(result, dict) and result.get("error") == "no such source":
+                # The source list changed under us (a folder was just added or
+                # removed); _status opens the right one when the new list
+                # arrives. Nothing to warn about.
+                self._error = ""
+                self._entries = []
+                self._up = None
             else:
                 self._error = (result or {}).get("error", "Couldn't open this folder") \
                     if isinstance(result, dict) else "Couldn't open this folder"

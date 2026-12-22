@@ -174,8 +174,8 @@ ApplicationWindow {
     }
 
     ResumeDialog {}
-    FlowWindow {}
-    DiagnosticsWindow {}
+    FlowWindow { transientParent: window }
+    DiagnosticsWindow { transientParent: window }
     Connections { target: playback; function onPlayStarted() { window.go("nowplaying") } }
 
     Popup {

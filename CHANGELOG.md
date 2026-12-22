@@ -54,6 +54,8 @@ searches all of it.
   the server's TVs are checked from here, and it says the server's folders
   aren't), and the redacted **report** can be read, copied or saved;
   **Open logs folder**. Also **Tell me when a new version is out**.
+- **Play an episode from the start**: a partly watched episode on a show's
+  page has a restart button next to Play (which resumes).
 - **What the classic window had and the new one didn't**: the remote's
   **Input, Exit, Info** and **Mute** keys, **Stop** in the player bar,
   **Start over** on a show's page, an **Add a folder** button on an empty
@@ -62,9 +64,9 @@ searches all of it.
   supported".
 
 ### Changed
-- **The remote's keys** are one even grid with a tall volume rocker (Back,
-  Home, Menu / + Input Exit / − Mute Info); collapsed, it keeps a
-  side-by-side volume rocker and Mute.
+- **The remote's keys** are one even grid with a tall volume rocker, labelled
+  VOL (Back, Home, Menu / + Input Exit / − Mute Info); collapsed, it keeps
+  a side-by-side volume rocker and Mute.
 - **Settings sections** are easier to tell apart: an icon and a larger
   heading over a hairline, with their options indented beneath.
 - **Documentation** follows the new interface (README, beta-testing guide,
@@ -91,6 +93,14 @@ searches all of it.
   without a server.
 - **Esc** cancels the pairing and share windows (nothing is saved) and
   closes Diagnostics.
+- **The extra windows opened at the top-left corner** under X11 / XWayland
+  and on Windows. They open in the middle of the main window now, and the
+  startup question in the middle of the screen.
+- **A stale "no such source" warning** stayed under the remote after a
+  folder was removed and added again. Files no longer reports the brief
+  gap while the list changes (it opens a source that exists), and a change
+  that worked in Settings ("Added Videos") is said in the status card,
+  which retires older warnings.
 - **The install script installs the new interface's Qt packages**: Qt Quick
   and its QML modules on Debian and Ubuntu (which split them into separate
   packages), the SVG plugin for the icons everywhere. Without them Debian

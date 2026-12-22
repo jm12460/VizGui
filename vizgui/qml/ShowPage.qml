@@ -206,8 +206,16 @@ Flickable {
                                    text: [ep.modelData.length, ep.modelData.state].filter(s => s).join(" · ")
                                    color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
                         }
+                        // A partly watched episode: resume it, or play it from the start.
                         IconButton {
-                            glyph: "play"; iconSize: 16; tip: "Play " + ep.modelData.title
+                            visible: (ep.modelData.resume || 0) > 0
+                            glyph: "restart"; iconSize: 16; flat: true
+                            tip: "Play " + ep.modelData.title + " from the start"
+                            onClicked: { playback.play(ep.modelData.path, 0); page.openNowPlaying() }
+                        }
+                        IconButton {
+                            glyph: "play"; iconSize: 16
+                            tip: ((ep.modelData.resume || 0) > 0 ? "Resume " : "Play ") + ep.modelData.title
                             onClicked: { playback.play(ep.modelData.path, ep.modelData.resume); page.openNowPlaying() }
                         }
                     }
