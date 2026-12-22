@@ -5,7 +5,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QObject, QSettings, Signal
 from PySide6.QtWidgets import QApplication
 
 from vizgui.qmlbridge import library as qlib
@@ -678,3 +678,69 @@ def test_phone_remote_turns_on_and_off_now(monkeypatch):
     backend.mode = "connected"
     model.setPhoneEnabled(False)
     assert saved == [False, True]
+
+
+def test_schema_serves_rows_by_section_and_applies_changes():
+    from PySide6.QtCore import QObject, Signal
+    from vizgui.qmlbridge.schema import Button, SchemaModel, Setting
+
+    class Source(QObject):
+        changed = Signal()
+    source = Source()
+    state = {"on": False, "size": 0, "advanced": False, "pressed": 0}
+    settings = [
+        Setting("a.toggle", "a", "A switch", "Turns it on", get=lambda: state["on"],
+                set=lambda v: state.update(on=v)),
+        Setting("a.choice", "a", "A choice", lambda: f"now {state['size']}", kind="choice",
+                options=("Small", "Large"), get=lambda: state["size"], set=lambda v: state.update(size=v),
+                buttons=(Button("Apply", lambda: state.update(pressed=state["pressed"] + 1),
+                                when=lambda: state["size"] == 1),)),
+        Setting("b.hidden", "b", "Advanced", when=lambda: state["advanced"]),
+    ]
+    model = SchemaModel(settings, watch=(source.changed,))
+    layouts = []
+    model.layoutChanged.connect(lambda: layouts.append(True))
+    assert model.layout == {"a": ["a.toggle", "a.choice"]}
+    assert model.rows["a.choice"]["valueLabel"] == "Small" and model.rows["a.choice"]["buttons"] == []
+    model.setValue("a.toggle", 1)
+    model.setValue("a.choice", 1)
+    model.setValue("a.choice", 7)                 # out of range: ignored
+    assert state["on"] is True and state["size"] == 1
+    rows = model.rows
+    assert rows["a.choice"]["detail"] == "now 1" and rows["a.choice"]["buttons"][0]["label"] == "Apply"
+    model.press("a.choice", 0)
+    assert state["pressed"] == 1 and layouts == []          # values changed, not the layout
+    state["advanced"] = True
+    source.changed.emit()
+    assert model.layout["b"] == ["b.hidden"] and layouts == [True]
+    with pytest.raises(ValueError):
+        SchemaModel([settings[0], settings[0]])
+
+
+def test_every_settings_row_reads_and_writes_through_its_model():
+    from vizgui.qmlbridge import settings_rows
+    from vizgui.qmlbridge.settings import SettingsModel
+
+    class Playback(QObject):
+        changed = Signal()
+        autoNext = True
+        def setAutoNext(self, on): self.autoNext = on
+    playback = Playback()
+    state = AppState(QSettings(os.path.join(os.environ["XDG_CONFIG_HOME"], "rows.ini"), QSettings.IniFormat))
+    backend = FakeBackend()
+    backend.mode = "standalone"
+    settings = SettingsModel(backend, setup_factory=lambda t: None, sources_factory=lambda: None)
+    model = settings_rows.model(playback, state, settings)
+    rows = model.rows
+    assert set(model.layout) == {"server", "playback", "appearance", "about"}
+    assert rows["playback.autonext"]["value"] is True and rows["appearance.glass"]["kind"] == "toggle"
+    model.setValue("playback.autonext", False)
+    model.setValue("appearance.glass", False)
+    assert playback.autoNext is False and state.glass is False
+    backend_row = model.rows["appearance.backend"]
+    assert backend_row["kind"] == "choice" and backend_row["buttons"] == []
+    model.setValue("appearance.backend", 2)
+    assert model.rows["appearance.backend"]["valueLabel"].startswith("X11")
+    assert model.rows["appearance.backend"]["buttons"][0]["label"] == "Restart now"
+    assert model.rows["appearance.textsize"]["buttons"] == []      # only the changed one asks
+    model.setValue("appearance.backend", 0)
