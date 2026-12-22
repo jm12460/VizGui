@@ -3,19 +3,27 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>VizGui remote</title>
 <style>
-/* --ac: lines, progress, active tab text. --acbg: fills behind white text (5.1:1, WCAG AA). */
-:root{--bg:#0d0f13;--card:#171a20;--btn:#232832;--btn2:#1b2029;--bd:#2a313c;--txt:#e9ebef;--dim:#8b929e;--ac:#3f7bff;--acbg:#2d66e3;--red:#e5484d;--focus:#8fb0ff}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-body{margin:0;background:var(--bg);color:var(--txt);padding-bottom:72px}
-select,button{color:var(--txt);background:var(--btn);border:1px solid var(--bd);border-radius:11px;font-size:15px}
+/* Same look as the desktop's new interface (docs/design): dark ground with a
+   soft glow, glass cards, orange accent. --ac: lines, progress, active tab.
+   --acbg: accent fills, with --acink text on them (8.6:1, WCAG AA). */
+:root{--bg:#07080c;--card:#121620;--btn:#1c2230;--btn2:#161b27;--bd:#2a3142;--txt:#f2f3f7;--dim:#a3aab8;--ac:#ff8a3d;--acbg:#ff8a3d;--acink:#1a0f06;--red:#f87171;--ok:#4ade80;--focus:#ffb27a;--glass:rgba(22,26,38,.62)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;font-family:Manrope,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{margin:0;background:var(--bg);color:var(--txt);padding-bottom:78px}
+/* the glow behind everything (fixed, so it doesn't scroll away) */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+ background:radial-gradient(60vmax 60vmax at 85% -10%,rgba(194,65,12,.55),transparent 60%),
+ radial-gradient(50vmax 50vmax at 110% 70%,rgba(29,78,216,.40),transparent 60%),
+ radial-gradient(45vmax 45vmax at -10% 90%,rgba(15,118,110,.32),transparent 60%)}
+svg.ic2{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;margin:0 auto}
+select,button{color:var(--txt);background:var(--btn);border:1px solid var(--bd);border-radius:14px;font-size:15px;font-weight:600}
 select{padding:9px 10px;min-height:44px}
 ::placeholder{color:var(--dim);opacity:1}
 /* keyboard / switch-access focus; touch taps don't show it */
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-button:active{background:#313a48}
-button.ac{background:var(--acbg);border-color:#5a8dff;color:#fff;font-weight:700}
+button:active{background:#2a3244}
+button.ac{background:var(--acbg);border-color:var(--acbg);color:var(--acink);font-weight:800}
 /* sticky top: header + now-playing/transport bar */
-#topbar{position:sticky;top:0;z-index:6;background:var(--bg);box-shadow:0 1px 0 #20262f}
+#topbar{position:sticky;top:0;z-index:6;background:rgba(7,8,12,.78);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 1px 0 rgba(255,255,255,.08)}
 header{padding:12px 16px 6px;display:flex;align-items:center;gap:10px}
 header .t{font-weight:800;font-size:17px}
 #target{flex:1;min-width:0}
@@ -26,56 +34,58 @@ header .t{font-weight:800;font-size:17px}
 #npbar{padding:2px 16px 12px}
 .np-top{display:flex;align-items:center}
 .np-title{font-size:15px;font-weight:600;word-break:break-word;flex:1}
-.badge{display:none;background:var(--red);color:#fff;font-size:10px;font-weight:800;border-radius:6px;padding:2px 7px;margin-left:8px}
-.bar{height:6px;background:#0f1217;border-radius:3px;margin:8px 0 3px;overflow:hidden}
+.badge{display:none;background:var(--red);color:#1a0606;font-size:10px;font-weight:800;border-radius:6px;padding:2px 7px;margin-left:8px}
+.bar{height:6px;background:rgba(255,255,255,.14);border-radius:3px;margin:8px 0 3px;overflow:hidden}
 .bar>i{display:block;height:100%;width:0;background:var(--ac);border-radius:3px}
 #npbar.stale .bar>i{background:#5b6472}
 /* connection banner: one line of plain language while VizGui is unreachable */
 #conn{display:none;margin:0 16px 8px;padding:10px 12px;border-radius:10px;background:#3a2f17;color:#f5cf7a;border:1px solid #6b5420;font-size:14px;line-height:1.35}
 #conn.on{display:block}
-#toast{position:fixed;left:16px;right:16px;bottom:84px;z-index:15;display:none;padding:12px 14px;border-radius:12px;background:#232832;border:1px solid #3a4250;color:var(--txt);font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45)}
+#toast{position:fixed;left:16px;right:16px;bottom:90px;z-index:15;display:none;padding:12px 14px;border-radius:14px;background:#1c2230;border:1px solid #3a4250;color:var(--txt);font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45)}
 #toast.on{display:block}
 .time{color:var(--dim);font-size:12px;text-align:right;min-height:14px}
 .trow{display:flex;gap:8px;margin-top:8px}
-.trow>button{flex:1;padding:12px 4px;min-height:44px}
+.trow>button{flex:1;padding:12px 4px;min-height:44px;border-radius:22px}
+#rplaypause{flex:1.4}
 .ti{width:22px;height:22px;fill:currentColor;display:block;margin:0 auto}
 /* views */
 .view{display:none;padding:0 16px}
 .view.on{display:block}
-.card{background:var(--card);border:1px solid #242a33;border-radius:16px;padding:16px;margin:0 0 14px}
-.sect{color:#7f8794;font-weight:800;font-size:12px;margin:4px 2px 10px}
+.card{background:var(--glass);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.10);border-radius:24px;padding:18px;margin:0 0 14px}
+.sect{color:var(--dim);font-weight:800;font-size:12px;margin:4px 2px 10px}
 .msg{color:var(--dim);font-size:13px;padding:8px 2px}
 /* remote keypad */
 .pwrow{display:flex;gap:10px;margin-bottom:12px}
 .pw{flex:1;padding:15px;font-size:15px}
-.pw.power{background:var(--red);border-color:#f05b60;color:#fff;max-width:64px;font-size:18px}
+.pw.power{background:var(--btn);color:var(--focus);max-width:64px}
 .dpad{position:relative;width:230px;height:230px;margin:6px auto 8px}
-.dpad button{position:absolute;background:var(--btn2);border:1px solid var(--bd)}
+.dpad button{position:absolute;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08)}
 .dpad .ring{width:230px;height:230px;border-radius:50%;left:0;top:0;font-size:0}
-.dpad .ok{width:104px;height:104px;border-radius:50%;left:63px;top:63px;background:var(--acbg);border-color:#5a8dff;color:#fff;font-weight:800;font-size:17px}
-.dpad .ar{background:transparent;border:0;color:#c7ccd4;font-size:22px;width:60px;height:60px}
+.dpad .ok{width:96px;height:96px;border-radius:50%;left:67px;top:67px;background:#f2f3f7;border-color:#f2f3f7;color:#07080c;font-weight:800;font-size:17px}
+.dpad .ar{background:transparent;border:0;color:var(--txt);width:60px;height:60px;border-radius:30px}
+.dpad .ar svg{width:26px;height:26px}
 .dpad .up{left:85px;top:6px}.dpad .dn{left:85px;bottom:6px}.dpad .lf{left:6px;top:85px}.dpad .rt{right:6px;top:85px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
-.grid button{padding:15px;font-size:15px}
+.grid button{padding:15px;font-size:15px;background:rgba(255,255,255,.07);border-color:transparent;border-radius:16px}
 /* volume rocker + mute/info (joined columns, matches desktop) */
 .volrow{display:flex;gap:10px;margin-top:10px}
 .rocker{flex:1;display:flex;flex-direction:column}
-.rocker button{padding:15px;font-size:15px;border-radius:0}
-.rocker button:first-child{border-radius:11px 11px 0 0}
-.rocker button:last-child{border-radius:0 0 11px 11px;border-top:0}
+.rocker button{padding:15px;font-size:15px;border-radius:0;background:rgba(255,255,255,.07);border-color:transparent}
+.rocker button:first-child{border-radius:16px 16px 0 0}
+.rocker button:last-child{border-radius:0 0 16px 16px;border-top:1px solid rgba(255,255,255,.06)}
 /* browse */
 .crumb{color:var(--dim);font-size:13px;margin:0 2px 10px;word-break:break-all}
-.list button{display:flex;width:100%;align-items:center;gap:10px;text-align:left;padding:14px 12px;margin-bottom:8px;font-size:15px}
+.list button{display:flex;width:100%;align-items:center;gap:10px;text-align:left;padding:14px 12px;margin-bottom:8px;font-size:15px;background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.08)}
 .list .ic{opacity:.7}
 .list .r2{display:flex;flex-direction:column;min-width:0}
 .list .r2 .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .list .r2 .fd{font-size:12px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.srch{width:100%;box-sizing:border-box;padding:12px;margin-bottom:10px;border-radius:12px;background:var(--card);border:1px solid var(--bd);color:var(--txt);font-size:15px}
+.srch{width:100%;box-sizing:border-box;padding:12px 16px;margin-bottom:10px;border-radius:22px;background:var(--glass);border:1px solid rgba(255,255,255,.12);color:var(--txt);font-size:15px}
 /* continue */
 .crow{display:flex;gap:8px;margin-bottom:8px;align-items:stretch}
 .cmain{flex:1;text-align:left;padding:12px;background:var(--btn2)}
 .ct{font-size:15px;font-weight:600;word-break:break-word}
-.cbar{height:5px;background:#0f1217;border-radius:3px;margin:8px 0 4px;overflow:hidden}
+.cbar{height:5px;background:rgba(255,255,255,.14);border-radius:3px;margin:8px 0 4px;overflow:hidden}
 .cbar>i{display:block;height:100%;background:var(--ac);border-radius:3px}
 .ctime{color:var(--dim);font-size:12px}
 .cx{width:46px;flex:none;color:var(--dim);font-size:16px}
@@ -85,61 +95,62 @@ header .t{font-weight:800;font-size:17px}
 .lsrch .srch{flex:1 1 100%;margin:0}
 .lsrch button{flex:none;width:46px;min-height:44px}
 .lsrch select{flex:1 1 0;min-width:0;text-overflow:ellipsis;padding:9px 6px}
-.lsec{color:#c9ced6;font-weight:800;font-size:16px;margin:16px 2px 10px}
+.lsec{color:var(--txt);font-weight:800;font-size:17px;margin:18px 2px 10px}
 .lrow{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
 .lrow .tile{flex:0 0 31%;scroll-snap-align:start}
 .lgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .tile{all:unset;display:block;cursor:pointer;min-width:0}
-.poster{position:relative;aspect-ratio:2/3;border-radius:10px;overflow:hidden;background:linear-gradient(160deg,#26304a,#151922);border:1px solid #242a33}
+.poster{position:relative;aspect-ratio:2/3;border-radius:14px;overflow:hidden;background:#1c2230;border:1px solid rgba(255,255,255,.08)}
 .poster img{width:100%;height:100%;object-fit:cover;display:block}
-.poster .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:8px;text-align:center;font-weight:800;font-size:14px;color:#aab3c2}
+.poster .ph{position:absolute;inset:0;display:flex;align-items:flex-end;padding:10px;font-weight:800;font-size:14px;line-height:1.1;color:#f2f3f7;background:#9a3412}
 .poster .pbar{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(0,0,0,.55)}
-.poster .pbar>i{display:block;height:100%;background:var(--red)}
-.poster .chk{position:absolute;top:6px;right:6px;background:rgba(0,0,0,.7);color:#7ee08a;border-radius:10px;font-size:11px;font-weight:800;padding:2px 6px}
+.poster .pbar>i{display:block;height:100%;background:#fff}
+.poster .chk{position:absolute;top:6px;right:6px;background:rgba(0,0,0,.7);color:var(--ok);border-radius:10px;font-size:11px;font-weight:800;padding:2px 6px}
 .tile .tt{font-size:13px;font-weight:600;margin-top:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile .ts{font-size:11px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #detail{padding:0}
 #detail .dhead{display:flex;gap:14px;padding:18px 18px 10px}
 #detail .dhead .poster{width:110px;flex:none}
-#detail h2{margin:0 0 6px;font-size:20px}
+#detail h2{margin:0 0 6px;font-size:24px;font-weight:800;letter-spacing:-.02em}
 #detail .dmeta{color:var(--dim);font-size:13px}
-#detail .dover{color:#b9c0cb;font-size:13px;line-height:1.4;padding:0 18px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+#detail .dover{color:#c6ccd8;font-size:13px;line-height:1.4;padding:0 18px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 #detail .dover.open{display:block}
 #detail .dact{display:flex;gap:8px;padding:12px 18px}
-#detail .dact button{flex:1;padding:14px;font-size:15px}
+#detail .dact button{flex:1;padding:14px;font-size:15px;border-radius:24px}
 #seasons{display:flex;gap:8px;overflow-x:auto;padding:4px 18px 10px}
 #seasons button{flex:none;padding:8px 14px;min-height:44px;font-size:13px;border-radius:22px;white-space:nowrap}
-#seasons button.on{background:var(--acbg);border-color:#5a8dff;color:#fff}
+#seasons button.on{background:#f2f3f7;border-color:#f2f3f7;color:#07080c;font-weight:800}
 #eplist{padding:0 18px 90px}
-.ep{display:flex;width:100%;gap:10px;align-items:center;text-align:left;padding:12px;margin-bottom:8px;background:var(--btn2)}
+.ep{display:flex;width:100%;gap:10px;align-items:center;text-align:left;padding:12px;margin-bottom:8px;background:var(--glass);border-color:rgba(255,255,255,.08);border-radius:16px}
 .ep .en{flex:none;width:44px;color:var(--dim);font-size:12px;font-weight:700}
 .ep .eb{flex:1;min-width:0}
 .ep .et{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ep .cbar{margin:6px 0 0}
-.ep .es{flex:none;font-size:13px;color:#7ee08a}
-.ep.next{border-color:#5a8dff}
+.ep .es{flex:none;font-size:13px;color:var(--ok)}
+.ep.next{border-color:var(--ac)}
 #dclose{position:sticky;top:0;align-self:flex-end;margin:10px 12px 0;z-index:2;width:44px;min-height:44px;padding:9px 0}
 /* tabbar */
-nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#10131a;border-top:1px solid #242a33}
-nav button{flex:1;border:0;border-radius:0;background:transparent;color:var(--dim);padding:12px 0;font-size:12px;font-weight:700}
-nav button.on{color:var(--ac)}
-nav .ico{display:block;font-size:19px;margin-bottom:2px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:rgba(7,8,12,.82);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-top:1px solid rgba(255,255,255,.08);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;border-radius:0;background:transparent;color:var(--dim);padding:10px 0 12px;font-size:12px;font-weight:700}
+nav button.on{color:var(--txt)}
+nav button.on .ico{background:rgba(255,255,255,.14)}
+nav .ico{display:block;width:56px;margin:0 auto 3px;padding:4px 0;border-radius:14px}
 /* overlays (login + settings) */
-.overlay{position:fixed;inset:0;background:var(--bg);z-index:20;display:none;flex-direction:column;padding:22px;overflow-y:auto}
+.overlay{position:fixed;inset:0;background:rgba(7,8,12,.96);z-index:20;display:none;flex-direction:column;padding:22px;overflow-y:auto}
 .overlay.on{display:flex}
 .overlay h2{font-size:20px;margin:0 0 14px}
 #login{align-items:center;justify-content:center;text-align:center}
 #login p{color:var(--dim);margin:0 0 20px;max-width:300px}
-#login input{font-size:28px;letter-spacing:8px;text-align:center;width:200px;padding:12px;border-radius:12px;background:var(--card);border:1px solid var(--bd);color:var(--txt)}
+#login input{font-size:28px;letter-spacing:8px;text-align:center;width:200px;padding:12px;border-radius:16px;background:var(--card);border:1px solid var(--bd);color:var(--txt)}
 #login button{margin-top:16px;padding:14px 28px;font-size:16px}
 #pinmsg{color:var(--red);min-height:18px;margin-top:10px;font-size:14px}
 .set-row{margin:0 0 20px}
 .set-row>button,.set-row>select{width:100%;padding:13px}
-#anbtn.ac{background:var(--acbg);border-color:#5a8dff;color:#fff}
+#anbtn.ac{background:var(--acbg);border-color:var(--acbg);color:var(--acink)}
 #devs button{display:block;width:100%;text-align:left;padding:13px;margin-top:8px}
 #setclose{margin-top:6px;padding:14px}
 #recovery{z-index:30;background:rgba(0,0,0,.8);align-items:center;justify-content:center}
-#recovery .recovery-card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:20px;width:min(100%,400px)}
+#recovery .recovery-card{background:var(--card);border:1px solid var(--bd);border-radius:22px;padding:20px;width:min(100%,400px)}
 #recovery p{color:var(--dim);overflow-wrap:anywhere}
 #recovery .recovery-actions{display:flex;gap:10px}
 #recovery .recovery-actions button{flex:1;padding:12px}
@@ -193,13 +204,13 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
 
 <div id="v-remote" class="view on">
  <div class="card" id="rcard">
-  <div class="pwrow" id="tvpw"><button class="pw power" onclick="key('power')" aria-label="TV power">⏻</button><button class="pw" onclick="key('input')">Input</button></div>
+  <div class="pwrow" id="tvpw"><button class="pw power" onclick="key('power')" aria-label="TV power"><svg class="ic2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.77.04"/></svg></button><button class="pw" onclick="key('input')">Input</button></div>
   <div class="dpad" id="tvpad">
    <button class="ring" onclick="key('ok')" tabindex="-1" aria-hidden="true"></button>
-   <button class="ar up" onclick="key('up')" aria-label="Up">▲</button>
-   <button class="ar dn" onclick="key('down')" aria-label="Down">▼</button>
-   <button class="ar lf" onclick="key('left')" aria-label="Left">◀</button>
-   <button class="ar rt" onclick="key('right')" aria-label="Right">▶</button>
+   <button class="ar up" onclick="key('up')" aria-label="Up"><svg class="ic2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m18 15-6-6-6 6"/></svg></button>
+   <button class="ar dn" onclick="key('down')" aria-label="Down"><svg class="ic2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
+   <button class="ar lf" onclick="key('left')" aria-label="Left"><svg class="ic2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6"/></svg></button>
+   <button class="ar rt" onclick="key('right')" aria-label="Right"><svg class="ic2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg></button>
    <button class="ok" onclick="key('ok')">OK</button>
   </div>
   <div class="grid" id="tvgrid">
@@ -261,7 +272,7 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
  <div class="set-row"><div class="sect">AUTO-PLAY NEXT</div>
   <button id="anbtn" onclick="toggleAN()">Auto-next: …</button></div>
  <div class="set-row"><div class="sect">CAST DEVICE</div>
-  <button onclick="scanCast()">🔍 Rescan for TVs</button>
+  <button onclick="scanCast()">Rescan for TVs</button>
   <div id="devs"></div></div>
  <div class="set-row"><div class="sect">MEDIA SOURCE (for Browse)</div>
   <select id="setsrc" onchange="pickSource(this.value)" aria-label="Media source for Browse"></select></div>
@@ -269,20 +280,20 @@ nav .ico{display:block;font-size:19px;margin-bottom:2px}
 </div>
 
 <div id="v-library" class="view">
- <div class="lsrch"><input id="lsearch" class="srch" type="search" placeholder="Search shows and movies…" aria-label="Search shows and movies" oninput="renderLibrary()" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><select id="lsort" onchange="try{localStorage.setItem('libsort',this.value)}catch(e){};renderLibrary()" aria-label="Sort"><option value="title">A–Z</option><option value="title_desc">Z–A</option><option value="added">Added</option><option value="watched">Watched</option><option value="year_desc">Newest</option><option value="year">Oldest</option></select><select id="lsrc" onchange="renderLibrary()" aria-label="Source"></select><button onclick="loadLibrary(true)" title="Rescan library" aria-label="Rescan library">⟳</button></div>
+ <div class="lsrch"><input id="lsearch" class="srch" type="search" placeholder="Search shows and movies…" aria-label="Search shows and movies" oninput="renderLibrary()" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><select id="lsort" onchange="try{localStorage.setItem('libsort',this.value)}catch(e){};renderLibrary()" aria-label="Sort"><option value="title">A–Z</option><option value="title_desc">Z–A</option><option value="added">Added</option><option value="watched">Watched</option><option value="year_desc">Newest</option><option value="year">Oldest</option></select><select id="lsrc" onchange="renderLibrary()" aria-label="Source"></select><button onclick="loadLibrary(true)" title="Rescan library" aria-label="Rescan library"><svg class="ic2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></button></div>
  <div id="lbody"></div>
  <div id="lmsg" class="msg"></div>
 </div>
 
 <div id="detail" class="overlay" role="dialog" aria-modal="true">
- <button id="dclose" onclick="closeDetail()" title="Close" aria-label="Close">✕</button>
+ <button id="dclose" onclick="closeDetail()" title="Close" aria-label="Close"><svg class="ic2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
  <div id="dbody"></div>
 </div>
 
 <nav>
- <button id="t-library" onclick="tab('library')"><span class="ico" aria-hidden="true">▦</span>Library</button>
- <button id="t-remote" class="on" onclick="tab('remote')" aria-current="page"><span class="ico" aria-hidden="true">⊕</span>Remote</button>
- <button id="t-browse" onclick="tab('browse')"><span class="ico" aria-hidden="true">≣</span>Browse</button>
+ <button id="t-library" onclick="tab('library')"><span class="ico" aria-hidden="true"><svg class="ic2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m16 6 4 14M12 6v14M8 8v12M4 4v16"/></svg></span>Library</button>
+ <button id="t-remote" class="on" onclick="tab('remote')" aria-current="page"><span class="ico" aria-hidden="true"><svg class="ic2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="2" width="10" height="20" rx="3"/><circle cx="12" cy="8" r="2"/><path d="M10 14h4M10 17h4"/></svg></span>Remote</button>
+ <button id="t-browse" onclick="tab('browse')"><span class="ico" aria-hidden="true"><svg class="ic2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span>Browse</button>
 </nav>
 <div id="toast" role="status" aria-live="polite"></div>
 
@@ -340,8 +351,12 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPolling
    never innerHTML or onclick strings, so a crafted filename can't inject script. */
 function opt(v,t,disabled=false){const o=document.createElement('option');o.value=v;o.textContent=t;o.disabled=disabled;return o;}
 function msgDiv(t){const d=document.createElement('div');d.className='msg';d.textContent=t;return d;}
+/* Line icons (same shapes as the desktop's): fixed markup, never user text. */
+const ICONS={folder:'<svg class="ic2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
+ up:'<svg class="ic2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m18 15-6-6-6 6"/></svg>',
+ video:'<svg class="ic2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m10 8 6 4-6 4Z"/></svg>'};
 function listRow(icon,label,onClick){const b=document.createElement('button');
- const s=document.createElement('span');s.className='ic';s.textContent=icon;
+ const s=document.createElement('span');s.className='ic';s.innerHTML=ICONS[icon]||'';
  b.appendChild(s);b.appendChild(document.createTextNode(' '+label));
  b.addEventListener('click',onClick);return b;}
 async function pair(){return pairWith($('pinin').value);}
@@ -397,7 +412,7 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  $('rplaypause').disabled=CAPS.pause===false;$('rstop').disabled=CAPS.stop===false;
  $('rrewind').disabled=CAPS.seek===false;$('rforward').disabled=CAPS.seek===false;
  const n=d.now||{};
- $('np').textContent=n.title||'Nothing playing.';
+ $('np').textContent=n.name||n.title||'Nothing playing.';
  $('badge').style.display=n.live?'inline-block':'none';
  const pp=$('ppath');if(pp)pp.setAttribute('d',n.state==='PLAYING'?I_PAUSE:I_PLAY);
  $('rplaypause').setAttribute('aria-label',n.state==='PLAYING'?'Pause':'Play');
@@ -448,7 +463,7 @@ async function scanCast(){const box=$('devs');box.replaceChildren(msgDiv('Scanni
  const d=await api('/api/scan');const devs=(d&&d.devices)||[];
  if(!devs.length){box.replaceChildren(msgDiv(d.message||(d.ok===false&&d.error)||"No TVs found. Make sure it's on and on the same Wi-Fi."));return;}
  box.replaceChildren();
- for(const v of devs){const b=document.createElement('button');b.textContent=`📺 ${v.name} (${v.addr})`;
+ for(const v of devs){const b=document.createElement('button');b.textContent=`${v.name} (${v.addr})`;
   b.addEventListener('click',()=>addCast(v));box.appendChild(b);}}
 async function addCast(v){const r=await cmd({kind:'addcast',name:v.name,addr:v.addr,cast_port:v.cast_port,uuid:v.uuid},true);
  if(r&&r.ok===false){$('devs').replaceChildren(msgDiv(r.error||'Could not add this TV.'));return;}
@@ -468,10 +483,10 @@ async function browse(src,sub){curSrc=+src;curSub=sub;
  if(!d.ok){list.replaceChildren();msg.textContent=d.error||'Could not open source.';return;}
  $('crumb').textContent='/'+(sub||'');
  list.replaceChildren();
- if(d.up!==null)list.appendChild(listRow('↩','..',()=>browse(src,d.up)));
+ if(d.up!==null)list.appendChild(listRow('up','Up one folder',()=>browse(src,d.up)));
  for(const e of d.entries){
-  if(e.dir)list.appendChild(listRow('📁',e.name,()=>browse(src,e.rel)));
-  else list.appendChild(listRow('🎬',e.name,()=>castFile(e.path,e.name)));}
+  if(e.dir)list.appendChild(listRow('folder',e.name,()=>browse(src,e.rel)));
+  else list.appendChild(listRow('video',e.name,()=>castFile(e.path,e.name)));}
  if(!list.children.length)list.appendChild(msgDiv('Empty.'));
 }
 function onSearch(){clearTimeout(searchT);const q=$('bsearch').value.trim();
@@ -489,7 +504,7 @@ async function runSearch(q){const seq=++searchSeq;
  if(d.truncated)list.appendChild(msgDiv('… more matches not shown — refine your search.'));
 }
 function resultRow(e){const b=document.createElement('button');
- const ic=document.createElement('span');ic.className='ic';ic.textContent=e.dir?'📁':'🎬';
+ const ic=document.createElement('span');ic.className='ic';ic.innerHTML=e.dir?ICONS.folder:ICONS.video;
  const col=document.createElement('span');col.className='r2';
  const n=document.createElement('span');n.className='nm';n.textContent=e.name;
  const f=document.createElement('span');f.className='fd';f.textContent=e.folder||'/';
@@ -573,8 +588,8 @@ function detailHead(it,meta,overview){const h=document.createElement('div');h.cl
 function actBtn(label,cls,fn){const b=document.createElement('button');b.textContent=label;if(cls)b.className=cls;b.addEventListener('click',fn);return b;}
 function openMovie(m){const d=$('dbody');d.replaceChildren(detailHead(m,[m.year,srcName(m.src),m.finished?'Watched':(m.pos?'Stopped at '+fmt(m.pos):'')].filter(Boolean).join(' · '),''));
  const a=document.createElement('div');a.className='dact';
- if(m.pos&&!m.finished){a.appendChild(actBtn('▶ Resume '+fmt(m.pos),'ac',()=>playItem(m.path,m.pos,m.title)));a.appendChild(actBtn('Start over','',()=>playItem(m.path,0,m.title)));}
- else a.appendChild(actBtn('▶ Play','ac',()=>playItem(m.path,0,m.title)));
+ if(m.pos&&!m.finished){a.appendChild(actBtn('Resume '+fmt(m.pos),'ac',()=>playItem(m.path,m.pos,m.title)));a.appendChild(actBtn('Start over','',()=>playItem(m.path,0,m.title)));}
+ else a.appendChild(actBtn('Play','ac',()=>playItem(m.path,0,m.title)));
  d.appendChild(a);$('detail').classList.add('on');$('detail').scrollTop=0;}
 let SHOW=null;
 async function openShow(key){const d=$('dbody');d.replaceChildren(msgDiv('Loading…'));$('detail').classList.add('on');$('detail').scrollTop=0;
@@ -583,7 +598,7 @@ async function openShow(key){const d=$('dbody');d.replaceChildren(msgDiv('Loadin
  SHOW=s;const meta=[s.year,s.seasons.length+(s.seasons.length===1?' season':' seasons'),s.source||srcName(s.src),s.watched+'/'+s.total+' watched'].filter(Boolean).join(' · ');
  d.replaceChildren(detailHead({key:s.key,title:s.title},meta,s.overview));
  const a=document.createElement('div');a.className='dact';const n=s.next;
- if(n){const label=n.pos&&!n.finished?'▶ Resume '+n.label+' · '+fmt(n.pos):(s.state==='new'?'▶ Start '+n.label:'▶ Play '+n.label);
+ if(n){const label=n.pos&&!n.finished?'Resume '+n.label+' · '+fmt(n.pos):(s.state==='new'?'Start '+n.label:'Play '+n.label);
   a.appendChild(actBtn(label,'ac',()=>playItem(n.path,n.finished?0:n.pos,epLabel(n))));}
  else a.appendChild(actBtn('All watched','',()=>{}));
  d.appendChild(a);

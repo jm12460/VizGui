@@ -25,7 +25,10 @@ a = Analysis(
            (os.path.join(ROOT, "vizgui", "qml"), os.path.join("vizgui", "qml"))],
     hiddenimports=hidden,
     excludes=["tkinter", "pytest", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets",
-              "PySide6.Qt3DCore", "PySide6.QtMultimedia"],    # QtQml/QtQuick: the new interface
+              "PySide6.Qt3DCore", "PySide6.QtMultimedia",     # QtQml/QtQuick: the new interface
+              # qrcode pulls in Pillow for image output; VizGui only reads the
+              # QR's module matrix (qmlbridge/phone.py, ui/mainwindow.py).
+              "PIL"],
     noarchive=False,
 )
 
@@ -46,7 +49,11 @@ UNUSED_QT = re.compile(
     r"Sensors|RemoteObjects|Scxml|StateMachine|TextToSpeech|Bluetooth|Nfc|SerialPort|"
     r"SerialBus|Designer|Help|UiTools|QuickParticles|QuickTimeline|Lottie|HttpServer|"
     r"QuickDialogs2|LabsAnimation|LabsFolderListModel|LabsPlatform|LabsQmlModels|"
-    r"LabsSettings|LabsSharedImage|LabsWavefrontMesh|QuickVectorImage|CanvasPainter|Protobuf|Grpc)",
+    r"LabsSettings|LabsSharedImage|LabsWavefrontMesh|LabsStyleKit|QuickVectorImage|CanvasPainter|"
+    r"Protobuf|Grpc|ShaderTools|"
+    # Controls styles other than Basic (their QML plugins are dropped below)
+    r"QuickControls2(Fusion|Material|Universal|Imagine|FluentWinUI3|WindowsStyle|MacOSStyle|IOSStyle)"
+    r"(StyleImpl|Impl)?)",
     re.I)
 
 

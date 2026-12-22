@@ -81,9 +81,12 @@ def css_var(name):
 def test_phone_text_colours_pass_aa():
     bg, card, dim = css_var("bg"), css_var("card"), css_var("dim")
     assert contrast(dim, bg) >= 4.5 and contrast(dim, card) >= 4.5
-    assert contrast("#ffffff", css_var("acbg")) >= 4.5          # buttons, OK, chips
-    assert "button.ac{background:var(--acbg)" in PAGE
-    assert ".dpad .ok{" in PAGE and "background:var(--acbg)" in PAGE.split(".dpad .ok{")[1].split("}")[0]
+    # Accent fills (orange) carry dark ink, as in the desktop's new interface.
+    assert contrast(css_var("acink"), css_var("acbg")) >= 4.5    # buttons, chips
+    assert "button.ac{background:var(--acbg);border-color:var(--acbg);color:var(--acink)" in PAGE
+    ok = PAGE.split(".dpad .ok{")[1].split("}")[0]             # the white OK key
+    colors = dict(re.findall(r"(background|color):(#[0-9a-fA-F]{6})", ok))
+    assert contrast(colors["color"], colors["background"]) >= 4.5
     assert "::placeholder{color:var(--dim)" in PAGE              # default grey was 3.8:1
     banner = re.search(r"#conn\{[^}]*background:(#[0-9a-f]{6});color:(#[0-9a-f]{6})", PAGE)
     assert contrast(banner.group(2), banner.group(1)) >= 4.5

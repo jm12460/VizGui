@@ -76,6 +76,13 @@ def _same_file(a, b):
     return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
 
 
+def _display(file_name):
+    if not file_name:
+        return ""
+    from .qmlbridge.names import display_name
+    return display_name(file_name)["line"] or file_name
+
+
 class Engine:
     PLAYBACK_CONFIRM_TIMEOUT = 45
     FALLBACK_BUFFER_WAIT = 8
@@ -1385,7 +1392,9 @@ class Engine:
             "volume": self.has_tv_keys() or self.volume_via_target(),
             # source_dur: the file's own length. A live (converted) stream's
             # receiver reports only what it has buffered as "dur".
-            "now": {"title": self.now_title or "", "pos": self.playback_position(),
+            # name: the title people read ("King of the Hill · S5 E5"), not the file's.
+            "now": {"title": self.now_title or "", "name": _display(self.now_title),
+                    "pos": self.playback_position(),
                     "dur": self._np_dur, "state": self._np_state, "live": self.now_live,
                     "source_dur": self.source_duration()},
             "chapters": self._media.get("chapters", []),
