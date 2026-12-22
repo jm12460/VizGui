@@ -6,6 +6,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **Documentation follows the new interface**: the README, beta-testing
+  guide, manual checks and server guide say where things are in Settings
+  (and which still open the Setup window), with new screenshots. Settings →
+  Server and phone has a **Phone settings** row for paired phones and the
+  firewall command, also when connected to a server.
+
 ## [0.8.1] - 2026-12-21
 
 ### Fixed

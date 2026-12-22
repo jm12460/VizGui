@@ -2,8 +2,8 @@
 
 Checks the automated suite can't make: real desktops, real phones, real TVs.
 Run them on the exact build testers will get (for the install script, the
-commit on `main`; for Windows and Flatpak, the latest release, v0.7.0 as of
-2026-12-13), and write the result next to each box: ✅, ❌ with an issue
+commit on `main`; for Windows and Flatpak, the latest release, v0.8.1 as of
+2026-12-21), and write the result next to each box: ✅, ❌ with an issue
 link, or "n/a".
 
 Automated coverage (offscreen Qt, a fake DOM for the phone page, mocked
@@ -14,15 +14,16 @@ some of the SMB checks already pass on GitHub's runners
 ([SMB_NATIVE_VALIDATION.md](SMB_NATIVE_VALIDATION.md#covered-on-the-github-runners-2026-12-13-vizgui-070));
 the boxes here are for a real PC, a real NAS and a real TV.
 
-**Record for every run:** VizGui version (Setup → Copy diagnostics…), OS and
+**Record for every run:** VizGui version (Settings → About, or Setup → Copy
+diagnostics…), OS and
 version, desktop and session (Wayland/X11), display scale, TV model, phone
 model and browser version.
 
 ## Every platform: the core journey
 
-- [ ] Install → first run → Setup finds the TV → a file plays on the TV,
-      without reading the README.
-- [ ] Pause, seek, stop, next episode; resume from **▶ Recent** after
+- [ ] Install → first run → the first-run steps find the TV → a file plays on
+      the TV, without reading the README.
+- [ ] Pause, seek, stop, next episode; resume from **Keep watching** after
       restarting VizGui.
 - [ ] An HEVC 10-bit or HDR file plays (transcoded); a file with ASS/PGS
       subtitles shows them.
@@ -34,6 +35,28 @@ model and browser version.
       Manager / System Monitor), the window still responds.
 - [ ] Copy diagnostics…: no password, token, PIN, user name, home path or
       public IP in the text.
+
+## Every platform: the new interface (0.8)
+
+- [ ] It opens from the app menu / Start menu with no options, draws without
+      glitches (glow behind, see-through panels, Manrope text in all weights),
+      and scrolls smoothly in Shows, a show page and Files.
+- [ ] Settings → Appearance → **Glass effects** off: solid panels, no glow;
+      the choice survives a restart.
+- [ ] A window narrower than 1000 px: the remote moves to a button at the
+      bottom right and opens as a pop-up.
+- [ ] Banners: with go-chromecast removed, "Missing: go-chromecast" with
+      **How to fix**; after an update is found, **Update**, then **Restart
+      now** / **Later** (Later keeps playing).
+- [ ] A file with a saved position from Files or Search asks **Resume** /
+      **Start over**.
+- [ ] Media keys (Linux): play/pause and next on the keyboard, and
+      `playerctl -p vizgui metadata`, show and control what's casting.
+- [ ] Settings → Appearance → **Switch to classic** restarts in the classic
+      window; its Setup → Appearance → **Use the new interface** switches
+      back.
+- [ ] On a VM or a PC without a working GPU driver the window still opens
+      (Qt falls back to software rendering; turn Glass effects off if slow).
 
 ## Windows 11
 
@@ -49,7 +72,8 @@ Use a clean VM or PC with no Python, VLC or ffmpeg installed.
       works.
 - [ ] First phone-remote start: the Defender Firewall prompt appears; after
       **Allow** (private networks) a phone connects. After **Cancel**, the
-      Administrator command shown in Setup → Phone Remote fixes it.
+      Administrator command shown in Setup → Phone Remote (Settings → Server
+      and phone → **Phone settings**) fixes it.
 - [ ] A user name with non-ASCII letters (e.g. `José`) and a Videos folder
       redirected to OneDrive both work as media sources.
 - [ ] An SMB share (`\\NAS\Media`) with a login can be added and played.
@@ -62,7 +86,7 @@ Use a clean VM or PC with no Python, VLC or ffmpeg installed.
       on every control; light and dark Windows themes.
 - [ ] Keyboard only: Tab reaches every control in the main window and
       Setup; Esc closes Setup. Narrator reads button names (D-pad, transport,
-      Recent).
+      tabs, Play on).
 - [ ] Quit VizGui while casting: no `go-chromecast.exe` or `ffmpeg.exe` is
       left in Task Manager.
 - [ ] Uninstall (Settings → Apps): the app is removed, `%APPDATA%\vizgui`
