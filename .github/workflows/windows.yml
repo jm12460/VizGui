@@ -53,6 +53,23 @@ jobs:
       - name: Build VizGui.exe
         run: pyinstaller --noconfirm --distpath dist --workpath build packaging/windows/vizgui.spec
 
+      - name: Size report
+        shell: pwsh
+        run: |
+          $root = "dist/VizGui"
+          "Total: {0:N1} MB" -f ((Get-ChildItem $root -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+          "Largest files:"
+          Get-ChildItem $root -Recurse -File | Sort-Object Length -Descending | Select-Object -First 25 |
+            ForEach-Object { "{0,8:N1} MB  {1}" -f ($_.Length / 1MB), $_.FullName.Substring((Resolve-Path $root).Path.Length) }
+          $qml = Get-ChildItem $root -Recurse -Directory -Filter qml | Select-Object -First 1
+          if ($qml) {
+            "QML modules:"
+            Get-ChildItem $qml.FullName -Directory | ForEach-Object {
+              $mb = (Get-ChildItem $_.FullName -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
+              "{0,8:N1} MB  {1}" -f $mb, $_.Name
+            }
+          }
+
       - name: Add ffmpeg and go-chromecast (checksums pinned)
         shell: pwsh
         run: |

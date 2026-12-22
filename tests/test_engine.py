@@ -69,7 +69,7 @@ def test_web_status_shape():
     assert r["ok"] and r["target_index"] == 1
     assert [t["name"] for t in r["targets"]] == ["TV (Cast)", "VLC (this PC)"]
     assert r["sources"][0]["name"] == "Media"
-    assert set(r["now"]) == {"title", "pos", "dur", "state", "live", "source_dur"}
+    assert set(r["now"]) == {"title", "name", "pos", "dur", "state", "live", "source_dur"}
 
 
 def test_pair_lockout_after_five():
@@ -574,3 +574,10 @@ def test_desktop_panel_enables_volume_without_tv_keys():
     assert panel._vol[0].toolTip() == "Cast volume"
     panel.set_tv_enabled(True)
     assert all(w.isEnabled() for w in panel._tv + panel._vol)
+
+
+def test_status_carries_the_readable_title():
+    """The phone shows now.name, not the release-style file name."""
+    from vizgui.engine import _display
+    assert _display("King.of.the.Hill.S05E05.1080p.WEBRip.x265-KONTRAST.mkv") == "King of the Hill · S5 E5"
+    assert _display("") == "" and _display(None) == ""

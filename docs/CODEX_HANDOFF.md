@@ -1,6 +1,6 @@
 # VizGui — Development handoff
 
-**Snapshot: 2026-12-13.** Treat the current source, Git history, tests, and
+**Snapshot: 2026-12-21.** Treat the current source, Git history, tests, and
 `AGENTS.md` as authoritative if this handoff becomes stale. This is a concise
 project summary, not a release note.
 
@@ -13,7 +13,12 @@ subtitle/audio/chapter controls, and an optional persistent headless playback
 server with connected desktop clients. The server owns one playback session;
 standalone observer mode must not seize or stop server-owned Cast playback.
 
-The latest release is **v0.7.0** (2026-12-13): native SMB mounting on Windows
+The latest release is **v0.8.0** (2026-12-21): the redesigned interface
+(`vizgui/qml`, bridged to the engine by `vizgui/qmlbridge`), now the default,
+with the classic window behind Settings → Appearance or `--ui=classic`;
+episode frames (`/api/still`), TMDB episode names, MPRIS media keys, movie
+pages (`/api/library/movie`), the 4K-H.264 1080p fallback and the stale
+reattach fix; the phone remote restyled to match. v0.7.0 (2026-12-13) brought native SMB mounting on Windows
 (`WNetAddConnection2W`) and macOS (NetFS helper), experimental and checked on
 GitHub's Windows and macOS runners; Next/Previous across episode folders;
 Windows fixes for the encrypted link and VLC; refused redirects, stricter
@@ -77,7 +82,7 @@ hasn't run on a Windows 11 PC, a Mac or a real NAS
 
 ## Verification and open checks
 
-The isolated clone's full test run of `main` passed 1340 tests on 2026-12-13;
+The isolated clone's full test run of `main` passed 1492 tests on 2026-12-21;
 the count is also recorded in
 [`ROADMAP.md`](../ROADMAP.md). Automated tests use mocks and temporary state;
 they do not validate TV firmware or codecs. See

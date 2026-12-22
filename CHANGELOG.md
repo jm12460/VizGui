@@ -6,6 +6,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-21
+
+The new interface is the default; the classic window stays available
+(Settings → Appearance, or `--ui=classic`). The Windows installer with the
+new interface has passed GitHub's build checks but hasn't been tried on a
+Windows PC yet.
+
 ### Added
 - **A new interface, now the default.** VizGui opens it however it's started
   (app launcher, `vizgui`); Settings → Appearance switches back to the
@@ -18,8 +25,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   status card and Up next always beside them and a full-width player bar.
   Titles read "King of the Hill · S5 E5", never the file name. A movie opens
   its own page (description, length, picture and audio, Resume / Play from
-  the start / Open folder) like a show. It works with
-  a VizGui server or on its own, and the classic window stays the default.
+  the start / Open folder) like a show. It works with a VizGui server or on
+  its own.
   - Settings finds and adds TVs, pairs a Vizio's remote keys, renames and
     removes TVs, adds and removes media folders, and shows the phone
     remote's QR code and PIN. Samsung / LG / Google TV pairing, network
@@ -34,6 +41,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     shows and movies; Keep watching → Manage to forget items.
   - A show's page glows in its poster's color; Glass effects can be turned
     off for slower computers.
+- **The phone remote matches the new look**: the same dark glow, glass
+  cards and orange accent, line icons instead of symbols, and Now playing
+  reads "King of the Hill · S5 E5" instead of the file name (the server's
+  status now carries that name).
 - **Episode frames.** Each episode can show a frame grabbed from its file
   (cached; the server serves them to the desktop, for files inside its
   sources only).
@@ -762,7 +773,8 @@ First tagged release.
   are additive rather than rewrites.
 - Pure-logic test suite (85 tests, no GUI/network/hardware).
 
-[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/jm12460/VizGui/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/jm12460/VizGui/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/jm12460/VizGui/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/jm12460/VizGui/compare/v0.5.0...v0.6.0
