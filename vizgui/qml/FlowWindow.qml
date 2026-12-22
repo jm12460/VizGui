@@ -16,6 +16,8 @@ AppWindow {
     height: Math.max(260, card.implicitHeight + 48)
     minimumWidth: 420
     onClosing: flow.cancel()
+    // Esc is Cancel (or Close once it's done): nothing is saved.
+    Shortcut { sequence: "Escape"; enabled: win.visible; onActivated: flow.cancel() }
 
     readonly property bool asking: flow.kind === "ask"
     readonly property bool form: flow.kind === "form"
