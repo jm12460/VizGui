@@ -9,6 +9,7 @@ from .files import FilesModel, SearchModel
 from .library import ArtProvider, LibraryModel, NoiseProvider, StillProvider
 from .playback import PlaybackModel
 from .settings import SettingsModel
+from .setup import SetupModel
 from .status import StatusFeed
 
 log = logging.getLogger(__name__)
@@ -53,6 +54,10 @@ class QmlInterface(QObject):
         self.files = FilesModel(backend, backend.provider(), self)
         self.search = SearchModel(backend.provider(), self.library, self.files, self)
         self.settings = SettingsModel(backend, self)
+        self.setup = SetupModel(backend, self)
+        self.setup.saved.connect(self.library.reload)
+        self.setup.saved.connect(self.files.reload)
+        self.settings.saved.connect(self.setup.load)
         self.settings.saved.connect(self.library.reload)
         self.settings.saved.connect(self.files.reload)
         self.engine.addImageProvider("art", ArtProvider(backend.provider()))
@@ -74,6 +79,7 @@ class QmlInterface(QObject):
         ctx.setContextProperty("files", self.files)
         ctx.setContextProperty("search", self.search)
         ctx.setContextProperty("settings", self.settings)
+        ctx.setContextProperty("setup", self.setup)
         ctx.setContextProperty("statusFeed", self.status)
         ctx.setContextProperty("appState", self.state)
         self.qml_dir = Path(qml_dir)

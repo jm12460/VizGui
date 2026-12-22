@@ -10,6 +10,8 @@ Item {
     id: page
     objectName: "settingsPage"
     signal browse(int source)
+    // Read the TV list when Settings opens, not when the window starts.
+    onVisibleChanged: if (visible && !setup.loaded && !setup.busy) setup.load()
 
     // Section list on the left (hidden in a narrow window): click to scroll
     // there; the highlight follows the scroll position.
@@ -141,61 +143,36 @@ Item {
         Section {
             id: tvs
             title: "TVs"
-            Repeater {
-                model: playback.targets
-                delegate: Row_ {
-                    required property var modelData
-                    required property int index
-                    title: modelData.name
-                    detail: index === playback.targetIndex ? "Playing here" + (playback.tvText ? " · " + playback.tvText : "")
-                          : modelData.selectable ? "" : "Can't be chosen from this computer"
-                    PillButton {
-                        visible: index !== playback.targetIndex
-                        enabled: modelData.selectable
-                        text: "Play here"; pillHeight: 40
-                        onClicked: playback.selectTarget(index)
-                    }
-                    Rectangle {
-                        visible: index === playback.targetIndex
-                        width: 36; height: 36; radius: 18; color: Theme.subtle
-                        Icon { anchors.centerIn: parent; name: "check"; size: 18; color: Theme.ok }
-                    }
-                }
-            }
-            Text {
-                visible: playback.targets.length === 0
-                text: "No TVs yet."
-                color: Theme.textDim; font.family: Theme.font; font.pixelSize: 14
-            }
+            TvList { Layout.fillWidth: true }
             Divider {}
             Row_ {
-                title: "Add or pair a TV"
-                detail: "Find TVs on your network, pair a Vizio's remote keys with the code it shows, or remove one."
-                PillButton { text: "Open TV setup"; primary: true; pillHeight: 44; onClicked: settings.openSetup("tvs") }
+                title: "Samsung, LG or Google TV remote keys"
+                detail: "Those pair in the classic TV setup, as does anything not covered here."
+                PillButton { text: "Open TV setup"; pillHeight: 40; onClicked: settings.openSetup("tvs") }
             }
         }
 
         Section {
             id: sources
             title: "Media sources"
+            FolderList {
+                visible: !settings.connected
+                Layout.fillWidth: true
+                onBrowse: source => page.browse(source)
+            }
             Repeater {
-                model: files.sources
+                model: settings.connected ? files.sources : []
                 delegate: Row_ {
                     required property var modelData
                     title: modelData.name
-                    PillButton { text: "Browse"; pillHeight: 40
-                                 onClicked: page.browse(modelData.index) }
+                    PillButton { text: "Browse"; pillHeight: 40; onClicked: page.browse(modelData.index) }
                 }
             }
-            Text {
-                visible: files.sources.length === 0
-                text: "No media folders yet."
-                color: Theme.textDim; font.family: Theme.font; font.pixelSize: 14
-            }
-            Divider {}
+            Divider { visible: settings.connected }
             Row_ {
-                title: settings.connected ? "The server's media folders" : "Media folders"
-                detail: "A folder on this computer or a shared folder on your network."
+                visible: settings.connected
+                title: "The server's media folders"
+                detail: "Add, change or remove the folders the server plays from."
                 PillButton { text: "Manage sources"; pillHeight: 44; onClicked: settings.openSources() }
             }
         }
