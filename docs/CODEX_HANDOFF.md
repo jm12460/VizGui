@@ -13,7 +13,8 @@ subtitle/audio/chapter controls, and an optional persistent headless playback
 server with connected desktop clients. The server owns one playback session;
 standalone observer mode must not seize or stop server-owned Cast playback.
 
-The latest release is **v0.8.0** (2026-12-21): the redesigned interface
+The latest release is **v0.8.1** (2026-12-21), fixing the now-playing artwork
+placeholder in v0.8.0 (2026-12-21): the redesigned interface
 (`vizgui/qml`, bridged to the engine by `vizgui/qmlbridge`), now the default,
 with the classic window behind Settings → Appearance or `--ui=classic`;
 episode frames (`/api/still`), TMDB episode names, MPRIS media keys, movie
@@ -82,7 +83,7 @@ hasn't run on a Windows 11 PC, a Mac or a real NAS
 
 ## Verification and open checks
 
-The isolated clone's full test run of `main` passed 1492 tests on 2026-12-21;
+The isolated clone's full test run of `main` passed 1493 tests on 2026-12-21;
 the count is also recorded in
 [`ROADMAP.md`](../ROADMAP.md). Automated tests use mocks and temporary state;
 they do not validate TV firmware or codecs. See
