@@ -7,6 +7,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Pair any TV's remote keys in the new interface**: Settings → TVs →
+  **Pair remote** asks what kind of TV it is (Vizio SmartCast, Google TV /
+  Android TV, Samsung, LG) and walks through it in its own window: the
+  TV's address, Allow on the TV, or the code it shows. A wrong code asks
+  again; a Vizio that doesn't answer on the current SmartCast port is tried
+  on the older one. No more classic TV setup for Samsung, LG or Google TV.
+- **Find a setting**: a search box at the top of Settings narrows it to the
+  rows and sections that match (try "wayland", "pin" or "pair"); the
+  section list follows.
+- **Display backend in Settings** (Automatic, native Wayland, X11), with
+  Restart now when it changes, instead of the classic Setup → Appearance.
+- **Add an AirPlay TV from Settings → TVs** (**Add AirPlay** or **AirPlay
+  1**), in the same step-by-step window, instead of the classic TV setup.
 - **What the classic window had and the new one didn't**:
   - the remote's **Input, Exit, Info** and **Mute** keys;
   - **Stop** in the player bar;

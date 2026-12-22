@@ -1264,43 +1264,25 @@ class SetupDialog(QDialog):
             return
         self._set_airplay_enabled(False)
         self.tgt_status.setText("Starting AirPlay pairing…")
+        from ..setupflows import airplay as airplay_flow
+
         def begin():
-            runner = airplay.LoopThread()
-            async def setup():
-                found = await airplay.find_device(device["address"], device["identifier"])
-                session = await airplay.PairingSession.create(found, mode)
-                try:
-                    provides_pin = await session.begin()
-                except BaseException:
-                    await session.close()
-                    raise
-                return session, provides_pin
             try:
-                try:
-                    session, provides_pin = runner.call(setup())
-                except Exception as first:
-                    if not airplay.is_timeout(first) or getattr(self, "_popup_closed", False):
-                        raise
-                    # Some TVs wake during the first pairing request but only
-                    # respond once awake. Retry once with a new pairing session.
-                    session, provides_pin = runner.call(setup())
-                return {"runner": runner, "session": session, "provides_pin": provides_pin}
+                pairing = airplay_flow.start(device, mode,
+                                             cancelled=lambda: getattr(self, "_popup_closed", False))
+                return {"pairing": pairing}
             except Exception as exc:
-                runner.close()
                 return {"error": airplay.pairing_error(exc, "starting")}
         def started(result):
-            if not isinstance(result, dict) or "runner" not in result:
+            if not isinstance(result, dict) or "pairing" not in result:
                 if not getattr(self, "_popup_closed", False):
                     self._set_airplay_enabled(True)
                     self.tgt_status.setText((result or {}).get("error", "Pairing failed."))
                 return
-            runner, session = result["runner"], result["session"]
+            pairing = result["pairing"]
             def cleanup():
-                try:
-                    runner.call(session.close(), timeout=5)
-                finally:
-                    runner.close()
-            if getattr(self, "_popup_closed", False) or not result["provides_pin"]:
+                airplay_flow.close(pairing)
+            if getattr(self, "_popup_closed", False) or not pairing.provides_pin:
                 run_async(cleanup)
                 if not getattr(self, "_popup_closed", False):
                     self._set_airplay_enabled(True)
@@ -1319,7 +1301,7 @@ class SetupDialog(QDialog):
                 def finish():
                     try:
                         try:
-                            return {"credentials": runner.call(session.finish(code))}
+                            return {"credentials": airplay_flow.finish(pairing, code)}
                         except Exception as exc:
                             return {"error": airplay.pairing_error(exc, "finishing")}
                     finally:
@@ -1331,13 +1313,8 @@ class SetupDialog(QDialog):
                     if not isinstance(reply, dict) or not reply.get("credentials"):
                         self.tgt_status.setText((reply or {}).get("error", "AirPlay pairing failed."))
                         return
-                    self.targets = [t for t in self.targets if not (t.get("type") == "airplay" and t.get("identifier") == device["identifier"])]
-                    target = {"type": "airplay", "name": device["name"],
-                              "addr": device["address"], "identifier": device["identifier"],
-                              "airplay_credentials": reply["credentials"]}
-                    if mode != 'auto':
-                        target["airplay_protocol"] = mode
-                    self.targets.append(target)
+                    self.targets = airplay_flow.with_target(
+                        self.targets, airplay_flow.target_for(device, reply["credentials"], mode))
                     self._refresh()
                     self.tgt_status.setText("Paired. Save Setup to keep this TV.")
                 run_async(finish, completed)
@@ -1400,18 +1377,13 @@ class SetupDialog(QDialog):
 
     def _pair_brand(self, target, brand):
         """Google TV / Samsung / LG: ask the TV's address, then pair."""
+        from ..setupflows import tvpairing
         if brand == "androidtv":
             from ..tvremote import androidtv
             if not androidtv.available():
                 message(self, "Pair TV remote", androidtv.INSTALL_HINT, QMessageBox.Warning)
                 return
-            hint = ("Address of the Google TV / Android TV. For a TV with Google TV built "
-                    "in, that's the Cast address below.")
-        else:
-            hint = (f"Address of the {tvremote.BRANDS[brand]} TV itself. If you cast to a "
-                    "Chromecast plugged into it, this is the TV's address, not the "
-                    "Chromecast's (see the TV's network settings).")
-        text_input(self, "Pair TV remote", hint,
+        text_input(self, "Pair TV remote", tvpairing.address_hint(brand),
                    lambda host: host.strip() and self._pair_brand_at(target, brand, host.strip()),
                    text=target.get("tv_host") or target.get("addr", ""))
 
@@ -1419,9 +1391,8 @@ class SetupDialog(QDialog):
         def save(fields):
             if not any(t is target for t in self.targets):
                 return
-            clean = tvremote.without_tv(target)
-            clean.update(fields)
-            self.targets[self.targets.index(target)] = clean
+            from ..setupflows.tvpairing import with_pairing
+            self.targets[self.targets.index(target)] = with_pairing(target, fields)
             self.tgt_status.setText(f"Paired — the remote keys now control the "
                                     f"{tvremote.BRANDS[brand]} TV. Save to keep it.")
             self._refresh()

@@ -9,6 +9,9 @@ from .. import __version__
 # Interface sizes, as in the classic Setup → Appearance (appearance.SCALES).
 SCALES = (("system", "System default"), ("1", "100% · Normal"), ("1.25", "125% · Comfortable"),
           ("1.5", "150% · Large"), ("1.75", "175% · Extra large"), ("2", "200% · Maximum"))
+# Display backends (appearance.BACKENDS), as in the classic Setup → Appearance.
+DISPLAY_BACKENDS = (("auto", "Automatic"), ("wayland", "Native Wayland"),
+                    ("xcb", "X11 / XWayland (compatibility)"))
 
 # The classic Setup window's tab labels.
 TABS = {"tvs": "Playback targets", "sources": "Sources", "phone": "Phone Remote",
@@ -26,7 +29,7 @@ class SettingsModel(QObject):
         self._sources_factory = sources_factory or self._classic_sources
         self._open = {}
         from ..appearance import load
-        self._start_scale = load()[0]          # the size this window started with
+        self._start_display = load()           # (scale, backend) this window started with
         backend.connectionChanged.connect(lambda _: self.changed.emit())
 
     version = Property(str, lambda self: __version__, constant=True)
@@ -56,7 +59,17 @@ class SettingsModel(QObject):
     scaleOptions = Property("QVariantList", lambda self: [
         {"index": i, "label": label} for i, (_, label) in enumerate(SCALES)], constant=True)
     scaleLabel = Property(str, lambda self: dict(SCALES).get(self._scale(), SCALES[0][1]), notify=changed)
-    scaleNeedsRestart = Property(bool, lambda self: self._scale() != self._start_scale, notify=changed)
+    # Text size and display backend apply from the next start.
+    displayNeedsRestart = Property(bool, lambda self: self._display() != self._start_display,
+                                   notify=changed)
+    scaleNeedsRestart = Property(bool, lambda self: self._display()[0] != self._start_display[0],
+                                 notify=changed)
+    backendNeedsRestart = Property(bool, lambda self: self._display()[1] != self._start_display[1],
+                                   notify=changed)
+
+    def _display(self):
+        from ..appearance import load
+        return load()
 
     @Slot(int)
     def setScale(self, index):
@@ -67,6 +80,24 @@ class SettingsModel(QObject):
             save(SCALES[int(index)][0], load()[1])
         except (OSError, ValueError) as exc:
             self._backend.message.emit("error", f"Couldn't save the text size: {exc}")
+            return
+        self.changed.emit()
+
+    # ── display backend (Wayland / X11; from the next start) ──
+    backendOptions = Property("QVariantList", lambda self: [
+        {"index": i, "label": label} for i, (_, label) in enumerate(DISPLAY_BACKENDS)], constant=True)
+    backendIndex = Property(int, lambda self: next(
+        (i for i, (v, _) in enumerate(DISPLAY_BACKENDS) if v == self._display()[1]), 0), notify=changed)
+
+    @Slot(int)
+    def setBackend(self, index):
+        from ..appearance import load, save
+        if not 0 <= int(index) < len(DISPLAY_BACKENDS):
+            return
+        try:
+            save(load()[0], DISPLAY_BACKENDS[int(index)][0])
+        except (OSError, ValueError) as exc:
+            self._backend.message.emit("error", f"Couldn't save the display backend: {exc}")
             return
         self.changed.emit()
 

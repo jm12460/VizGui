@@ -3,9 +3,10 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "."
 
-// Settings: what can be changed here is changed here; pairing a TV, editing
-// media folders, the phone remote and the TMDB key open the classic Setup
-// window (the same one the classic interface uses) until they're rebuilt.
+// Settings. Simple settings are data (qmlbridge/settings_rows.py, drawn by
+// DataRow); rows with more to them are built here; multi-step flows open the
+// flow window; what isn't rebuilt yet opens the classic Setup window.
+// "Find a setting" filters every row and section by its words.
 Item {
     id: page
     objectName: "settingsPage"
@@ -20,6 +21,19 @@ Item {
     // there; the highlight follows the scroll position.
     readonly property bool showNav: width >= 640
     readonly property var sections: [tvs, sources, server, playbackSection, librarySection, appearance, about]
+    // The Find box: lower-case words, every one must appear.
+    readonly property string query: finder.text.trim().toLowerCase()
+    function hit(text) {
+        const t = (text || "").toLowerCase()
+        return query.split(/\s+/).every(w => t.indexOf(w) >= 0)
+    }
+    function sectionMatch(item) {
+        for (let p = item.parent; p; p = p.parent)
+            if (p.isSection) return p.titleMatch
+        return false
+    }
+    readonly property bool anyResult: sections.some(x => x.visible)
+    onQueryChanged: { picked = -1; flick.contentY = 0 }
     // The section under a reading line that slides from the top of the view
     // (scrolled to the top) to its bottom (scrolled to the end), so even a
     // short scroll steps through every section in order. A clicked section
@@ -50,6 +64,30 @@ Item {
         font.pixelSize: 40; font.weight: Font.ExtraBold
     }
 
+    TextField {
+        id: finder
+        objectName: "settingsFind"
+        anchors.right: parent.right
+        anchors.verticalCenter: heading.verticalCenter
+        width: Math.min(320, page.width - heading.width - 24)
+        implicitHeight: 44
+        leftPadding: 42
+        rightPadding: clearFind.visible ? 40 : 14
+        placeholderText: "Find a setting"
+        placeholderTextColor: Theme.textFaint
+        color: Theme.text
+        font.family: Theme.font; font.pixelSize: 14
+        Accessible.name: "Find a setting"
+        Keys.onEscapePressed: text = ""
+        background: Rectangle { radius: 22; color: Theme.panel
+                                border.color: finder.activeFocus ? Theme.accentSoft : Theme.panelBorder }
+        Icon { anchors.left: parent.left; anchors.leftMargin: 16; anchors.verticalCenter: parent.verticalCenter
+               name: "search"; size: 16; color: Theme.textDim }
+        IconButton { id: clearFind; visible: finder.text !== ""; flat: true; size: 32; glyph: "close"; tip: "Clear"
+                     anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                     onClicked: finder.text = "" }
+    }
+
     ColumnLayout {
         id: nav
         visible: page.showNav
@@ -65,6 +103,7 @@ Item {
                 required property int index
                 readonly property bool active: index === page.current
                 Layout.fillWidth: true
+                visible: modelData.visible
                 implicitHeight: 40
                 hoverEnabled: true
                 text: modelData.title
@@ -104,6 +143,11 @@ Item {
         id: r
         property string title
         property string detail
+        property string keywords: ""          // more words for the Find box
+        property bool shown: true             // the row's own condition (use this, not visible)
+        readonly property bool matches: page.query === "" || page.hit(title + " " + detail + " " + keywords)
+                                        || page.sectionMatch(r)
+        visible: shown && matches
         default property alias control: holder.data
         // Repeater rows don't get stretched otherwise, and a short row would
         // put its button right after the name instead of at the edge.
@@ -127,7 +171,21 @@ Item {
         id: s
         property string title
         property string glyph: "settings"
+        property string keywords: ""          // Find words that show the whole section
         default property alias rows: body.data
+        readonly property bool isSection: true
+        readonly property bool titleMatch: page.query !== "" && page.hit(title + " " + keywords)
+        // Everything in it is shown (not searching, or the section itself matched).
+        readonly property bool full: page.query === "" || titleMatch
+        readonly property bool anyRow: {
+            page.query
+            for (let i = 0; i < body.children.length; i++) {
+                const c = body.children[i]
+                if (c.matches === true && c.shown !== false) return true
+            }
+            return false
+        }
+        visible: full || anyRow
         Layout.fillWidth: true
         implicitHeight: header.implicitHeight + body.implicitHeight + 58
         RowLayout {
@@ -160,21 +218,61 @@ Item {
     }
     component Divider: Rectangle { Layout.fillWidth: true; height: 1; color: Qt.rgba(1, 1, 1, 0.08) }
 
+    // A setting described as data: a toggle, a choice and/or buttons.
+    component DataRow: Row_ {
+        id: dataRow
+        required property string modelData           // the setting's key
+        readonly property var row: schema.rows[modelData] || ({})
+        title: row.title || ""
+        detail: row.detail || ""
+        keywords: row.keywords || ""
+        Toggle { visible: dataRow.row.kind === "toggle"; checked: dataRow.row.value === true
+                 label: dataRow.title; onToggled: schema.setValue(dataRow.modelData, checked) }
+        TrackMenu { visible: dataRow.row.kind === "choice"; label: dataRow.row.valueLabel || ""
+                    tracks: dataRow.row.options || []; onPicked: i => schema.setValue(dataRow.modelData, i) }
+        Repeater {
+            model: dataRow.row.buttons || []
+            delegate: PillButton {
+                required property var modelData
+                text: modelData.label; primary: modelData.primary; outlined: modelData.outlined; pillHeight: 40
+                onClicked: schema.press(dataRow.modelData, modelData.index)
+            }
+        }
+    }
+    component DataRows: Repeater {
+        property string section
+        model: schema.layout[section] || []
+        delegate: DataRow {}
+    }
+
     ColumnLayout {
         id: column
         width: flick.width
         spacing: 16
 
+        Text {
+            visible: !page.anyResult
+            Layout.topMargin: 12
+            text: "No settings match “" + finder.text.trim() + "”."
+            color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 15
+        }
+
         Section {
             id: tvs
             glyph: "tv"
             title: "TVs"
-            TvList { Layout.fillWidth: true }
-            Divider {}
+            keywords: "pair remote keys vizio samsung lg google android cast chromecast find scan rename remove vlc play here"
+            TvList { Layout.fillWidth: true; visible: tvs.full }
+            Divider { visible: tvs.full }
             Row_ {
-                title: "Samsung, LG or Google TV remote keys"
-                detail: "Those pair in the classic TV setup, as does anything not covered here."
-                PillButton { text: "Open TV setup"; pillHeight: 40; onClicked: settings.openSetup("tvs") }
+                title: "AirPlay TV (experimental)"
+                keywords: "apple ios mac"
+                detail: "Plays MP4, M4V and MOV the TV supports, without pause, seeking or subtitles. "
+                        + "If pairing fails, try AirPlay 1."
+                PillButton { text: "Add AirPlay"; pillHeight: 40; enabled: !flow.active
+                             onClicked: setup.addAirplay("auto") }
+                PillButton { text: "AirPlay 1"; outlined: true; pillHeight: 40; enabled: !flow.active
+                             onClicked: setup.addAirplay("1") }
             }
         }
 
@@ -182,8 +280,9 @@ Item {
             id: sources
             glyph: "folder"
             title: "Media sources"
+            keywords: "folders library nas smb share network add remove browse"
             FolderList {
-                visible: !settings.connected
+                visible: !settings.connected && sources.full
                 Layout.fillWidth: true
                 onBrowse: source => page.browse(source)
             }
@@ -195,9 +294,9 @@ Item {
                     PillButton { text: "Browse"; pillHeight: 40; onClicked: page.browse(modelData.index) }
                 }
             }
-            Divider { visible: settings.connected }
+            Divider { visible: settings.connected && sources.full }
             Row_ {
-                visible: settings.connected
+                shown: settings.connected
                 title: "The server's media folders"
                 detail: "Add, change or remove the folders the server plays from."
                 PillButton { text: "Manage sources"; pillHeight: 44; onClicked: settings.openSources() }
@@ -209,21 +308,17 @@ Item {
             glyph: "remote"
             title: "Server and phone"
             Row_ {
+                keywords: "connection encrypted standalone"
                 title: settings.where
                 detail: settings.connected ? "Playback runs on the server; this window is a remote for it."
                                            : "Playback runs in this app."
                 Icon { name: "lock"; size: 20; color: playback.connected ? Theme.ok : Theme.error }
             }
-            Divider {}
-            Row_ {
-                visible: !settings.connected
-                title: "Phone remote on this PC"
-                detail: "Serves the remote page that phones on your Wi-Fi open."
-                Toggle { checked: settings.phoneEnabled; label: "Phone remote"
-                         onToggled: { settings.setPhoneEnabled(checked); phone.refresh() } }
-            }
+            Divider { visible: server.full }
+            DataRows { section: "server" }
             Row_ {
                 title: "Phone remote"
+                keywords: "pair qr code pin"
                 detail: phone.error || "Control VizGui from your phone's browser: scan the code, or open the address and type the PIN."
                 PillButton {
                     enabled: settings.connected || settings.phoneEnabled
@@ -280,11 +375,13 @@ Item {
             }
             Row_ {
                 title: "Paired phones"
+                keywords: "firewall port devices remove"
                 detail: "Remove a phone, or get the firewall command that lets phones reach VizGui."
                 PillButton { text: "Phone settings"; pillHeight: 40; onClicked: settings.openSetup("phone") }
             }
             Row_ {
-                visible: !settings.connected
+                shown: !settings.connected
+                keywords: "background service systemd headless"
                 title: "Run as a server"
                 detail: "Keep VizGui casting in the background, even with this window closed."
                 PillButton { text: "Server"; pillHeight: 40; onClicked: settings.openSetup("server") }
@@ -295,8 +392,7 @@ Item {
             id: playbackSection
             glyph: "play"
             title: "Playback"
-            Row_ { title: "Play the next episode automatically"; detail: "Starts the next one when an episode ends"
-                   Toggle { checked: playback.autoNext; label: "Autoplay next episode"; onToggled: playback.setAutoNext(checked) } }
+            DataRows { section: "playback" }
         }
 
         Section {
@@ -305,11 +401,13 @@ Item {
             title: "Library"
             Row_ {
                 title: "Posters and show details from TMDB"
+                keywords: "api key artwork"
                 detail: "With a free TMDB key, shows and movies get their real posters, names and descriptions."
                 PillButton { text: "TMDB key"; pillHeight: 40; onClicked: settings.openSetup("library") }
             }
             Row_ {
                 title: "Rescan the library"
+                keywords: "refresh scan new files"
                 detail: "Look for new and removed files now instead of waiting."
                 PillButton { text: library.loading ? "Scanning…" : "Rescan"; enabled: !library.loading; pillHeight: 40
                              onClicked: library.refresh() }
@@ -320,12 +418,12 @@ Item {
             id: appearance
             glyph: "sun"
             title: "Appearance"
-            Row_ { title: "Glass effects"; detail: "Soft glow and see-through panels. Turn off on slower computers."
-                   Toggle { checked: Theme.glass; label: "Glass effects"; onToggled: appState.setGlass(checked) } }
+            DataRows { section: "appearance" }
             Row_ {
                 id: classicRow
                 property bool confirm: false
                 title: "Classic interface"
+                keywords: "old previous window switch"
                 detail: confirm ? "VizGui restarts in the classic window. Switch back in its Setup → Appearance."
                                 : "The previous VizGui window, with every setting in one Setup dialog."
                 PillButton { text: classicRow.confirm ? "Restart in classic" : "Switch to classic"
@@ -333,19 +431,6 @@ Item {
                              onClicked: classicRow.confirm ? settings.useClassic() : (classicRow.confirm = true) }
                 IconButton { visible: classicRow.confirm; glyph: "close"; tip: "Cancel"; flat: true; size: 40
                              onClicked: classicRow.confirm = false }
-            }
-            Row_ {
-                title: "Text size"
-                detail: settings.scaleNeedsRestart ? "Restart VizGui to use the new size."
-                                                   : "Makes everything bigger or smaller, from the next start."
-                TrackMenu { label: settings.scaleLabel; tracks: settings.scaleOptions; onPicked: i => settings.setScale(i) }
-                PillButton { visible: settings.scaleNeedsRestart; text: "Restart now"; primary: true; pillHeight: 40
-                             onClicked: settings.restart() }
-            }
-            Row_ {
-                title: "Display backend"
-                detail: "Native Wayland or X11, for troubleshooting a window that won't draw right."
-                PillButton { text: "Display"; outlined: true; pillHeight: 40; onClicked: settings.openSetup("appearance") }
             }
         }
 
@@ -356,14 +441,11 @@ Item {
             title: "About"
             Row_ {
                 title: "VizGui " + settings.version
+                keywords: "version diagnostics logs report bug test connection"
                 detail: "A troubleshooting report for bug reports is in Setup → Copy diagnostics."
                 PillButton { text: "Diagnostics"; pillHeight: 40; onClicked: settings.openSetup("") }
             }
-            Row_ {
-                title: "Tell me when a new version is out"
-                detail: "Asks GitHub for the latest release once a day. Nothing about you or your setup is sent."
-                Toggle { checked: settings.updateCheck; label: "Update notices"; onToggled: settings.setUpdateCheck(checked) }
-            }
+            DataRows { section: "about" }
         }
     }
 }

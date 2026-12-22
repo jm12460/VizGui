@@ -92,9 +92,9 @@ ColumnLayout {
                         text: "Play here"; pillHeight: 38; onClicked: playback.selectTarget(tv.index)
                     }
                     PillButton {
-                        visible: tv.modelData.canPair && !tv.modelData.paired && setup.pairingIndex !== tv.index && !tv.renaming
-                        text: "Pair remote"; pillHeight: 38; enabled: !setup.busy
-                        onClicked: setup.startPairing(tv.index)
+                        visible: tv.modelData.canPair && !tv.modelData.paired && !tv.renaming
+                        text: "Pair remote"; pillHeight: 38; enabled: !setup.busy && !flow.active
+                        onClicked: setup.pairRemote(tv.index)
                     }
                     PillButton {
                         visible: !list.compact && tv.modelData.paired && !tv.renaming
@@ -124,27 +124,6 @@ ColumnLayout {
                     }
                 }            }
 
-            // Vizio pairing: the TV shows a code, typed here.
-            RowLayout {
-                visible: setup.pairingIndex === tv.index
-                Layout.fillWidth: true
-                Layout.leftMargin: 18
-                spacing: 10
-                Text { text: "Code on the TV"; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 14 }
-                Field {
-                    id: codeField
-                    Layout.preferredWidth: 140
-                    placeholderText: "1234"
-                    inputMethodHints: Qt.ImhDigitsOnly
-                    Accessible.name: "Pairing code shown on the TV"
-                    onAccepted: setup.finishPairing(text)
-                    onVisibleChanged: if (visible) { text = ""; forceActiveFocus() }
-                }
-                PillButton { text: "Pair"; primary: true; pillHeight: 38; enabled: codeField.text !== ""
-                             onClicked: setup.finishPairing(codeField.text) }
-                PillButton { text: "Cancel"; outlined: true; pillHeight: 38; onClicked: setup.cancelPairing() }
-                Item { Layout.fillWidth: true }
-            }
             Rectangle { Layout.fillWidth: true; height: 1; color: Qt.rgba(1, 1, 1, 0.06) }
         }
     }

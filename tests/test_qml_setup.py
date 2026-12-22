@@ -9,7 +9,9 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication
 
 from vizgui import config
+from vizgui.qmlbridge.flows import FlowModel
 from vizgui.qmlbridge.setup import SetupModel, source_row, target_row
+from vizgui.setupflows import tvpairing
 
 
 @pytest.fixture(autouse=True)
@@ -46,8 +48,9 @@ def standalone(monkeypatch, tmp_path):
         discover=lambda: {"devices": [{"name": "Basement TV", "addr": "192.0.2.10"},
                                       {"name": "Living Room TV", "addr": "192.0.2.11",
                                        "cast_port": "8009", "uuid": "u-11"}]},
-        pair_start=lambda addr, port: ("req-token", 1),
-        pair_finish=lambda addr, port, token, code, challenge: "auth-" + code)
+        pair_calls={"vizio_start": lambda addr, port: ("req-token", 1),
+                    "vizio_finish": lambda addr, port, token, code, challenge: "auth-" + code},
+        flows=FlowModel(run=sync))
     model.load()
     return model, backend, writes, cfg
 
@@ -79,28 +82,42 @@ def test_rename_remove_and_vlc(standalone):
     assert [t["type"] for t in cfg["targets"]] == ["vlc"] and len(writes) == 3
 
 
-def test_vizio_pairing_saves_the_token(standalone):
+def test_pairing_runs_in_the_flow_window_and_saves_the_token(standalone):
     model, _, _, cfg = standalone
-    model.startPairing(0)
-    assert model.pairingIndex == 0 and "code" in model.status
-    model.finishPairing("1234")
+    flow = model._flows
+    model.pairRemote(0)
+    assert flow.active and flow.kind == "ask" and flow.choices[0] == "Vizio SmartCast"
+    flow.choose([k for k, _ in tvpairing.BRANDS].index("vizio"))
+    assert flow.fieldLabel == "Code"
+    model.rename(0, "Den TV")                       # changed while pairing: kept
+    flow.submit("1234")
     target = cfg["targets"][0]
     assert target["auth_token"] == "auth-1234" and target["smartcast_host"] == "192.0.2.10:7345"
-    assert model.pairingIndex == -1 and model.targets[0]["paired"]
+    assert target["name"] == "Den TV" and flow.kind == "done" and model.targets[0]["paired"]
     model.forgetRemote(0)
     assert "auth_token" not in cfg["targets"][0] and not model.targets[0]["paired"]
 
 
-def test_failed_pairing_says_why_and_keeps_the_tv(standalone):
+def test_failed_or_cancelled_pairing_saves_nothing(standalone):
     model, _, writes, _ = standalone
-    model._pair_start = lambda addr, port: (_ for _ in ()).throw(OSError("refused"))
-    model.startPairing(0)
-    assert "Couldn't start pairing" in model.status and model.pairingIndex == -1
-    model._pair_start = lambda addr, port: ("t", 1)
-    model._pair_finish = lambda *a: (_ for _ in ()).throw(ValueError("wrong code"))
-    model.startPairing(0)
-    model.finishPairing("0000")
-    assert "didn't work" in model.status and model.pairingIndex == 0 and writes == []
+    flow = model._flows
+    model._pair_calls = dict(model._pair_calls, vizio_start=lambda addr, port: (_ for _ in ()).throw(OSError("refused")))
+    model.pairRemote(0)
+    flow.choose(0)
+    assert flow.kind == "failed" and "refused" in flow.text and writes == []
+    model.pairRemote(0)
+    flow.cancel()
+    assert not flow.active and writes == []
+
+
+def test_a_tv_removed_while_pairing_isnt_brought_back(standalone):
+    model, _, _, cfg = standalone
+    flow = model._flows
+    model.pairRemote(0)
+    flow.choose(0)
+    model.remove(0)
+    flow.submit("1234")
+    assert cfg["targets"] == [] and "removed meanwhile" in model.status
 
 
 def test_failed_save_leaves_everything_as_it_was(standalone, tmp_path):
@@ -203,3 +220,18 @@ def test_rows():
                          "smartcast_host": "1.2.3.4:7345"})
     assert paired["paired"] and "remote keys: Vizio SmartCast" in paired["detail"]
     assert source_row({"name": "nas", "kind": "smb", "smb": {"host": "h", "share": "tv"}})["network"]
+
+
+def test_airplay_tv_is_added_from_its_flow(standalone):
+    from vizgui.setupflows import airplay as airplay_flow
+    model, _, _, cfg = standalone
+    model._airplay_calls = {
+        "discover": lambda: {"devices": [{"name": "Bedroom TV", "address": "192.0.2.40", "identifier": "ID-1"}]},
+        "start": lambda device, mode: airplay_flow.Pairing("r", "s", True),
+        "finish": lambda pairing, code: "creds", "close": lambda pairing: None,
+        "error": lambda exc, stage: str(exc)}
+    model.addAirplay("auto")
+    model._flows.choose(0)
+    model._flows.submit("1234")
+    assert cfg["targets"][-1]["identifier"] == "ID-1" and cfg["targets"][-1]["airplay_credentials"] == "creds"
+    assert model.targets[-1]["kind"] == "airplay"

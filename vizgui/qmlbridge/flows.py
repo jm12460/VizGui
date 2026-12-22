@@ -1,0 +1,111 @@
+"""Runs a setup flow (vizgui.setupflows) for QML: one at a time, shown by
+FlowWindow.qml. The window reads the current step from these properties and
+answers with submit(text) / choose(index) / cancel()."""
+from PySide6.QtCore import Property, QObject, Signal, Slot
+
+from ..qtasync import run_async
+from ..setupflows.flow import Ask, Done, Failed, Work, outcome
+
+
+class FlowModel(QObject):
+    changed = Signal()
+
+    def __init__(self, parent=None, run=run_async):
+        super().__init__(parent)
+        self._run = run
+        self._flow = None
+        self._title = ""
+        self._step = None                 # Ask, Work, Done or Failed
+        self._on_done = None
+        self._seq = 0                     # a cancelled flow's late Work result is ignored
+        self._steps = 0                   # counts steps, so the window resets its field
+
+    # ── what the window shows ──────────────────────────────────────────────
+
+    def _kind(self):
+        return {Ask: "ask", Work: "work", Done: "done", Failed: "failed"}.get(type(self._step), "")
+
+    def _ask(self, name, default):
+        return getattr(self._step, name, default) if isinstance(self._step, Ask) else default
+
+    active = Property(bool, lambda self: self._step is not None, notify=changed)
+    stepId = Property(int, lambda self: self._steps, notify=changed)
+    title = Property(str, lambda self: self._title, notify=changed)
+    kind = Property(str, _kind, notify=changed)
+    heading = Property(str, lambda self: getattr(self._step, "heading", ""), notify=changed)
+    text = Property(str, lambda self: getattr(self._step, "text", ""), notify=changed)
+    error = Property(str, lambda self: self._ask("error", ""), notify=changed)
+    fieldLabel = Property(str, lambda self: self._ask("field", ""), notify=changed)
+    fieldDefault = Property(str, lambda self: self._ask("default", ""), notify=changed)
+    placeholder = Property(str, lambda self: self._ask("placeholder", ""), notify=changed)
+    secret = Property(bool, lambda self: self._ask("secret", False), notify=changed)
+    choices = Property("QVariantList", lambda self: list(self._ask("choices", ())), notify=changed)
+    action = Property(str, lambda self: self._ask("action", "Continue"), notify=changed)
+
+    # ── driving ────────────────────────────────────────────────────────────
+
+    def start(self, title, flow, on_done=None):
+        """Run ``flow``; ``on_done(result)`` gets Done's result (not on
+        Failed or cancel). A flow already running is cancelled first."""
+        self.cancel()
+        self._title, self._flow, self._on_done = title, flow, on_done
+        self._seq += 1
+        self._advance(None, None)
+
+    def _advance(self, send, error):
+        try:
+            step = self._flow.throw(error) if error is not None else self._flow.send(send)
+        except StopIteration as stop:
+            self._finish(outcome(stop))
+            return
+        except Exception as exc:              # noqa: BLE001 - a flow bug shouldn't hang the window
+            self._finish(Failed(f"Something went wrong: {exc}"))
+            return
+        self._step = step
+        self._steps += 1
+        self.changed.emit()
+        if isinstance(step, Work):
+            seq = self._seq
+
+            def work():
+                try:
+                    return False, step.call()
+                except Exception as exc:          # noqa: BLE001 - thrown into the flow
+                    return True, exc
+
+            def done(result):
+                if seq != self._seq or self._flow is None:
+                    return                         # cancelled meanwhile
+                failed, value = result
+                self._advance(None, value) if failed else self._advance(value, None)
+            self._run(work, done)
+
+    def _finish(self, end):
+        self._flow = None
+        self._step = end
+        self._steps += 1
+        callback, self._on_done = self._on_done, None
+        self.changed.emit()
+        if isinstance(end, Done) and callback is not None:
+            callback(end.result)
+
+    @Slot(str)
+    def submit(self, text):
+        if isinstance(self._step, Ask) and not self._step.choices:
+            self._advance(text if self._step.field else None, None)
+
+    @Slot(int)
+    def choose(self, index):
+        if isinstance(self._step, Ask) and 0 <= index < len(self._step.choices):
+            self._advance(index, None)
+
+    @Slot()
+    def cancel(self):
+        """Stop the flow (if running) and close the window."""
+        flow, self._flow, self._on_done = self._flow, None, None
+        self._seq += 1
+        if flow is not None:
+            flow.close()
+        if self._step is not None:
+            self._step = None
+            self.changed.emit()

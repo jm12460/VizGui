@@ -6,7 +6,9 @@ from pathlib import Path
 from PySide6.QtCore import Property, QObject, QSettings, QUrl, Signal, Slot
 from PySide6.QtQml import QQmlApplicationEngine
 
+from . import settings_rows
 from .files import FilesModel, SearchModel
+from .flows import FlowModel
 from .library import ArtProvider, LibraryModel, NoiseProvider, StillProvider
 from .notices import NoticesModel
 from .phone import PhoneModel, QrProvider
@@ -68,7 +70,8 @@ class QmlInterface(QObject):
         self.files = FilesModel(backend, backend.provider(), self)
         self.search = SearchModel(backend.provider(), self.library, self.files, self)
         self.settings = SettingsModel(backend, self)
-        self.setup = SetupModel(backend, self)
+        self.flows = FlowModel(self)
+        self.setup = SetupModel(backend, self, flows=self.flows)
         self.phone = PhoneModel(backend, self)
         self.notices = NoticesModel(backend, self.playback, self)
         self.recent = RecentModel(backend, self)
@@ -85,6 +88,7 @@ class QmlInterface(QObject):
         self.engine.addImageProvider("qr", QrProvider())
         self.engine.addImageProvider("still", StillProvider(backend.provider()))
         self.state = AppState(settings, self, first_run=first_run)
+        self.schema = settings_rows.model(self.playback, self.state, self.settings, self.phone, self)
 
         backend.message.connect(self.status.add)
         backend.connectionChanged.connect(self.status.set_server)
@@ -101,7 +105,9 @@ class QmlInterface(QObject):
         ctx.setContextProperty("files", self.files)
         ctx.setContextProperty("search", self.search)
         ctx.setContextProperty("settings", self.settings)
+        ctx.setContextProperty("schema", self.schema)
         ctx.setContextProperty("setup", self.setup)
+        ctx.setContextProperty("flow", self.flows)
         ctx.setContextProperty("phone", self.phone)
         ctx.setContextProperty("notices", self.notices)
         ctx.setContextProperty("recent", self.recent)

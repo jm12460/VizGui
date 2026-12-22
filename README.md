@@ -135,9 +135,10 @@ media folders. No config files to edit by hand. Everything is in **Settings**
 
 VizGui 0.8 has a redesigned window. The previous one is still there: Settings
 → Appearance → **Switch to classic** (and back from its Setup → Appearance), or
-`viz-gui --ui=classic` for one start. Some settings (pairing a Samsung, LG or
-Google TV, network shares, the phone remote's paired devices, the server) open
-the classic Setup window from Settings.
+`viz-gui --ui=classic` for one start. A few settings (network shares, the
+phone remote's paired devices, the server, diagnostics) still open the
+classic Setup window from Settings while they're rebuilt. **Find a setting**
+at the top of Settings searches all of them.
 
 ## Features
 
@@ -167,11 +168,11 @@ the classic Setup window from Settings.
   keeps Keep watching for resume or replay (Manage forgets items).
 - **TV remote:** power, input, volume, D-pad, menu/back/home and playback
   keys, always beside the library (it collapses, and the arrow keys work
-  too). Pair a Vizio SmartCast in Settings → TVs → **Pair remote** (type the
-  code the TV shows); Google TV / Android TV (needs the optional
-  `androidtvremote2` package, `python-androidtvremote2` on the AUR), Samsung
-  and LG pair in Settings → TVs → **Open TV setup**. Volume and mute work
-  without pairing too.
+  too). Settings → TVs → **Pair remote** asks what kind of TV it is and
+  walks through pairing: Vizio SmartCast and Google TV / Android TV show a
+  code to type (Google TV needs the optional `androidtvremote2` package,
+  `python-androidtvremote2` on the AUR); Samsung and LG ask you to choose
+  Allow on the TV. Volume and mute work without pairing too.
 - **Media keys:** on Linux, the keyboard's play/pause/next keys, `playerctl`
   and desktop media widgets control what's casting (MPRIS).
 - **Phone remote:** a mobile web page with Library, Browse, playback controls
@@ -192,13 +193,13 @@ the classic Setup window from Settings.
 ### Experimental: AirPlay
 
 - **Desktop AirPlay:** `python -m pip install '.[airplay]'` in the Python
-  environment that runs VizGui, then Setup → Playback targets → **Add AirPlay**
-  (Settings → TVs → **Open TV setup**).
+  environment that runs VizGui, then Settings → TVs → **Add AirPlay** (classic
+  window: Setup → Playback targets → **Add AirPlay**).
   Plays MP4, M4V and MOV the TV supports; H.264 MKVs up to 1 GiB are converted
   to a temporary MP4 first (needs FFmpeg and cache space). Pause, seeking,
   resume, subtitles and audio tracks aren't available, and some TVs can't
-  confirm that playback started. If pairing fails, try **Add AirPlay 1
-  (compatibility)**. Still needs real-device testing.
+  confirm that playback started. If pairing fails, try **AirPlay 1**. Still
+  needs real-device testing.
 - **Phone / AirPlay:** in the phone remote's Browse tab choose **Phone /
   AirPlay**, play an MP4, M4V or MOV, and pick AirPlay in the iPhone's video
   controls. No transcoding, progress or track selection. The temporary link
@@ -334,8 +335,9 @@ reconnection and recovery.
 
 ## Appearance and accessibility
 
-Setup → **Appearance** sets the scale (system default, or 100–200%) and the
-display backend (Automatic, Wayland, or X11/XWayland). If scaled dropdowns look
+Settings → **Appearance** (classic window: Setup → Appearance) sets the text
+size (system default, or 100–200%) and the display backend (Automatic,
+Wayland, or X11/XWayland). If scaled dropdowns look
 misplaced on Wayland, try X11/XWayland. Changes that need a restart say so; a
 running server doesn't need one.
 

@@ -174,9 +174,47 @@ def test_remote_has_every_classic_key_and_the_bar_has_stop(interface):
     assert "Stop" in tips and warnings == []
 
 
-def _toggle(root, label):
+def test_find_a_setting_narrows_settings_to_what_matches(interface):
     from PySide6.QtCore import QObject
-    for obj in root.findChildren(QObject):
+    ui, root, warnings = interface
+    root.setProperty("page", "settings")
+    settle(100)
+    page = root.findChild(QObject, "settingsPage")
+    find = root.findChild(QObject, "settingsFind")
+    by_title = lambda: {o.property("title"): o for o in _items(root)
+                        if o.property("isSection") is True}
+
+    def visible_rows():
+        return {o.property("title") for o in _items(root) if o.property("matches") is not None
+                and o.property("visible") and o.property("title")}
+    find.setProperty("text", "wayland")
+    settle()
+    sections = by_title()
+    assert sections["Appearance"].property("visible") and not sections["TVs"].property("visible")
+    rows = visible_rows()
+    assert "Display backend" in rows and "Glass effects" not in rows
+    find.setProperty("text", "pair samsung")             # a section's own words: all of it
+    settle()
+    assert by_title()["TVs"].property("visible") and by_title()["TVs"].property("full")
+    find.setProperty("text", "zzzz")
+    settle()
+    assert not page.property("anyResult")
+    find.setProperty("text", "")
+    settle()
+    assert all(s.property("visible") for s in by_title().values()) and warnings == []
+
+
+def _items(root):
+    """Every QML item, including ones a Repeater made (not in the QObject tree)."""
+    def walk(item):
+        yield item
+        for child in item.childItems():
+            yield from walk(child)
+    yield from walk(root.contentItem())
+
+
+def _toggle(root, label):
+    for obj in _items(root):
         if obj.property("label") == label and obj.property("checkable"):
             return obj
     raise AssertionError(f"no switch labelled {label!r}")
