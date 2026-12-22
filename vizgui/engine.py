@@ -1383,8 +1383,11 @@ class Engine:
             "tv": self._tv_text if self.has_tv_keys() else "",
             "tv_keys": self.has_tv_keys(),
             "volume": self.has_tv_keys() or self.volume_via_target(),
+            # source_dur: the file's own length. A live (converted) stream's
+            # receiver reports only what it has buffered as "dur".
             "now": {"title": self.now_title or "", "pos": self.playback_position(),
-                    "dur": self._np_dur, "state": self._np_state, "live": self.now_live},
+                    "dur": self._np_dur, "state": self._np_state, "live": self.now_live,
+                    "source_dur": self.source_duration()},
             "chapters": self._media.get("chapters", []),
             "audio": {"tracks": self._media.get("audio", []), "current": self._audio},
             "subs": {"tracks": self._media.get("subs", []),

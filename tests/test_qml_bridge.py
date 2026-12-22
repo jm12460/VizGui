@@ -412,3 +412,60 @@ def test_sources_are_setup_standalone_and_the_server_window_connected():
     model.openSources()
     assert server_windows == [1]
     assert model.where == "VizGui server on this PC · encrypted"
+
+
+# ── timeline ───────────────────────────────────────────────────────────────
+
+LIVE = dict(STATUS, now={"title": "Office.Space.1999.2160p.mkv", "pos": 1107, "dur": 96,
+                         "state": "PLAYING", "live": True, "source_dur": 5355})
+
+
+def test_live_stream_uses_the_files_own_length():
+    """A converted stream's receiver reports only its buffer (96 s), which
+    showed −0:00 and a full bar; the file is 89 minutes long."""
+    d = describe(LIVE)
+    assert d["duration"] == 5355 and d["remainingText"] == "−1:10:48"
+    assert d["progress"] == pytest.approx(1107 / 5355)
+    direct = dict(STATUS, now=dict(STATUS["now"], source_dur=9999))
+    assert describe(direct)["duration"] == 1304          # not live: the receiver's own length
+    unknown = dict(STATUS, now=dict(STATUS["now"], dur=0, source_dur=600))
+    assert describe(unknown)["duration"] == 600
+
+
+def test_scrubbing_a_live_stream_jumps_to_an_absolute_time():
+    backend = FakeBackend()
+    model = PlaybackModel(backend)
+    backend._set_status(LIVE)
+    model.seekTo(0.5)
+    assert backend.sent == [("jump", {"secs": 2677})]
+
+
+def test_position_ticks_every_second_between_polls():
+    now = [100.0]
+    backend = FakeBackend()
+    model = PlaybackModel(backend, clock=lambda: now[0])
+    backend._set_status(LIVE)
+    assert model.positionText == "18:27"
+    now[0] += 1.2
+    model.advance()
+    assert model.positionText == "18:28" and model.remainingText == "−1:10:47"
+    now[0] += 1.0
+    model.advance()
+    assert model.position == 1109
+    backend._set_status(dict(LIVE, now=dict(LIVE["now"], pos=1110)))   # next poll wins
+    assert model.position == 1110
+    paused = dict(LIVE, now=dict(LIVE["now"], pos=1110, state="PAUSED"))
+    backend._set_status(paused)
+    now[0] += 5
+    model.advance()
+    assert model.position == 1110                                      # paused: no ticking
+
+
+def test_ticking_stops_at_the_end():
+    now = [0.0]
+    backend = FakeBackend()
+    model = PlaybackModel(backend, clock=lambda: now[0])
+    backend._set_status(dict(STATUS, now=dict(STATUS["now"], pos=1300, dur=1304)))
+    now[0] += 30
+    model.advance()
+    assert model.position == 1304 and model.remainingText == "−0:00"

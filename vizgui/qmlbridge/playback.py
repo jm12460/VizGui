@@ -1,5 +1,7 @@
 """What's playing, where, and the buttons that control it, for QML."""
-from PySide6.QtCore import Property, QObject, Signal, Slot
+import time
+
+from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from ..helpers import fmt_time
 from .names import display_name
@@ -22,6 +24,11 @@ def describe(status):
     names = display_name(now.get("title") or "")
     pos = int(now.get("pos") or 0)
     dur = int(now.get("dur") or 0)
+    source_dur = int(now.get("source_dur") or 0)
+    if now.get("live") and source_dur > 0:
+        dur = source_dur              # the receiver only knows its buffer
+    elif dur <= 0 and source_dur > 0:
+        dur = source_dur
     state = (now.get("state") or "").upper()
     live = bool(now.get("live"))
     has_media = bool(now.get("title"))
@@ -76,11 +83,7 @@ def describe(status):
         "fileName": now.get("title") or "",
         "playing": state == "PLAYING",
         "live": live,
-        "position": pos,
-        "duration": dur,
-        "progress": (min(pos, dur) / dur) if dur > 0 else 0.0,
-        "positionText": fmt_time(pos) if (dur or live or pos) else "",
-        "remainingText": ("−" + fmt_time(max(dur - pos, 0))) if dur > 0 else ("live" if live else ""),
+        **timeline(pos, dur, live),
         "statusTone": tone,
         "statusText": text,
         "targets": [{"name": t.get("name", "?"), "selectable": bool(t.get("selectable", True))}
@@ -104,6 +107,15 @@ def describe(status):
     }
 
 
+def timeline(pos, dur, live=False):
+    """Position, progress and the two times either side of the seek bar."""
+    return {"position": pos, "duration": dur,
+            "progress": (min(pos, dur) / dur) if dur > 0 else 0.0,
+            "positionText": fmt_time(pos) if (dur or live or pos) else "",
+            "remainingText": ("−" + fmt_time(max(dur - pos, 0))) if dur > 0
+            else ("live" if live else "")}
+
+
 def _track_label(track, i):
     if isinstance(track, dict):
         for key in ("label", "title", "name", "lang"):
@@ -118,17 +130,42 @@ class PlaybackModel(QObject):
     """QML-facing playback state. Every property changes with ``changed``."""
     changed = Signal()
 
-    def __init__(self, backend, parent=None):
+    def __init__(self, backend, parent=None, clock=time.monotonic):
         super().__init__(parent)
         self._backend = backend
         self._values = describe({})
+        # The server is polled every 2 s; while playing, the clock advances
+        # every second in between, from the last reported position.
+        self._clock = clock
+        self._reported = (0, clock())
+        self._ticker = QTimer(self)
+        self._ticker.setInterval(1000)
+        self._ticker.timeout.connect(self.advance)
         self._connected = backend.connected
         backend.statusChanged.connect(self._update)
         backend.connectionChanged.connect(self._connection)
 
     def _update(self, status):
         self._values = describe(status)
+        self._reported = (self._values["position"], self._clock())
+        if self._values["playing"]:
+            self._ticker.start()
+        else:
+            self._ticker.stop()
         self.changed.emit()
+
+    def advance(self):
+        """Move the shown position on by the time since the last report."""
+        if not self._values["playing"]:
+            return
+        pos, at = self._reported
+        shown = pos + int(self._clock() - at)
+        dur = self._values["duration"]
+        if dur > 0:
+            shown = min(shown, dur)
+        if shown != self._values["position"]:
+            self._values.update(timeline(shown, dur, self._values["live"]))
+            self.changed.emit()
 
     def _connection(self, ok):
         self._connected = bool(ok)
