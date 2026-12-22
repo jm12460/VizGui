@@ -6,7 +6,45 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **A new interface (preview), opt-in with `vizgui --ui=qml`** (or
+  `VIZGUI_UI=qml`). Built with Qt Quick from the designs in `docs/design/`:
+  Home with Continue watching, Shows and Movies grids with sorting, a show
+  page with seasons and episode frames, Now playing with its controls across
+  the window, Files, Search (Ctrl+F) and Settings, with the TV remote, a
+  status card and Up next always beside them and a full-width player bar.
+  Titles read "King of the Hill · S5 E5", never the file name. It works with
+  a VizGui server or on its own, and the classic window stays the default.
+  - Settings finds and adds TVs, pairs a Vizio's remote keys, renames and
+    removes TVs, adds and removes media folders, and shows the phone
+    remote's QR code and PIN. Samsung / LG / Google TV pairing, network
+    shares and the server's folders open the classic windows.
+  - A fresh install gets first-run steps: Welcome, Pick your TV, Add your
+    media.
+  - Media keys and the desktop's media controls (MPRIS, Linux) control
+    playback and show what's playing.
+  - A show's page glows in its poster's color; Glass effects can be turned
+    off for slower computers.
+- **Episode frames.** Each episode can show a frame grabbed from its file
+  (cached; the server serves them to the desktop, for files inside its
+  sources only).
+- **Episode names from TMDB.** With a TMDB key, show pages fill in episode
+  names and descriptions where the file names have none.
+
 ### Fixed
+- **4K H.264 that only buffered never fell back to 1080p.** A 2160p H.264
+  file is sent without re-encoding, so the 1080p safety net was off and a TV
+  that can't decode it buffered until "Playback was not confirmed by the
+  receiver in time". It now retries at 1080p after verified buffering, as
+  re-encoded 4K always did.
+- **A cast restarted itself after a server restart.** A session the server
+  recovered at startup was reattached once the receiver played, even when a
+  new cast had started meanwhile, which restarted that cast from its first
+  seconds.
+- **One Pace and other arc-named fan edits** showed as one unnumbered list.
+  Each arc is now a season (Romance Dawn, Orange Town, …) in story order.
+- **Unnumbered specials** (Family Guy's Star Wars parodies) join the show's
+  Specials instead of a group called "Other".
 - **Windows: console windows flashed.** Programs VizGui runs (go-chromecast,
   ffmpeg, ffprobe, git…) opened a console window from the installed app; with
   a TV set up, the playback check made one blink every 3 seconds. Every
