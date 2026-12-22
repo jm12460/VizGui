@@ -32,64 +32,97 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 10
 
-            RowLayout {
+            // The device VizGui plays to now: a tinted row and a badge, not
+            // only the green dot.
+            Rectangle {
                 Layout.fillWidth: true
-                spacing: 10
-                StatusDot { tone: tv.playing ? "ok" : "idle" }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    Text { visible: !tv.renaming; Layout.fillWidth: true; text: tv.modelData.name; elide: Text.ElideRight
-                           color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Bold }
-                    Field {
-                        id: nameField
-                        visible: tv.renaming
+                implicitHeight: mainRow.implicitHeight + 16
+                radius: 14
+                color: tv.playing ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10) : "transparent"
+                border.color: tv.playing ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : "transparent"
+                RowLayout {
+                    id: mainRow
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: 12; anchors.rightMargin: 8
+                    spacing: 10
+                    StatusDot { tone: tv.playing ? "ok" : "idle" }
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        text: tv.modelData.name
-                        Accessible.name: "New name for " + tv.modelData.name
-                        onAccepted: { setup.rename(tv.index, text); tv.renaming = false }
-                        Keys.onEscapePressed: tv.renaming = false
+                        spacing: 2
+                        RowLayout {
+                            visible: !tv.renaming
+                            Layout.fillWidth: true
+                            spacing: 10
+                            // Its own width, cut short only when the row is too narrow.
+                            Text { text: tv.modelData.name; Layout.fillWidth: true; Layout.maximumWidth: Math.ceil(implicitWidth) + 1
+                                   elide: Text.ElideRight
+                                   color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Bold }
+                            Rectangle {
+                                id: badge
+                                visible: tv.playing
+                                implicitWidth: badgeRow.implicitWidth + 18; implicitHeight: 24; radius: 12
+                                color: Theme.accent
+                                Accessible.name: "Playing here"
+                                RowLayout {
+                                    id: badgeRow
+                                    anchors.centerIn: parent
+                                    spacing: 5
+                                    Icon { name: "check"; size: 13; color: Theme.accentInk }
+                                    Text { text: "Playing here"; color: Theme.accentInk; font.family: Theme.font
+                                           font.pixelSize: 12; font.weight: Font.ExtraBold }
+                                }
+                            }
+                        }
+                        Field {
+                            id: nameField
+                            visible: tv.renaming
+                            Layout.fillWidth: true
+                            text: tv.modelData.name
+                            Accessible.name: "New name for " + tv.modelData.name
+                            onAccepted: { setup.rename(tv.index, text); tv.renaming = false }
+                            Keys.onEscapePressed: tv.renaming = false
+                        }
+                        Text { Layout.fillWidth: true; text: tv.modelData.detail
+                               elide: Text.ElideRight; color: Theme.textDim; font.family: Theme.mono; font.pixelSize: 12 }
                     }
-                    Text { Layout.fillWidth: true; text: (tv.playing ? "Playing here · " : "") + tv.modelData.detail
-                           elide: Text.ElideRight; color: Theme.textDim; font.family: Theme.mono; font.pixelSize: 12 }
-                }
-                PillButton {
-                    visible: !list.compact && !tv.playing && !tv.renaming
-                    enabled: (playback.targets[tv.index] || {}).selectable !== false
-                    text: "Play here"; pillHeight: 38; onClicked: playback.selectTarget(tv.index)
-                }
-                PillButton {
-                    visible: tv.modelData.canPair && !tv.modelData.paired && setup.pairingIndex !== tv.index && !tv.renaming
-                    text: "Pair remote"; pillHeight: 38; enabled: !setup.busy
-                    onClicked: setup.startPairing(tv.index)
-                }
-                PillButton {
-                    visible: !list.compact && tv.modelData.paired && !tv.renaming
-                    text: "Unpair"; outlined: true; pillHeight: 38; enabled: !setup.busy
-                    onClicked: setup.forgetRemote(tv.index)
-                }
-                PillButton {
-                    visible: !list.compact && !tv.renaming && !tv.confirmRemove
-                    text: "Rename"; outlined: true; pillHeight: 38; enabled: !setup.busy
-                    onClicked: { tv.renaming = true; nameField.forceActiveFocus(); nameField.selectAll() }
-                }
-                PillButton {
-                    visible: tv.renaming
-                    text: "Save"; primary: true; pillHeight: 38
-                    onClicked: { setup.rename(tv.index, nameField.text); tv.renaming = false }
-                }
-                PillButton {
-                    visible: !list.compact && !tv.renaming
-                    text: tv.confirmRemove ? "Remove " + tv.modelData.name + "?" : "Remove"
-                    outlined: !tv.confirmRemove; pillHeight: 38; enabled: !setup.busy
-                    onClicked: tv.confirmRemove ? setup.remove(tv.index) : (tv.confirmRemove = true)
-                }
-                IconButton {
-                    visible: tv.confirmRemove || tv.renaming
-                    glyph: "close"; tip: "Cancel"; flat: true; size: 38
-                    onClicked: { tv.confirmRemove = false; tv.renaming = false }
-                }
-            }
+                    PillButton {
+                        visible: !list.compact && !tv.playing && !tv.renaming
+                        enabled: (playback.targets[tv.index] || {}).selectable !== false
+                        text: "Play here"; pillHeight: 38; onClicked: playback.selectTarget(tv.index)
+                    }
+                    PillButton {
+                        visible: tv.modelData.canPair && !tv.modelData.paired && setup.pairingIndex !== tv.index && !tv.renaming
+                        text: "Pair remote"; pillHeight: 38; enabled: !setup.busy
+                        onClicked: setup.startPairing(tv.index)
+                    }
+                    PillButton {
+                        visible: !list.compact && tv.modelData.paired && !tv.renaming
+                        text: "Unpair"; outlined: true; pillHeight: 38; enabled: !setup.busy
+                        onClicked: setup.forgetRemote(tv.index)
+                    }
+                    PillButton {
+                        visible: !list.compact && !tv.renaming && !tv.confirmRemove
+                        text: "Rename"; outlined: true; pillHeight: 38; enabled: !setup.busy
+                        onClicked: { tv.renaming = true; nameField.forceActiveFocus(); nameField.selectAll() }
+                    }
+                    PillButton {
+                        visible: tv.renaming
+                        text: "Save"; primary: true; pillHeight: 38
+                        onClicked: { setup.rename(tv.index, nameField.text); tv.renaming = false }
+                    }
+                    PillButton {
+                        visible: !list.compact && !tv.renaming
+                        text: tv.confirmRemove ? "Remove " + tv.modelData.name + "?" : "Remove"
+                        outlined: !tv.confirmRemove; pillHeight: 38; enabled: !setup.busy
+                        onClicked: tv.confirmRemove ? setup.remove(tv.index) : (tv.confirmRemove = true)
+                    }
+                    IconButton {
+                        visible: tv.confirmRemove || tv.renaming
+                        glyph: "close"; tip: "Cancel"; flat: true; size: 38
+                        onClicked: { tv.confirmRemove = false; tv.renaming = false }
+                    }
+                }            }
 
             // Vizio pairing: the TV shows a code, typed here.
             RowLayout {
