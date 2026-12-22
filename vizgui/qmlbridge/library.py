@@ -301,6 +301,19 @@ class LibraryModel(QObject):
                 self.showChanged.emit()
         self._run(work, done)
 
+    @Slot(str, result=str)
+    def artFor(self, title):
+        """The poster of the library show or movie called ``title`` (what's
+        playing, read from its file name), or "" when none matches."""
+        from ..library import _norm
+        want = _norm(title or "")
+        if not want:
+            return ""
+        for item in self._data.get("shows", []) + self._data.get("movies", []):
+            if _norm(item.get("title", "")) == want:
+                return item.get("art", "")
+        return ""
+
     @Slot(str, result="QVariantList")
     def upNextAfter(self, file_name, count=3):
         """The open show's episodes after the one named ``file_name``."""

@@ -579,3 +579,14 @@ def test_interface_choice_is_saved(monkeypatch, tmp_path):
     assert appearance.set_interface("classic") and appearance.interface() == "classic"
     appearance.set_interface("anything")
     assert appearance.interface() == "new"
+
+
+def test_art_for_what_is_playing_matches_the_library_title():
+    model = qlib.LibraryModel(SyncProvider(overview={"ok": True, "continue": [], "movies": [
+        {"key": "m1", "kind": "movie", "title": "Office Space", "path": "/m/os.mkv"}],
+        "shows": [{"key": "s1", "kind": "show", "title": "Family Guy", "next": None}]}), run=sync)
+    model.reload()
+    assert model.artFor("Family Guy") == "image://art/s1"
+    assert model.artFor("family guy") == "image://art/s1"         # as read from a file name
+    assert model.artFor("Office Space") == "image://art/m1"
+    assert model.artFor("Unknown Show") == "" and model.artFor("") == ""

@@ -29,7 +29,7 @@ Rectangle {
             RowLayout {
                 anchors.fill: parent
                 spacing: 12
-                Rectangle { width: 52; height: 52; radius: 14; color: Theme.glowA }
+                NowArt { width: 52; height: 52; radius: 14 }
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
