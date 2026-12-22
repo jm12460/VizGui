@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-21
+
 ### Fixed
 - **A colored square instead of artwork** next to what's playing (player bar
   and Now playing). It now shows the show's or movie's poster, or a TV icon
@@ -778,7 +780,8 @@ First tagged release.
   are additive rather than rewrites.
 - Pure-logic test suite (85 tests, no GUI/network/hardware).
 
-[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/jm12460/VizGui/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/jm12460/VizGui/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/jm12460/VizGui/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/jm12460/VizGui/compare/v0.6.0...v0.6.1
