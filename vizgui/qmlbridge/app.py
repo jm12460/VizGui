@@ -15,6 +15,7 @@ from .notices import NoticesModel
 from .phone import PhoneModel, QrProvider
 from .playback import PlaybackModel
 from .recent import RecentModel
+from .server import ServerModel
 from .server_sources import ServerSourcesModel
 from .settings import SettingsModel
 from .setup import SetupModel
@@ -29,6 +30,15 @@ def tv_health(status):
     if not status.get("tv_keys", bool(status.get("tv"))):
         return "none"
     return "off" if "unreachable" in (status.get("tv") or "").lower() else "ok"
+
+
+def load_fonts(qml_dir=QML_DIR):
+    """Manrope (SIL Open Font License, vizgui/qml/fonts), the typeface of the
+    designs; Theme falls back to a system font when it's missing."""
+    from PySide6.QtGui import QFontDatabase
+    for path in sorted((qml_dir / "fonts").glob("*.ttf")):
+        if QFontDatabase.addApplicationFont(str(path)) < 0:
+            log.warning("couldn't load the font %s", path.name)
 
 
 class AppState(QObject):
@@ -76,6 +86,7 @@ class QmlInterface(QObject):
         self.setup = SetupModel(backend, self, flows=self.flows)
         self.server_sources = ServerSourcesModel(backend, self.flows, self)
         self.diagnostics = DiagnosticsModel(backend, self)
+        self.server = ServerModel(backend, self.flows, self)
         self.phone = PhoneModel(backend, self)
         self.notices = NoticesModel(backend, self.playback, self)
         self.recent = RecentModel(backend, self)
@@ -83,16 +94,16 @@ class QmlInterface(QObject):
         self.notices.restartRequested.connect(self.restart)
         self.setup.saved.connect(self.library.reload)
         self.setup.saved.connect(self.files.reload)
-        self.settings.saved.connect(self.setup.load)
-        self.settings.saved.connect(self.library.reload)
         self.settings.restartRequested.connect(lambda: self.restart())
-        self.settings.saved.connect(self.files.reload)
+        self.server_sources.saved.connect(self.library.reload)
+        self.server_sources.saved.connect(self.files.reload)
         self.engine.addImageProvider("art", ArtProvider(backend.provider()))
         self.engine.addImageProvider("noise", NoiseProvider())
         self.engine.addImageProvider("qr", QrProvider())
         self.engine.addImageProvider("still", StillProvider(backend.provider()))
         self.state = AppState(settings, self, first_run=first_run)
-        self.schema = settings_rows.model(self.playback, self.state, self.settings, self.phone, self)
+        self.schema = settings_rows.model(self.playback, self.state, self.settings, self.phone,
+                                          self.setup, self.server, self)
 
         backend.message.connect(self.status.add)
         backend.connectionChanged.connect(self.status.set_server)
@@ -114,6 +125,7 @@ class QmlInterface(QObject):
         ctx.setContextProperty("flow", self.flows)
         ctx.setContextProperty("serverSources", self.server_sources)
         ctx.setContextProperty("diagnostics", self.diagnostics)
+        ctx.setContextProperty("serverSetup", self.server)
         ctx.setContextProperty("phone", self.phone)
         ctx.setContextProperty("notices", self.notices)
         ctx.setContextProperty("recent", self.recent)
@@ -122,12 +134,7 @@ class QmlInterface(QObject):
         self.qml_dir = Path(qml_dir)
 
     def _load_fonts(self):
-        """Manrope (SIL Open Font License, vizgui/qml/fonts), the typeface of
-        the designs; Theme falls back to a system font when it's missing."""
-        from PySide6.QtGui import QFontDatabase
-        for path in sorted((self.qml_dir / "fonts").glob("*.ttf")):
-            if QFontDatabase.addApplicationFont(str(path)) < 0:
-                log.warning("couldn't load the font %s", path.name)
+        load_fonts(self.qml_dir)
 
     def load(self):
         self._load_fonts()

@@ -772,22 +772,8 @@ class SetupDialog(QDialog):
 
     def _pair_remote(self, host, port, pin):
         def work():
-            from ..server_client import ServerClient, remember_remote
-            client = ServerClient(host=host, port=port, token="")
-            try:
-                result = client.secure_pair("pin", pin)
-                if result.get("ok") is not True:
-                    from ..attempts import wait_text
-                    return {"ok": False, "error": (
-                        f"Too many wrong PINs. Try again in {wait_text(result.get('retry_after'))}, "
-                        "or make a new PIN on the server." if result.get("locked")
-                        else result.get("error") or "That PIN is not right.")}
-                if client.status().get("ok") is not True:
-                    return {"ok": False, "error": "The server did not accept the pairing."}
-                remember_remote(client)
-                return {"ok": True}
-            except Exception as exc:
-                return {"ok": False, "error": str(exc) or "Could not reach the server"}
+            from ..setupflows.server import pair_remote
+            return pair_remote(host, port, pin)
 
         def done(result):
             if getattr(self, "_popup_closed", False):

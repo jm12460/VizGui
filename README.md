@@ -135,10 +135,9 @@ media folders. No config files to edit by hand. Everything is in **Settings**
 
 VizGui 0.8 has a redesigned window. The previous one is still there: Settings
 → Appearance → **Switch to classic** (and back from its Setup → Appearance), or
-`viz-gui --ui=classic` for one start. A few settings (the server,
-diagnostics) still open the classic Setup window from Settings while they're
-rebuilt. **Find a setting**
-at the top of Settings searches all of them.
+`viz-gui --ui=classic` for one start. Everything is in Settings itself (pairing
+and other step-by-step setups open their own small window), and **Find a
+setting** at the top searches all of it.
 
 ## Features
 
@@ -297,19 +296,22 @@ Ideas are welcome as a feature request. Beta testers: see
 
 VizGui can also run as a background server that keeps casting without a
 window, on an always-on PC. Set up a TV and the phone remote in the desktop app
-first, then use **Setup → Server → Install and start** (Settings → Server and
-phone → **Server**). It installs a systemd *user* service (no root) with
-Restart, Stop/Start and Remove; a service file you wrote yourself is never
-replaced without asking. Updating VizGui restarts the server only when it
+first, then use Settings → Server and phone → **Background server → Install and
+start** (classic window: Setup → Server). It installs a systemd *user* service
+(no root) with Start/Stop, Restart and Remove; a service file you wrote
+yourself is never replaced without asking. Updating VizGui restarts the server only when it
 isn't playing anything. Manual setup: `python -m vizgui.server`.
 
-When a server is running, the desktop asks whether to **Connect to Server**
-(browse and control the server's playback) or **Run Standalone**.
+When a server is running, the desktop asks whether to **Connect to the
+server** (browse and control the server's playback) or **Run standalone**.
+**Remember my choice** skips the question next time; change it in Settings →
+Server and phone → **When a VizGui server is running**.
 
-A desktop on **another computer** pairs with the server's phone PIN (Setup →
-Server → Connect to a server on another computer…), then enters the server's
-**admin code**, shown only on the server machine, to manage sources, TVs and
-pairing. It talks to the server over an encrypted port (8951 by default; open
+A desktop on **another computer** pairs with the server's phone PIN (Settings →
+Server and phone → **Server on another computer → Connect**), then enters the
+server's **admin code** (Settings → Server and phone → **Manage this server**),
+shown only on the server machine under **Admin code**, to manage sources, TVs
+and pairing. It talks to the server over an encrypted port (8951 by default; open
 it along with 8950 in the server's firewall).
 
 See [server setup and recovery](docs/SERVER_SETUP.md) for everything else:

@@ -33,6 +33,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   can be read, copied or saved as a file; **Open logs folder**. Connected,
   the server's TVs are checked from here and the window says its folders
   are checked on the server.
+- **The server in Settings → Server and phone**: the **background server**
+  (Install and start, Start/Stop, Restart, Remove; anything that would stop
+  playback asks first), its **admin code** (Show, New code; only on the
+  server's computer), **Server on another computer** (Connect with its
+  phone PIN, Forget), **Manage this server** (enter a remote server's admin
+  code, once), **Play VLC on the server computer**, and the **TMDB key**
+  (this PC's or the server's). Nothing in the new interface opens the
+  classic Setup window any more.
+- **The "a server is running" question in the new style**, with **Remember
+  my choice**; change it later in Settings → Server and phone → **When a
+  VizGui server is running** (Ask each time, Connect, Run standalone).
 - **Find a setting**: a search box at the top of Settings narrows it to the
   rows and sections that match (try "wayland", "pin" or "pair"); the
   section list follows.

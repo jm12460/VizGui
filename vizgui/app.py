@@ -42,6 +42,13 @@ def _start_qml(app, backend, first_run=False):
     return interface
 
 
+def _ask_startup(app, where, done):
+    """The new-style "a server is running" question; False if it couldn't
+    load (the caller asks with the classic box)."""
+    from .qmlbridge.startup import ask
+    return ask(app, where, done) is not None
+
+
 def main():
     from .appearance import apply_startup
     apply_startup()
@@ -85,23 +92,9 @@ def main():
             where = f"The VizGui server at {remote.host} is available."
 
     if connected:
-        choice = QMessageBox()
-        choice.setWindowTitle("VizGui Server Detected")
-        choice.setText(
-            f"{where}\n\n"
-            "Connect to its playback session?"
-        )
-        connect_button = choice.addButton(
-            "Connect to Server", QMessageBox.AcceptRole
-        )
-        standalone_button = choice.addButton(
-            "Run Standalone", QMessageBox.ActionRole
-        )
-        choice.addButton("Quit", QMessageBox.RejectRole)
-
-        def selected(_):
-            button = choice.clickedButton()
-            if button is connect_button:
+        def proceed(kind):
+            """Open the main window for the answer: "connect", "standalone" or "quit"."""
+            if kind == "connect":
                 from .remote_controller import RemoteController
                 controller = RemoteController(client)
                 if use_qml:
@@ -109,7 +102,7 @@ def main():
                     if _start_qml(app, RemoteBackend(controller)) is not None:
                         return
                 window = MainWindow(remote_controller=controller)
-            elif button is standalone_button:
+            elif kind == "standalone":
                 if use_qml:
                     # The server owns the TV; this app plays on this PC only
                     # and shows what the TV is doing (as the classic window does).
@@ -123,7 +116,31 @@ def main():
             app._main_window = window
             window.show()
 
-        show_dialog(choice, selected)
+        from .appearance import startup_choice
+        remembered = startup_choice()            # Settings → Server and phone
+        if remembered in ("connect", "standalone"):
+            proceed(remembered)
+        elif not (use_qml and _ask_startup(app, where, proceed)):
+            choice = QMessageBox()
+            choice.setWindowTitle("VizGui Server Detected")
+            choice.setText(
+                f"{where}\n\n"
+                "Connect to its playback session?"
+            )
+            connect_button = choice.addButton(
+                "Connect to Server", QMessageBox.AcceptRole
+            )
+            standalone_button = choice.addButton(
+                "Run Standalone", QMessageBox.ActionRole
+            )
+            choice.addButton("Quit", QMessageBox.RejectRole)
+
+            def selected(_):
+                button = choice.clickedButton()
+                proceed("connect" if button is connect_button
+                        else "standalone" if button is standalone_button else "quit")
+
+            show_dialog(choice, selected)
     else:
         if use_qml:
             from .qmlbridge.backend import EngineBackend

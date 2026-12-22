@@ -15,7 +15,7 @@ Item {
     onVisibleChanged: {
         if (visible && !setup.loaded && !setup.busy) setup.load()
         if (visible && settings.connected && !serverSources.busy) serverSources.load()
-        if (visible) { phone.loadDevices(); phone.loadFirewall() }
+        if (visible) { phone.loadDevices(); phone.loadFirewall(); serverSetup.refresh(); serverSetup.loadAdminCode() }
         if (!visible) { phone.stopWatching(); pairing.open = false }
     }
 
@@ -451,13 +451,109 @@ Item {
                                  onClicked: device.confirmRemove = false }
                 }
             }
+            Divider { visible: server.full }
             Row_ {
-                shown: !settings.connected
-                keywords: "background service systemd headless"
-                title: "Run as a server"
-                detail: "Keep VizGui casting in the background, even with this window closed."
-                PillButton { text: "Server"; pillHeight: 40; onClicked: settings.openSetup("server") }
+                id: backgroundRow
+                shown: serverSetup.supported || serverSetup.remote || serverSetup.installed
+                title: "Background server"
+                keywords: "run as a server service systemd headless install start stop restart remove login"
+                detail: serverSetup.serviceText + (serverSetup.note ? "  " + serverSetup.note : "")
+                        + (serverSetup.remote ? "" : "\nKeeps casting with this window closed and serves the phone remote.")
+                BusyIndicator { visible: serverSetup.busy; running: visible; implicitWidth: 28; implicitHeight: 28 }
             }
+            // Actions; anything that interrupts playback asks first.
+            Flow {
+                id: serviceButtons
+                property string confirming: ""
+                readonly property var questions: ({
+                    "stop": "Stop the server? Anything it's playing stops.",
+                    "restart": "Restart the server? Anything it's playing stops.",
+                    "remove": "Stop the server and remove it from your login? Settings, library and history are kept.",
+                    "install": "Reinstall? The server restarts and anything it's playing stops." })
+                visible: backgroundRow.visible && !serverSetup.remote && serverSetup.supported
+                Layout.fillWidth: true
+                spacing: 8
+                function act(what) {
+                    confirming = ""
+                    if (what === "install") serverSetup.install()
+                    else if (what === "remove") serverSetup.remove()
+                    else serverSetup.control(what)
+                }
+                Text { visible: serviceButtons.confirming !== ""; text: serviceButtons.questions[serviceButtons.confirming] || ""
+                       color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 13; height: 38
+                       verticalAlignment: Text.AlignVCenter }
+                PillButton { visible: serviceButtons.confirming !== ""; text: "Yes"; primary: true; pillHeight: 38
+                             onClicked: serviceButtons.act(serviceButtons.confirming) }
+                PillButton { visible: serviceButtons.confirming !== ""; text: "Cancel"; outlined: true; pillHeight: 38
+                             onClicked: serviceButtons.confirming = "" }
+                PillButton { visible: serviceButtons.confirming === ""; text: serverSetup.installLabel
+                             primary: !serverSetup.installed; outlined: serverSetup.installed; pillHeight: 38
+                             enabled: !serverSetup.busy
+                             onClicked: serverSetup.running ? serviceButtons.confirming = "install" : serverSetup.install() }
+                PillButton { visible: serviceButtons.confirming === "" && serverSetup.installed
+                             text: serverSetup.running ? "Stop" : "Start"; outlined: true; pillHeight: 38
+                             enabled: !serverSetup.busy
+                             onClicked: serverSetup.running ? serviceButtons.confirming = "stop" : serverSetup.control("start") }
+                PillButton { visible: serviceButtons.confirming === "" && serverSetup.installed && serverSetup.running
+                             text: "Restart"; outlined: true; pillHeight: 38; enabled: !serverSetup.busy
+                             onClicked: serviceButtons.confirming = "restart" }
+                PillButton { visible: serviceButtons.confirming === "" && serverSetup.installed
+                             text: "Remove"; outlined: true; pillHeight: 38; enabled: !serverSetup.busy
+                             onClicked: serviceButtons.confirming = "remove" }
+            }
+            Row_ {
+                id: adminRow
+                property bool reveal: false
+                property bool confirmNew: false
+                shown: !serverSetup.remote && (settings.connected || serverSetup.installed)
+                title: "Admin code"
+                keywords: "other computers manage pair desktop"
+                detail: serverSetup.adminNote || (adminRow.confirmNew
+                        ? "Make a new code? Other computers that manage this server enter it again."
+                        : "Another computer enters this once to manage this server. It's only ever shown here.")
+                Text { visible: serverSetup.adminCode !== "" && !adminRow.confirmNew
+                       text: adminRow.reveal ? serverSetup.adminCode : "••••-••••"
+                       color: Theme.text; font.family: Theme.mono; font.pixelSize: 16; font.weight: Font.Bold }
+                PillButton { visible: serverSetup.adminCode !== "" && !adminRow.confirmNew
+                             text: adminRow.reveal ? "Hide" : "Show"; outlined: true; pillHeight: 38
+                             onClicked: adminRow.reveal = !adminRow.reveal }
+                PillButton { visible: serverSetup.adminCode !== ""
+                             text: adminRow.confirmNew ? "Make a new code" : "New code"
+                             primary: adminRow.confirmNew; outlined: !adminRow.confirmNew; pillHeight: 38
+                             onClicked: adminRow.confirmNew ? (serverSetup.newAdminCode(), adminRow.confirmNew = false)
+                                                            : (adminRow.confirmNew = true) }
+                IconButton { visible: adminRow.confirmNew; glyph: "close"; tip: "Cancel"; flat: true; size: 38
+                             onClicked: adminRow.confirmNew = false }
+            }
+            Row_ {
+                shown: serverSetup.needsAdmin
+                title: "Manage this server"
+                keywords: "admin code remote another computer"
+                detail: "It's on another computer. Enter its admin code once to change its TVs, folders and pairing from here."
+                PillButton { text: "Enter admin code"; primary: true; pillHeight: 40; enabled: !flow.active
+                             onClicked: serverSetup.enterAdminCode() }
+            }
+            Row_ {
+                id: remoteRow
+                property bool confirmForget: false
+                shown: !settings.connected || serverSetup.savedRemote !== ""
+                title: "Server on another computer"
+                keywords: "remote connect pair pin another computer forget"
+                detail: remoteRow.confirmForget ? "Forget " + serverSetup.savedRemote + "? You can connect again with its PIN."
+                        : serverSetup.savedRemote ? "Saved: " + serverSetup.savedRemote + ". VizGui offers it when it starts."
+                        : "Use a VizGui server running on another computer, with its phone PIN."
+                PillButton { visible: !remoteRow.confirmForget; text: serverSetup.savedRemote ? "Connect another" : "Connect"
+                             outlined: serverSetup.savedRemote !== ""; pillHeight: 38; enabled: !flow.active
+                             onClicked: serverSetup.connectRemote() }
+                PillButton { visible: serverSetup.savedRemote !== ""
+                             text: remoteRow.confirmForget ? "Forget it" : "Forget"
+                             primary: remoteRow.confirmForget; outlined: !remoteRow.confirmForget; pillHeight: 38
+                             onClicked: remoteRow.confirmForget ? (serverSetup.forgetRemote(), remoteRow.confirmForget = false)
+                                                                : (remoteRow.confirmForget = true) }
+                IconButton { visible: remoteRow.confirmForget; glyph: "close"; tip: "Cancel"; flat: true; size: 38
+                             onClicked: remoteRow.confirmForget = false }
+            }
+            DataRows { section: "background" }
         }
 
         Section {
@@ -471,12 +567,7 @@ Item {
             id: librarySection
             glyph: "layers"
             title: "Library"
-            Row_ {
-                title: "Posters and show details from TMDB"
-                keywords: "api key artwork"
-                detail: "With a free TMDB key, shows and movies get their real posters, names and descriptions."
-                PillButton { text: "TMDB key"; pillHeight: 40; onClicked: settings.openSetup("library") }
-            }
+            DataRows { section: "library" }
             Row_ {
                 title: "Rescan the library"
                 keywords: "refresh scan new files"

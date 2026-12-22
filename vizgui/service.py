@@ -238,9 +238,9 @@ def status(run=subprocess.run):
 def ready(cfg):
     """(ok, reason): the server needs the phone remote on and a TV to cast to."""
     if not (cfg.get("web") or {}).get("enabled", True):
-        return False, "Turn on the phone remote first (Phone Remote tab)."
+        return False, "Turn on the phone remote first (Settings → Server and phone)."
     if not any(t.get("type") == "cast" for t in cfg.get("targets", [])):
-        return False, "Add a Chromecast or SmartCast TV first (Playback targets tab)."
+        return False, "Add a Chromecast or SmartCast TV first (Settings → TVs)."
     return True, ""
 
 

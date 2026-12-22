@@ -86,6 +86,75 @@ class SetupModel(QObject):
     hasVlc = Property(bool, lambda self: any(t.get("type") == "vlc" for t in self._targets),
                       notify=changed)
 
+    def _server_vlc(self):
+        if self._backend.mode == "connected":
+            return bool(self._server and self._server[3])
+        from .. import config
+        return (config.CFG.get("server") or {}).get("vlc") is True
+
+    serverVlc = Property(bool, _server_vlc, notify=changed)
+
+    def _tmdb_key(self):
+        if self._backend.mode == "connected":
+            return self._server[2] if self._server else ""
+        from .. import config
+        return str((config.CFG.get("library") or {}).get("tmdb_key", ""))
+
+    tmdbKey = Property(str, _tmdb_key, notify=changed)
+
+    @Slot(str)
+    def setTmdbKey(self, key):
+        """The TMDB key for posters and names (this PC's, or the server's)."""
+        key = (key or "").strip()
+        if key == self._tmdb_key():
+            return
+        if self._backend.mode == "connected":
+            if self._server is None:
+                self._say("The server's settings aren't loaded yet")
+                return
+            server, revision, _, server_vlc = self._server
+            self._server = (server, revision, key, server_vlc)
+            self._commit(self._targets, "Saved the TMDB key. Posters fill in as the library rescans.")
+            return
+        from .. import artwork, config, devices
+        from ..config import save_config
+        try:
+            with devices.locked():
+                updated = deepcopy(config.CFG)
+                updated.setdefault("library", {})["tmdb_key"] = key
+                (self._save_config or save_config)(updated)
+                config.CFG = updated
+        except Exception as exc:                     # noqa: BLE001 - shown to the user
+            self._say(f"Couldn't save: {exc}")
+            return
+        artwork.forget_misses()                      # look again with the new key
+        self._say("Saved the TMDB key. Posters fill in as the library rescans.")
+
+    @Slot(bool)
+    def setServerVlc(self, on):
+        """A VLC target on the server's computer (from its next restart)."""
+        on = bool(on)
+        if self._backend.mode == "connected":
+            if self._server is None:
+                self._say("The server's settings aren't loaded yet")
+                return
+            server, revision, tmdb_key, _ = self._server
+            self._server = (server, revision, tmdb_key, on)
+            self._commit(self._targets, "Saved. It applies when the server restarts.")
+            return
+        from .. import config, devices
+        from ..config import save_config
+        try:
+            with devices.locked():
+                updated = deepcopy(config.CFG)
+                updated.setdefault("server", {})["vlc"] = on
+                (self._save_config or save_config)(updated)
+                config.CFG = updated
+        except Exception as exc:                     # noqa: BLE001 - shown to the user
+            self._say(f"Couldn't save: {exc}")
+            return
+        self._say("Saved. It applies when the server restarts.")
+
     def _say(self, text):
         self._status = text
         self.changed.emit()
