@@ -5,14 +5,14 @@ import "."
 AbstractButton {
     id: toggle
     property string label: ""
-    signal toggled(bool on)
+    // AbstractButton's own toggled() fires on a user click; read `checked` in
+    // onToggled. (Redeclaring toggled(bool) is an invalid override on Qt 6.11.)
     checkable: true
     implicitWidth: 46
     implicitHeight: 28
     Accessible.role: Accessible.CheckBox
     Accessible.name: label
     Accessible.checked: checked
-    onClicked: toggled(checked)
     background: Rectangle {
         radius: 14
         color: toggle.checked ? Theme.accent : Qt.rgba(1, 1, 1, 0.18)

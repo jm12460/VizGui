@@ -136,6 +136,39 @@ def test_glass_switch_reaches_the_theme(interface):
     assert ui.state.glass is False and warnings == []
 
 
+def _toggle(root, label):
+    from PySide6.QtCore import QObject
+    for obj in root.findChildren(QObject):
+        if obj.property("label") == label and obj.property("checkable"):
+            return obj
+    raise AssertionError(f"no switch labelled {label!r}")
+
+
+def test_clicking_a_switch_sends_its_new_state(interface):
+    from PySide6.QtCore import QMetaObject
+    ui, root, warnings = interface
+    root.setProperty("page", "settings")
+    settle(100)
+    glass = _toggle(root, "Glass effects")
+    assert glass.property("checked") is True
+    QMetaObject.invokeMethod(glass, "click")        # as a user click: toggles, then toggled()
+    settle()
+    assert ui.state.glass is False
+    QMetaObject.invokeMethod(glass, "click")
+    settle()
+    assert ui.state.glass is True and warnings == []
+
+
+def test_switch_does_not_redeclare_the_buttons_own_signals():
+    # AbstractButton already has toggled()/clicked(); redeclaring one is an
+    # "invalid override" on Qt 6.11 (the Flatpak's runtime) and the handlers
+    # then get no value, though newer Qt accepts it silently.
+    import re
+    from pathlib import Path
+    qml = (Path(vizapp.__file__).parent / "qml" / "Toggle.qml").read_text()
+    assert not re.search(r"^\s*signal\s+(toggled|clicked|pressed|released)\b", qml, re.M)
+
+
 @pytest.mark.parametrize("argv,env,chosen,expected", [
     ([], {}, "new", True),                              # the default
     ([], {}, "classic", False),                         # chosen in Settings
