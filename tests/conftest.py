@@ -13,6 +13,10 @@ os.environ["XDG_CACHE_HOME"] = os.path.join(_ISOLATED, "cache")
 os.environ["XDG_CONFIG_HOME"] = os.path.join(_ISOLATED, "config")
 # The QML interface never registers a media player on the desktop's bus.
 os.environ["VIZGUI_NO_MPRIS"] = "1"
+# Never open real windows: desktops export QT_QPA_PLATFORM (e.g. "wayland;xcb"),
+# and the tests' own os.environ.setdefault() calls would keep it. Set
+# VIZGUI_TEST_QPA (e.g. to "wayland") to watch the windows on purpose.
+os.environ["QT_QPA_PLATFORM"] = os.environ.get("VIZGUI_TEST_QPA") or "offscreen"
 atexit.register(shutil.rmtree, _ISOLATED, True)
 
 

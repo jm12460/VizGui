@@ -6,7 +6,6 @@ completion back to the owner thread. No Qt event loop or QApplication required.
 """
 import argparse
 import errno
-import secrets
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import logging

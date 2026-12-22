@@ -13,7 +13,7 @@ from PySide6.QtCore import QEvent, QEventLoop, Qt, QTimer
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QApplication, QCheckBox, QPushButton, QStyleFactory, QTabBar,
-                               QTabWidget, QWidget, QVBoxLayout)
+                               QTabWidget)
 
 from vizgui import config
 from vizgui.engine import Engine

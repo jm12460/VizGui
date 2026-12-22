@@ -173,13 +173,6 @@ def _decorate(base, pct=0.0, check=False):
     return pm
 
 
-def episode_label(ep):
-    if not ep:
-        return ""
-    title = ep.get("title") or ""
-    return ep["label"] + (f" · {title}" if title and title != ep["label"] else "")
-
-
 class PosterModel(QAbstractListModel):
     """One section's tiles. Posters are drawn only when Qt asks for a visible
     tile, so a library of thousands costs no more than the screen shows."""

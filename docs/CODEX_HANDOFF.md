@@ -1,6 +1,6 @@
 # VizGui — Development handoff
 
-**Snapshot: 2026-12-21.** Treat the current source, Git history, tests, and
+**Snapshot: 2026-12-22.** Treat the current source, Git history, tests, and
 `AGENTS.md` as authoritative if this handoff becomes stale. This is a concise
 project summary, not a release note.
 
@@ -34,6 +34,35 @@ for desktops on other computers, volume keys for every target, update notices,
 Copy diagnostics, a faster Library for big collections, a Flatpak build, and
 live transcoding without a bash script. v0.5.0 (2026-12-09) brought the
 Library and connected-mode Setup. Linux is the supported platform.
+
+Unreleased on `main` (for 0.9.0): every setting the classic Setup window had
+is native in the new interface's Settings, and nothing there opens the classic
+window any more. How it's built:
+
+- `vizgui/setupflows/`: multi-step setup with no interface code. A flow is a
+  generator that yields `Ask` (a question, text field or choices), `Form`
+  (several `Field`s) and `Work` (a slow call the driver runs off the UI
+  thread, sending back its result or throwing its exception in), and ends with
+  `Done(result)` or `Failed`. `run_sync` drives one in tests. Modules:
+  `tvpairing` (Vizio, Samsung, LG, Google TV), `airplay`, `shares`, `phone`,
+  `server` (service summary, pairing with another computer's server, admin
+  codes), `diagnostics`. The classic window uses their helpers too, so the
+  logic exists once.
+- `vizgui/qmlbridge/flows.py` (`FlowModel`) runs any flow for `FlowWindow.qml`;
+  every extra window builds on `AppWindow.qml` (dialog, ground colour, an arrow
+  cursor everywhere, for Hyprland).
+- Simple settings are data: `qmlbridge/schema.py` (`Setting`: toggle, choice,
+  text or buttons) and `qmlbridge/settings_rows.py` (the entries), drawn by
+  `SettingsPage.qml`'s `DataRow` and searched by its Find box.
+- Models per area: `setup` (TVs, this PC's folders and shares, VLC on the
+  server, TMDB key), `server_sources` (a connected server's sources),
+  `phone` (pairing, port, firewall, devices), `server` (background service,
+  admin code, other computers' servers), `diagnostics`, `startup` (the "a
+  server is running" question, `StartupWindow.qml`, remembered in appearance
+  `startup_choice`).
+
+Left before the classic interface can be removed: the config-error dialog
+(`app.config_error_dialog`) is still a widgets dialog.
 
 Branches: `main` holds everything that works and is what the installed app and
 headless server run. `dev` is `main` plus one commit of experimental test
@@ -83,7 +112,7 @@ hasn't run on a Windows 11 PC, a Mac or a real NAS
 
 ## Verification and open checks
 
-The isolated clone's full test run of `main` passed 1493 tests on 2026-12-21;
+The isolated clone's full test run of `main` passed 1557 tests on 2026-12-22;
 the count is also recorded in
 [`ROADMAP.md`](../ROADMAP.md). Automated tests use mocks and temporary state;
 they do not validate TV firmware or codecs. See

@@ -12,7 +12,6 @@ from PySide6.QtWidgets import QCheckBox, QProxyStyle, QPushButton, QStyle
 
 ACCENT = "#3f7bff"       # progress, focus rings, selected-tab text
 ACCENT_BG = "#2d66e3"    # fills behind white text (buttons, selections)
-FOCUS = "#8fb0ff"        # focus ring on accent-filled controls
 
 QSS = """
 * { font-family: "Inter", "SF Pro Text", "Segoe UI", "Noto Sans", "DejaVu Sans", sans-serif; }

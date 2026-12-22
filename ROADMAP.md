@@ -10,8 +10,8 @@ streaming-style Library, an optional headless server, connected GUI with full Se
 keys for Vizio, Samsung, LG and Google TV, an encrypted link for desktops on
 other computers, a Flatpak (signed repository on GitHub Pages), an
 experimental Windows installer, and experimental native SMB mounting on
-Windows and macOS (checked on GitHub's runners). `main` has **1493 passing
-tests** (full isolated run: 2026-12-21), covering the Library scanner and API, reconnect,
+Windows and macOS (checked on GitHub's runners). `main` has **1557 passing
+tests** (full isolated run: 2026-12-22), covering the Library scanner and API, reconnect,
 interrupted-playback recovery, playback-request feedback, HDR tone mapping,
 guarded 4K compatibility fallback, SPAKE2 pairing, and the TV remote protocols
 (against fake TVs). The `dev` branch is `main` plus experimental
@@ -287,6 +287,26 @@ to fill. Real-hardware testing is the remaining unknown.
 **Risk:** medium — signing/notarization is bureaucracy more than code.
 
 ---
+
+## The new interface (0.8 → 1.0)
+
+- [x] **Redesigned interface** (Qt Quick), the default since v0.8.0, with the
+      classic window one switch away.
+- [x] **Every setting native** (unreleased, for 0.9.0): TV remote-key pairing
+      for every brand, AirPlay, network shares, a connected server's folders,
+      the phone remote's port / firewall / paired devices, Diagnostics, the
+      background server, admin codes, servers on other computers, the TMDB
+      key and the startup question, in Settings or its own small windows,
+      with **Find a setting**.
+- [ ] **Config-error dialog** in the new style (the last widgets dialog the
+      new interface can show).
+- [ ] **Server-side Test connection**: today a connected desktop checks the
+      server's TVs from here and notes that its folders aren't checked
+      (the server's admin requests time out before a share check can).
+- [ ] **Mini player.**
+- [ ] **Retire the classic interface** (`vizgui/ui/`, Switch to classic,
+      `--ui=classic`) once the new one has been in daily use for a while,
+      e.g. at 1.0.
 
 ## Polish & adoption (ongoing)
 

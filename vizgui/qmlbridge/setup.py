@@ -1,12 +1,12 @@
-"""Native TV and media-folder setup for QML: find and add TVs, pair their
-remote keys (any brand, in the flow window: vizgui.setupflows.tvpairing),
-rename and remove TVs, add and remove local media folders.
+"""TVs and this computer's media for QML: find and add TVs, pair their remote
+keys (any brand) and add AirPlay TVs in the flow window (vizgui.setupflows),
+rename and remove TVs; add and remove local folders, add and edit network
+shares; VLC on the server and the TMDB key.
 
 Every change is saved at once (no separate Save step): to config.json in
 standalone mode, to the server's settings (setup_save, the same action the
-classic Setup window uses) when connected. The flows not rebuilt yet
-(AirPlay, network shares, the server's folders) stay in the classic windows,
-opened from Settings."""
+classic Setup window uses) when connected. A connected server's folders are
+qmlbridge.server_sources."""
 import os
 from copy import deepcopy
 

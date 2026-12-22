@@ -4,7 +4,6 @@
 Everything runs in a disposable HOME with an allowlisted PATH: package
 managers, sudo, curl, systemctl and uname are fakes that log their calls.
 """
-import os
 import shutil
 import subprocess
 from pathlib import Path

@@ -1,7 +1,6 @@
 """HDR sources: detection, tone mapping to SDR, and filter ordering."""
 import json
 import logging
-import os
 import shlex
 import shutil
 import subprocess

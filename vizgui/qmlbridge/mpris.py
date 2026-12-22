@@ -135,8 +135,6 @@ class PlayerAdaptor(QDBusAbstractAdaptor):
 
 class Mpris(QObject):
     """Registers the player and tells listeners when its state changes."""
-    WATCHED = ("PlaybackStatus", "Metadata", "CanPlay", "CanPause", "CanGoNext",
-               "CanGoPrevious", "CanSeek")
 
     def __init__(self, playback, raise_window, parent=None, bus=None):
         super().__init__(parent)

@@ -190,20 +190,22 @@ management becomes available; installing or updating VizGui never does this.
 
 ## Managing playback targets
 
-On the same machine and OS user, **Setup** in a connected desktop opens the
-Playback targets, Library and Appearance tabs. Targets and the Library TMDB key
-are loaded from and saved to the running server over the same private socket
-as sources, with the same instance, revision and on-disk configuration checks.
-Scanning and SmartCast/AirPlay pairing run in the desktop, then **Save** sends
-the edited list to the server. Changes apply without a restart. If the
-selected receiver moves in the list it stays selected; if it is re-paired its
-new settings are applied; if it is removed, the first server-manageable target
-is selected. Setup's **Phone Remote** tab shows the server's pairing PIN
-(hold to reveal), a pairing QR, **Paired devices**, and **New PIN & QR**.
+In a connected desktop, Settings → **TVs** and the **TMDB key** under Library
+change the server's TVs and key, over the same private socket as sources (or
+the encrypted link from another computer, after its admin code), with the
+same instance, revision and on-disk configuration checks. Each change is
+saved to the server as you make it (the classic window's Setup collects them
+and sends them on **Save**). Scanning and remote-key pairing run in the
+desktop. Changes apply without a restart. If the selected receiver moves in
+the list it stays selected; if it is re-paired its new settings are applied;
+if it is removed, the first server-manageable target is selected. Settings →
+**Server and phone** shows the server's pairing PIN and QR (**Pair a phone**,
+with **New code**) and its **Paired phones and computers**.
 Each phone that pairs (by PIN, or by scanning the QR, which carries the PIN)
 and each desktop on another computer gets its own key, listed with when it was
 added and last used; **Remove** signs out just that device. Only a hash of each
-key is saved. **New PIN & QR** rotates the PIN and the shared key, removes every
+key is saved. **New code** (classic window: **New PIN & QR**) rotates the PIN
+and the shared key, removes every
 paired device, and switches the connected desktop to the new key. The shared
 key is still used by the desktop app on the server machine and by phones
 paired before per-device keys. The phone remote port and enable switch stay in the server's

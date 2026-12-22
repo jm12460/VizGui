@@ -52,8 +52,6 @@ class SettingsModel(QObject):
         {"index": i, "label": label} for i, (_, label) in enumerate(SCALES)], constant=True)
     scaleLabel = Property(str, lambda self: dict(SCALES).get(self._scale(), SCALES[0][1]), notify=changed)
     # Text size and display backend apply from the next start.
-    displayNeedsRestart = Property(bool, lambda self: self._display() != self._start_display,
-                                   notify=changed)
     scaleNeedsRestart = Property(bool, lambda self: self._display()[0] != self._start_display[0],
                                  notify=changed)
     backendNeedsRestart = Property(bool, lambda self: self._display()[1] != self._start_display[1],

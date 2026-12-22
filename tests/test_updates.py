@@ -211,7 +211,6 @@ def test_start_check_on_this_checkout():
 @pytest.mark.parametrize("state, restarted", [("PLAYING", False), ("IDLE", True), ("", True)])
 def test_background_server_restarts_only_when_idle(monkeypatch, state, restarted):
     from vizgui import service, server_client
-    from vizgui.ui import mainwindow
     monkeypatch.setattr(service, "supported", lambda: True)
     monkeypatch.setattr(service, "status", lambda: {"active": "active"})
     calls = []

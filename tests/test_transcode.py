@@ -2,7 +2,6 @@ import os
 import shlex
 import shutil
 import subprocess
-import tempfile
 from unittest import mock
 
 import pytest

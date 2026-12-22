@@ -89,8 +89,8 @@ the PC itself; casting doesn't need it.
 
 The installer isn't code-signed yet, so SmartScreen may say "Windows protected
 your PC": choose **More info → Run anyway**. Windows support is new and lightly
-tested; please report problems with the report from Setup → **Copy
-diagnostics…** (the Start menu's **VizGui logs** works even if the app won't
+tested; please report problems with the report from Settings → About →
+**Diagnostics** (the Start menu's **VizGui logs** works even if the app won't
 start). The background server is Linux-only.
 
 NAS shares connect through Windows' own networking (`WNetAddConnection2W`),
@@ -103,9 +103,9 @@ and leaves that connection alone.
 
 The first time the phone remote starts, Windows Defender Firewall may ask
 whether VizGui can use the network: choose **Allow** for private networks. If
-you chose Cancel, run the command shown in Setup → Phone Remote from an
-**Administrator** terminal (right-click Terminal or Command Prompt → Run as
-administrator).
+you chose Cancel, run the command shown in Settings → Server and phone →
+**Firewall** (**Copy command**) from an **Administrator** terminal (right-click
+Terminal or Command Prompt → Run as administrator).
 
 ### Other distros / manual
 
@@ -141,8 +141,9 @@ setting** at the top searches all of it.
 
 ## Features
 
-- **Library:** Home with Keep watching and what's new, poster grids of Shows
-  and Movies with sorting, and pages for each show (seasons, per-episode
+- **Library:** Home with Keep watching and rows of your shows and movies,
+  poster grids of Shows and Movies with sorting, a source menu at the top left
+  (all sources, or one), and pages for each show (seasons, per-episode
   progress, a frame from each episode, the **next-up** episode) and movie
   (description, length, picture and audio). Episodes are grouped from file and
   folder names (`S01E02`, `1x02`, `EP12`, `Season 2`); fan edits named by arc,
@@ -259,8 +260,8 @@ setting** at the top searches all of it.
 
 **The window is too big for the screen, or text is too small.** Settings →
 Appearance → **Text size** (classic window: Setup → Appearance) sets the scale,
-from the next start. In a
-narrow window the remote moves to a button at the bottom right.
+from the next start. In a narrow window the remote moves to a button at the
+bottom right.
 
 **The window feels slow.** Settings → Appearance → **Glass effects** off turns
 off the glow and see-through panels.
@@ -299,8 +300,8 @@ window, on an always-on PC. Set up a TV and the phone remote in the desktop app
 first, then use Settings → Server and phone → **Background server → Install and
 start** (classic window: Setup → Server). It installs a systemd *user* service
 (no root) with Start/Stop, Restart and Remove; a service file you wrote
-yourself is never replaced without asking. Updating VizGui restarts the server only when it
-isn't playing anything. Manual setup: `python -m vizgui.server`.
+yourself is never replaced without asking. Updating VizGui restarts the server
+only when it isn't playing anything. Manual setup: `python -m vizgui.server`.
 
 When a server is running, the desktop asks whether to **Connect to the
 server** (browse and control the server's playback) or **Run standalone**.
@@ -340,8 +341,8 @@ reconnection and recovery.
 
 Settings → **Appearance** (classic window: Setup → Appearance) sets the text
 size (system default, or 100–200%) and the display backend (Automatic,
-Wayland, or X11/XWayland). If scaled dropdowns look
-misplaced on Wayland, try X11/XWayland. Changes that need a restart say so; a
+Wayland, or X11/XWayland). If scaled dropdowns look misplaced on Wayland, try
+X11/XWayland. Changes that need a restart say so; a
 running server doesn't need one.
 
 ## Files and logs
@@ -369,11 +370,12 @@ code (paths, SMB, processes, firewall, hardware encoders, VLC) lives in
 ## Development
 
 ```
-python -m pytest -q          # needs pytest; Qt checks run offscreen
+python -m pytest -q          # needs pytest
 ```
 
 Tests use fake playback devices, temporary config and loopback servers; they
-never touch a real TV, server or your settings. Some checks use Node.js or
+never touch a real TV, server or your settings, and Qt runs offscreen (no
+windows open; set `VIZGUI_TEST_QPA=wayland` to watch them). Some checks use Node.js or
 FFmpeg when available. CI runs the suite on Linux (Python 3.10 and 3.12) on
 every push; the **macOS native checks** and **Windows native checks**
 workflows run VizGui's platform code on real macOS and Windows runners, and
@@ -384,7 +386,11 @@ vizgui/
   app.py              desktop entry point
   server.py           headless server entry point
   engine.py           playback engine shared by both
-  ui/                 Qt GUI: main window, Library, remote, Setup dialogs
+  qml/                the interface (Qt Quick): pages, Settings, windows
+  qmlbridge/          Python models behind it (playback, library, settings…)
+  setupflows/         step-by-step setup shared by both windows (pairing,
+                      shares, phone, server, diagnostics), no interface code
+  ui/                 the classic window (Qt Widgets) and its Setup dialog
   webremote.py        phone web server + JSON API (remote.html)
   server_client.py    desktop-to-server client
   securelink.py       encrypted desktop link: TLS + SPAKE2 pairing

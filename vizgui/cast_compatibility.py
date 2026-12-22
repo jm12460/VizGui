@@ -377,11 +377,6 @@ def record_observation(key, kind, *, file_key=None, reason=None,
     return _write_data(data)
 
 
-def has_cross_file_preference(key, current_file_key=None, *, now=None):
-    """Whether a different file has a recent, verified lower-resolution success."""
-    return cross_file_preference(key, current_file_key, now=now) is not None
-
-
 def cross_file_preference(key, current_file_key=None, *, now=None):
     """Return the newest qualifying fallback observation, or None."""
     if not _is_hash(key) or not _is_hash(current_file_key):

@@ -4,7 +4,7 @@ from unittest import mock
 
 import pytest
 
-from vizgui import artwork, config, webremote
+from vizgui import artwork, webremote
 
 
 @pytest.fixture
