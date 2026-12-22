@@ -253,6 +253,10 @@ class ServerClient:
         query = urllib.parse.urlencode({"key": key})
         return self._request(f"/api/library/show?{query}")
 
+    def library_movie(self, key):
+        query = urllib.parse.urlencode({"key": key})
+        return self._request(f"/api/library/movie?{query}")
+
     def art(self, key):
         """Raw poster bytes, or None when the item has no artwork."""
         return self._image("/api/art?" + urllib.parse.urlencode({"key": key}))

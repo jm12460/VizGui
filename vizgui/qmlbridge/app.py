@@ -8,8 +8,10 @@ from PySide6.QtQml import QQmlApplicationEngine
 
 from .files import FilesModel, SearchModel
 from .library import ArtProvider, LibraryModel, NoiseProvider, StillProvider
+from .notices import NoticesModel
 from .phone import PhoneModel, QrProvider
 from .playback import PlaybackModel
+from .recent import RecentModel
 from .settings import SettingsModel
 from .setup import SetupModel
 from .status import StatusFeed
@@ -66,10 +68,15 @@ class QmlInterface(QObject):
         self.settings = SettingsModel(backend, self)
         self.setup = SetupModel(backend, self)
         self.phone = PhoneModel(backend, self)
+        self.notices = NoticesModel(backend, self.playback, self)
+        self.recent = RecentModel(backend, self)
+        self.recent.forgotten.connect(self.library.reload)
+        self.notices.restartRequested.connect(self.restart)
         self.setup.saved.connect(self.library.reload)
         self.setup.saved.connect(self.files.reload)
         self.settings.saved.connect(self.setup.load)
         self.settings.saved.connect(self.library.reload)
+        self.settings.restartRequested.connect(lambda: self.restart())
         self.settings.saved.connect(self.files.reload)
         self.engine.addImageProvider("art", ArtProvider(backend.provider()))
         self.engine.addImageProvider("noise", NoiseProvider())
@@ -81,6 +88,7 @@ class QmlInterface(QObject):
         backend.connectionChanged.connect(self.status.set_server)
         backend.statusChanged.connect(lambda s: self.status.set_tv(tv_health(s)))
         self.library.problem.connect(lambda text: self.status.add("warn", text))
+        self.library.renamed.connect(lambda text: self.status.add("ok", text))
         self.files.problem.connect(lambda text: self.status.add("warn", text))
         self.library.changed.connect(lambda: self.status.set_media(bool(self.library.error)))
         backend.connectionChanged.connect(lambda ok: ok and self.library.reload())
@@ -93,11 +101,22 @@ class QmlInterface(QObject):
         ctx.setContextProperty("settings", self.settings)
         ctx.setContextProperty("setup", self.setup)
         ctx.setContextProperty("phone", self.phone)
+        ctx.setContextProperty("notices", self.notices)
+        ctx.setContextProperty("recent", self.recent)
         ctx.setContextProperty("statusFeed", self.status)
         ctx.setContextProperty("appState", self.state)
         self.qml_dir = Path(qml_dir)
 
+    def _load_fonts(self):
+        """Manrope (SIL Open Font License, vizgui/qml/fonts), the typeface of
+        the designs; Theme falls back to a system font when it's missing."""
+        from PySide6.QtGui import QFontDatabase
+        for path in sorted((self.qml_dir / "fonts").glob("*.ttf")):
+            if QFontDatabase.addApplicationFont(str(path)) < 0:
+                log.warning("couldn't load the font %s", path.name)
+
     def load(self):
+        self._load_fonts()
         self.engine.warnings.connect(
             lambda warnings: [log.warning("QML: %s", w.toString()) for w in warnings])
         self.engine.load(QUrl.fromLocalFile(str(self.qml_dir / "Main.qml")))
@@ -106,9 +125,24 @@ class QmlInterface(QObject):
         root = self.engine.rootObjects()[0]
         self._start_media_keys(root)
         self.backend.start()
+        self.notices.start()
         if self.backend.mode == "standalone":
             self.library.reload()
         return root
+
+    @Slot()
+    def restart(self):
+        """Start a fresh VizGui once this one has exited (so the phone remote's
+        port is free), then quit. Used after an update."""
+        import atexit
+        import subprocess
+        from PySide6.QtWidgets import QApplication
+        from .. import platforms, updates
+        argv, cwd = updates.relaunch_command()
+        atexit.register(lambda: subprocess.Popen(argv, cwd=cwd, start_new_session=True,
+                                                 **platforms.no_window()))
+        self.close()
+        QApplication.instance().quit()
 
     def _start_media_keys(self, root):
         """MPRIS on Linux: media keys and desktop media controls.

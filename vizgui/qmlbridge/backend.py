@@ -42,6 +42,11 @@ class Backend(QObject):
         """Library data source (overview, show, art) for this mode."""
         raise NotImplementedError
 
+    def history(self, done):
+        """Recent viewing ({path, title, pos, dur, ...} newest first) to ``done``;
+        an empty list when it can't be read."""
+        done([])
+
     def close(self):
         pass
 
@@ -78,6 +83,17 @@ class RemoteBackend(Backend):
 
     def refresh(self):
         self.controller.refresh()
+
+    def history(self, done):
+        client = self.controller.client
+
+        def work():
+            try:
+                result = client.history()
+            except Exception:                    # noqa: BLE001 - offline: no history
+                return []
+            return result.get("items") or [] if isinstance(result, dict) and result.get("ok") else []
+        run_async(work, done)
 
     def provider(self):
         from ..ui.library import ServerProvider
@@ -143,6 +159,10 @@ class EngineBackend(Backend):
 
     def web_history(self):
         return self.engine.web_history()
+
+    def history(self, done):
+        from .. import history
+        done(history.watch_recent())
 
     def web_pair(self, pin, name="Phone"):
         return self.engine.web_pair(pin, name)

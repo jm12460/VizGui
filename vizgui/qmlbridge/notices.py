@@ -1,0 +1,228 @@
+"""Banners at the top of the QML window, each with buttons that act on it:
+an update (update, then restart now or later), interrupted playback
+(resume or not now), missing tools, and a watch history that had to be
+reset. The same checks and actions as the classic window."""
+import logging
+
+from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+
+from ..helpers import fmt_time
+from ..qtasync import run_async
+
+log = logging.getLogger(__name__)
+UPDATE_CHECK_DELAY_MS = 8000
+
+
+def _banner(bid, tone, title, body="", actions=()):
+    return {"id": bid, "tone": tone, "title": title, "body": body,
+            "actions": [{"id": a, "label": label, "primary": primary}
+                        for a, label, primary in actions]}
+
+
+class NoticesModel(QObject):
+    changed = Signal()
+    restartRequested = Signal()       # the app restarts itself (see app.py)
+
+    def __init__(self, backend, playback, parent=None, run=run_async, updates=None,
+                 health=None, history_module=None, appearance=None, open_url=None):
+        super().__init__(parent)
+        self._backend = backend
+        self._playback = playback
+        self._run = run
+        self._updates = updates
+        self._health = health
+        self._history = history_module
+        self._appearance = appearance
+        self._open_url = open_url
+        self._banners = {}            # id -> banner, shown in insertion order
+        self._update = None           # {"version", "url"}
+        self._interrupt_seen = set()
+        self._confirm_restart = False
+        backend.statusChanged.connect(self._status)
+
+    banners = Property("QVariantList", lambda self: list(self._banners.values()), notify=changed)
+
+    def _set(self, banner):
+        self._banners[banner["id"]] = banner
+        self.changed.emit()
+
+    def _drop(self, bid):
+        if self._banners.pop(bid, None) is not None:
+            self.changed.emit()
+
+    # ── startup checks ─────────────────────────────────────────────────────
+
+    def start(self):
+        if self._backend.mode != "connected":
+            self.check_tools()
+            self._watch_history()
+        QTimer.singleShot(UPDATE_CHECK_DELAY_MS, self.check_update)
+
+    def check_tools(self):
+        health = self._health
+        if health is None:
+            from .. import health
+        from .. import config
+        missing = health.missing(config.CFG)
+        if missing:
+            names = ", ".join(m[0] for m in missing)
+            self._tools_report = health.report(missing)
+            self._set(_banner("tools", "warn", f"Missing: {names}",
+                              "; ".join(f"{t}: {why}" for t, why in missing),
+                              (("tools_help", "How to fix", True), ("dismiss", "Dismiss", False))))
+            log.warning("health: missing tools: %s", missing)
+        else:
+            self._drop("tools")
+
+    def _watch_history(self):
+        history = self._history
+        if history is None:
+            from .. import history
+        history.on_damaged = self.history_damaged
+        for kept in history.take_damaged():
+            self.history_damaged(kept)
+
+    def history_damaged(self, kept):
+        self._set(_banner("history", "warn", "Watch history was reset",
+                          "The watch history file was damaged, so VizGui started a new one. "
+                          f"Resume points saved before now are in the old file, kept at {kept}.",
+                          (("dismiss", "OK", False),)))
+
+    # ── interrupted playback ───────────────────────────────────────────────
+
+    def _status(self, status):
+        entry = (status or {}).get("interrupted")
+        server = (status or {}).get("server") or {}
+        if (not isinstance(entry, dict) or not isinstance(entry.get("id"), str)
+                or type(entry.get("pos")) is not int or entry["pos"] <= 0):
+            self._drop("interrupted")
+            return
+        seen = (server.get("id"), entry["id"])
+        if seen in self._interrupt_seen:
+            return
+        self._interrupt = (entry["id"], status.get("target_index"), seen)
+        title = entry.get("title") or "the interrupted episode"
+        from .names import display_name
+        name = display_name(title)["line"] or title
+        self._set(_banner("interrupted", "info", "Playback was interrupted",
+                          f"Resume {name} from {fmt_time(entry['pos'])}?",
+                          (("resume", "Resume", True), ("not_now", "Not now", False))))
+
+    # ── updates ────────────────────────────────────────────────────────────
+
+    def _mods(self):
+        updates, appearance = self._updates, self._appearance
+        if updates is None:
+            from .. import updates
+        if appearance is None:
+            from .. import appearance
+        return updates, appearance
+
+    @Slot()
+    def check_update(self):
+        updates, appearance = self._mods()
+        if not appearance.update_check_enabled():
+            return
+
+        def done(found):
+            if not isinstance(found, dict) or found.get("version") == appearance.dismissed_update():
+                return
+            self._update = found
+            self._offer_update()
+        self._run(updates.latest, done)
+
+    def _offer_update(self):
+        updates, _ = self._mods()
+        from .. import __version__
+        info = self._update
+        if updates.can_update_itself():
+            body = f"You have {__version__}. Updating takes a moment; VizGui then asks before restarting."
+            actions = (("update", "Update", True), ("notes", "What's new", False), ("skip", "Skip this version", False))
+        else:
+            body = f"You have {__version__}. {updates.how_to_update()}"
+            actions = (("notes", "What's new", True), ("skip", "Skip this version", False))
+        self._set(_banner("update", "info", f"VizGui {info['version']} is available", body, actions))
+
+    def _apply_update(self):
+        updates, _ = self._mods()
+        self._set(_banner("update", "info", f"Updating to VizGui {self._update['version']}…"))
+
+        def work():
+            result = updates.apply_update()
+            if result.get("ok") and result.get("changed"):
+                result["server"] = updates.restart_server_if_idle()
+            return result
+
+        def done(result):
+            if not isinstance(result, dict) or not result.get("ok"):
+                self._set(_banner("update", "error", "The update didn't work",
+                                  (result or {}).get("message", "The update failed.")
+                                  if isinstance(result, dict) else "The update failed.",
+                                  (("update", "Try again", True), ("dismiss", "Dismiss", False))))
+                return
+            if not result.get("changed"):
+                self._set(_banner("update", "ok", "VizGui is up to date",
+                                  result.get("message", ""), (("dismiss", "OK", False),)))
+                return
+            note = result.get("server") or ""
+            self._set(self._restart_banner(note))
+        self._run(work, done)
+
+    def _restart_banner(self, note=""):
+        playing = self._backend.mode != "connected" and self._playback.playing
+        if self._confirm_restart:
+            return _banner("update", "warn", "Restart now? What's playing here stops.",
+                           "Playback on this PC stops when VizGui restarts.",
+                           (("restart_confirmed", "Restart now", True), ("later", "Later", False)))
+        body = "VizGui needs to restart to use the new version."
+        if playing:
+            body += " Restarting stops what's playing here."
+        if note:
+            body += " " + note
+        return _banner("update", "ok", f"Updated to VizGui {self._update['version']}", body,
+                       (("restart", "Restart now", True), ("later", "Later", False)))
+
+    # ── buttons ────────────────────────────────────────────────────────────
+
+    @Slot(str, str)
+    def act(self, bid, action):
+        if action == "dismiss":
+            self._drop(bid)
+        elif bid == "tools" and action == "tools_help":
+            self._set(dict(self._banners["tools"], body=getattr(self, "_tools_report", ""),
+                           actions=[{"id": "dismiss", "label": "Dismiss", "primary": False}]))
+        elif bid == "interrupted" and action in ("resume", "not_now"):
+            entry_id, target, seen = self._interrupt
+            self._interrupt_seen.add(seen)
+            self._backend.command("resume_interrupted" if action == "resume" else "dismiss_interrupted",
+                                  id=entry_id, target_index=target)
+            self._drop("interrupted")
+        elif bid == "update":
+            self._update_action(action)
+
+    def _update_action(self, action):
+        _, appearance = self._mods()
+        if action == "update" and self._update:
+            self._apply_update()
+        elif action == "notes" and self._update:
+            opener = self._open_url
+            if opener is None:
+                from PySide6.QtCore import QUrl
+                from PySide6.QtGui import QDesktopServices
+                opener = lambda url: QDesktopServices.openUrl(QUrl(url))   # noqa: E731
+            opener(self._update["url"])
+        elif action == "skip" and self._update:
+            appearance.dismiss_update(self._update["version"])
+            self._drop("update")
+        elif action == "restart":
+            if self._backend.mode != "connected" and self._playback.playing:
+                self._confirm_restart = True
+                self._set(self._restart_banner())
+            else:
+                self.restartRequested.emit()
+        elif action == "restart_confirmed":
+            self.restartRequested.emit()
+        elif action == "later":
+            # Stays out of the way; the next start uses the new version.
+            self._confirm_restart = False
+            self._drop("update")

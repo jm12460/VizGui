@@ -28,6 +28,7 @@ ApplicationWindow {
     // Home); from Now playing, to the page before it.
     function back() { page = trail.length ? trail.pop() : "home" }
     function openShow(key) { library.openShow(key); go("show") }
+    function openMovie(key) { library.openMovie(key); go("movie") }
     function openFolder(source, folder) { files.open(source, folder || ""); go("files") }
 
     // An explicit arrow everywhere: on Hyprland the pointer vanished over
@@ -40,7 +41,8 @@ ApplicationWindow {
     Binding {
         target: Theme
         property: "glowA"
-        value: (window.page === "show" || window.page === "nowplaying") && library.currentShow.tint
+        value: window.page === "movie" && library.currentMovie.tint ? library.currentMovie.tint
+             : (window.page === "show" || window.page === "nowplaying") && library.currentShow.tint
                ? library.currentShow.tint : "#c2410c"
     }
 
@@ -53,8 +55,14 @@ ApplicationWindow {
         TopBar {
             Layout.fillWidth: true
             Layout.leftMargin: 32; Layout.rightMargin: 32; Layout.topMargin: 24
-            current: window.page === "nowplaying" || window.page === "show" ? "shows" : window.page
+            current: window.page === "nowplaying" || window.page === "show" ? "shows"
+                   : window.page === "movie" ? "movies" : window.page
             onNavigate: p => window.go(p)
+        }
+
+        Banners {
+            Layout.fillWidth: true
+            Layout.leftMargin: 32; Layout.rightMargin: 32; Layout.topMargin: 20
         }
 
         RowLayout {
@@ -67,19 +75,24 @@ ApplicationWindow {
             StackLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: ["home", "shows", "movies", "files", "search", "settings", "nowplaying", "show"].indexOf(window.page)
+                currentIndex: ["home", "shows", "movies", "files", "search", "settings", "nowplaying", "show", "movie"].indexOf(window.page)
 
-                HomePage { onOpenShow: key => window.openShow(key); onOpenNowPlaying: window.go("nowplaying") }
+                HomePage {
+                    onOpenShow: key => window.openShow(key)
+                    onOpenMovie: key => window.openMovie(key)
+                    onOpenNowPlaying: window.go("nowplaying")
+                }
                 LibraryGridPage {
                     objectName: "showsGrid"
                     heading: "Shows"; noun: "show"; items: library.shows
                     emptyText: "No shows yet. Add a TV folder in Settings."
                     onOpenShow: key => window.openShow(key)
                 }
-                LibraryGridPage { items: library.movies; onOpenNowPlaying: window.go("nowplaying") }
+                LibraryGridPage { items: library.movies; onOpenMovie: key => window.openMovie(key) }
                 FilesPage { onBack: window.back(); onOpenNowPlaying: window.go("nowplaying") }
                 SearchPage {
                     onOpenShow: key => window.openShow(key)
+                    onOpenMovie: key => window.openMovie(key)
                     onOpenFolder: (source, folder) => window.openFolder(source, folder)
                     onOpenNowPlaying: window.go("nowplaying")
                 }
@@ -92,6 +105,12 @@ ApplicationWindow {
                     onOpenFiles: library.currentShow.folderRel !== undefined && library.currentShow.folderRel !== null
                                  ? window.openFolder(library.currentShow.src, library.currentShow.folderRel)
                                  : window.go("files")
+                }
+                MoviePage {
+                    onBack: window.back()
+                    onOpenMovies: window.go("movies")
+                    onOpenNowPlaying: window.go("nowplaying")
+                    onOpenFolder: (source, folder) => window.openFolder(source, folder)
                 }
             }
 
@@ -145,6 +164,9 @@ ApplicationWindow {
         background: Item {}
         RemotePanel { width: 300 }
     }
+
+    ResumeDialog {}
+    Connections { target: playback; function onPlayStarted() { window.go("nowplaying") } }
 
     Popup {
         id: historyPopup

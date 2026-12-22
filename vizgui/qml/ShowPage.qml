@@ -99,6 +99,16 @@ Flickable {
                         onClicked: { playback.play(page.show.nextPath, page.show.nextResume); page.openNowPlaying() }
                     }
                     PillButton { text: "Open folder"; glyph: "folder"; pillHeight: 52; onClicked: page.openFiles() }
+                    PillButton { text: "Rename"; outlined: true; pillHeight: 52; visible: !renaming.visible
+                                 onClicked: renaming.visible = true }
+                }
+                RenameRow {
+                    id: renaming
+                    visible: false
+                    Layout.fillWidth: true
+                    kind: "show"; key: page.show.key || ""; title: page.show.title || ""
+                    year: page.show.year || 0; custom: !!page.show.custom
+                    onDone: visible = false
                 }
             }
         }

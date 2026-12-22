@@ -7,13 +7,18 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
-- **A new interface (preview), opt-in with `vizgui --ui=qml`** (or
-  `VIZGUI_UI=qml`). Built with Qt Quick from the designs in `docs/design/`:
+- **A new interface, now the default.** VizGui opens it however it's started
+  (app launcher, `vizgui`); Settings → Appearance switches back to the
+  classic window (and the classic Setup → Appearance to the new one), and
+  `--ui=classic` / `VIZGUI_UI=classic` picks it for one start. Built with Qt
+  Quick from the designs in `docs/design/`, with the Manrope typeface:
   Home with Continue watching, Shows and Movies grids with sorting, a show
   page with seasons and episode frames, Now playing with its controls across
   the window, Files, Search (Ctrl+F) and Settings, with the TV remote, a
   status card and Up next always beside them and a full-width player bar.
-  Titles read "King of the Hill · S5 E5", never the file name. It works with
+  Titles read "King of the Hill · S5 E5", never the file name. A movie opens
+  its own page (description, length, picture and audio, Resume / Play from
+  the start / Open folder) like a show. It works with
   a VizGui server or on its own, and the classic window stays the default.
   - Settings finds and adds TVs, pairs a Vizio's remote keys, renames and
     removes TVs, adds and removes media folders, and shows the phone
@@ -23,6 +28,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     media.
   - Media keys and the desktop's media controls (MPRIS, Linux) control
     playback and show what's playing.
+  - Banners for a new version, interrupted playback, missing tools and a
+    reset watch history, each with its own buttons; a file with a saved
+    position asks Resume / Start over; Chapters on Now playing; Rename for
+    shows and movies; Keep watching → Manage to forget items.
   - A show's page glows in its poster's color; Glass effects can be turned
     off for slower computers.
 - **Episode frames.** Each episode can show a frame grabbed from its file
@@ -30,6 +39,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   sources only).
 - **Episode names from TMDB.** With a TMDB key, show pages fill in episode
   names and descriptions where the file names have none.
+
+### Changed
+- **Updating asks before restarting.** After "Update", VizGui says a restart
+  is needed and offers Restart now or Later (warning first if that would stop
+  playback on this PC), instead of restarting at once.
 
 ### Fixed
 - **4K H.264 that only buffered never fell back to 1080p.** A 2160p H.264

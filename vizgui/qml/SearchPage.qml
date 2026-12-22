@@ -8,6 +8,7 @@ import "."
 Flickable {
     id: page
     signal openShow(string key)
+    signal openMovie(string key)
     signal openFolder(int source, string folder)
     signal openNowPlaying()
     contentHeight: column.implicitHeight
@@ -129,7 +130,7 @@ Flickable {
                 delegate: Hit {
                     required property var modelData
                     title: modelData.title; detail: modelData.subtitle || ""
-                    onClicked: { playback.play(modelData.path, modelData.resume); page.openNowPlaying() }
+                    onClicked: page.openMovie(modelData.key)
                 }
             }
         }
@@ -144,7 +145,7 @@ Flickable {
                     required property var modelData
                     title: [modelData.show, modelData.match].filter(s => s).join(" · ")
                     detail: modelData.name
-                    onClicked: { playback.play(modelData.path, 0); page.openNowPlaying() }
+                    onClicked: playback.requestPlay(modelData.path)
                 }
             }
         }
@@ -173,7 +174,7 @@ Flickable {
                 delegate: Hit {
                     required property var modelData
                     title: modelData.match || modelData.name; detail: modelData.rel
-                    onClicked: { playback.play(modelData.path, 0); page.openNowPlaying() }
+                    onClicked: playback.requestPlay(modelData.path)
                 }
             }
         }

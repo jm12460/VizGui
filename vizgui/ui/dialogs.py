@@ -243,7 +243,8 @@ class SetupDialog(QDialog):
     # ---- unsaved changes ----
     _STATE_WIDGETS = (("web_enabled", "isChecked"), ("web_port", "text"),
                       ("tmdb_key", "text"), ("srv_vlc", "isChecked"),
-                      ("update_check", "isChecked"), ("appearance_scale", "currentData"),
+                      ("update_check", "isChecked"), ("new_interface", "isChecked"),
+                      ("appearance_scale", "currentData"),
                       ("appearance_backend", "currentData"))
 
     def _edit_state(self):
@@ -993,6 +994,12 @@ class SetupDialog(QDialog):
                                      "Nothing about you or your setup is sent.")
         self.update_check.setChecked(update_check_enabled())
         appearance_form.addRow("Updates:", self.update_check)
+        from ..appearance import interface
+        self.new_interface = QCheckBox("Use the new interface (from the next start)")
+        self.new_interface.setToolTip("The redesigned VizGui window. You can switch back in its "
+                                      "Settings → Appearance.")
+        self.new_interface.setChecked(interface() == "new")
+        appearance_form.addRow("Interface:", self.new_interface)
 
         note = QLabel(
             "Changes take effect the next time you open the desktop GUI. "
@@ -1615,8 +1622,9 @@ class SetupDialog(QDialog):
         )
         try:
             save_appearance(*new_appearance)
-            from ..appearance import set_update_check
+            from ..appearance import set_interface, set_update_check
             set_update_check(self.update_check.isChecked())
+            set_interface("new" if self.new_interface.isChecked() else "classic")
         except Exception as e:
             message(
                 self, "Appearance",

@@ -212,3 +212,25 @@ def apply_update(module_file=None, run=subprocess.run):
 def relaunch_command(module_file=None):
     """(argv, cwd) to start this desktop app again after an update."""
     return [sys.executable, "-m", "vizgui", *sys.argv[1:]], _package_root(module_file)
+
+
+def restart_server_if_idle():
+    """After an update: restart the background service so it runs the new
+    code, unless it's playing something. Returns a note for the user, or ""."""
+    from . import service
+    from .server_client import ServerClient
+    try:
+        if not service.supported() or service.status().get("active") != "active":
+            return ""
+        try:
+            status = ServerClient(timeout=2).connection_status()
+            state = ((status or {}).get("now") or {}).get("state", "")
+        except Exception:
+            state = ""
+        if str(state).upper() in ("PLAYING", "PAUSED", "BUFFERING"):
+            return ("The background server is playing, so it keeps the old version "
+                    "until it restarts (Setup → Server → Restart).")
+        ok, detail = service.control("restart")
+        return "" if ok else f"Could not restart the background server: {detail}"
+    except Exception as exc:
+        return f"Could not restart the background server: {exc}"

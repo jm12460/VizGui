@@ -506,3 +506,76 @@ def test_open_show_gets_its_tint():
     model = qlib.LibraryModel(provider, run=sync)
     model.openShow("k")
     assert 200 < QColor(model.currentShow["tint"]).hslHue() < 240
+
+
+def test_movie_page_shapes():
+    page = qlib.movie_page({"key": "m", "title": "Office Space", "year": 1999, "path": "/m/os.mkv",
+                            "pos": 1107, "dur": 0, "finished": False, "size": 3670016000,
+                            "media": {"duration": 5355, "codec": "h264", "width": 3840, "height": 2076,
+                                      "audio": ["eng (5.1)"], "subtitles": 0}})
+    assert page["chips"] == ["4K · H.264", "English 5.1", "3.4 GB"]
+    assert page["length"] == "1 h 29 min" and page["resume"] == 1107
+    done = qlib.movie_page({"key": "m", "title": "x", "pos": 5300, "finished": True, "media": {"duration": 5355}})
+    assert done["state"] == "Watched" and done["resume"] == 0 and done["progress"] == 1.0
+    nearly = qlib.movie_page({"key": "m", "title": "x", "pos": 5330, "media": {"duration": 5355}})
+    assert nearly["resume"] == 0                         # under a minute left: start over
+
+
+def test_audio_chip_drops_the_release_title():
+    assert qlib.audio_chip("eng  ·  GalaxyRG - Office.Space.1999.2160p.WEBRip-GalaxyRG (5.1)") == "English 5.1"
+    assert qlib.audio_chip("jpn (stereo)") == "Japanese stereo"
+    assert qlib.audio_chip("Audio 1") == "Audio 1"
+    assert qlib.audio_chip("") == "Audio"
+
+
+def test_rename_saves_an_override_and_reloads_the_page():
+    calls = []
+    provider = SyncProvider(overview={"ok": True, "continue": [], "shows": [], "movies": []},
+                            show={"ok": True, "key": "k", "title": "Koth", "members": ["/tv/KotH"],
+                                  "custom": False, "seasons": []})
+    provider.rename = lambda oids, title, year: calls.append((oids, title, year)) or {"ok": True}
+    model = qlib.LibraryModel(provider, run=sync)
+    messages = []
+    model.renamed.connect(messages.append)
+    model.openShow("k")
+    assert model.currentShow["members"] == ["/tv/KotH"]
+    model.rename("show", "k", "  King of the  Hill ", "1997")
+    model.rename("show", "k", "", "")                   # back to the files' name
+    assert calls == [(["/tv/KotH"], "King of the Hill", 1997), (["/tv/KotH"], None, None)]
+    assert messages == ["Renamed to King of the Hill", "Back to the name from the files"]
+
+
+def test_rename_failure_is_reported():
+    provider = SyncProvider(show={"ok": True, "key": "k", "title": "x", "members": ["/a"], "seasons": []})
+    provider.rename = lambda *a: {"ok": False, "error": "Enter this server's admin code to manage it"}
+    model = qlib.LibraryModel(provider, run=sync)
+    problems = []
+    model.problem.connect(problems.append)
+    model.openShow("k")
+    model.rename("show", "k", "Y", "")
+    assert problems == ["Couldn't rename: Enter this server's admin code to manage it"]
+
+
+def test_recent_forget_and_clear():
+    from vizgui.qmlbridge.recent import RecentModel, recent_row
+    backend = FakeBackend()
+    backend.history = lambda done: done([{"path": "/tv/a.S01E02.mkv", "title": "a.S01E02.mkv", "pos": 600, "dur": 1300}])
+    model = RecentModel(backend)
+    model.load()
+    assert model.items[0]["title"] == "A · S1 E2" and model.items[0]["detail"] == "at 10:00 · 11:40 left"
+    model.forget("/tv/a.S01E02.mkv")
+    assert model.items == [] and backend.sent == [("forget", {"path": "/tv/a.S01E02.mkv"})]
+    model.clearAll()
+    assert backend.sent[-1] == ("clear", {})
+    assert recent_row({"path": "/m/x.mkv"})["detail"] == ""
+
+
+def test_interface_choice_is_saved(monkeypatch, tmp_path):
+    from PySide6.QtCore import QSettings
+    from vizgui import appearance
+    store = QSettings(str(tmp_path / "a.ini"), QSettings.IniFormat)
+    monkeypatch.setattr(appearance, "settings", lambda: store)
+    assert appearance.interface() == "new"
+    assert appearance.set_interface("classic") and appearance.interface() == "classic"
+    appearance.set_interface("anything")
+    assert appearance.interface() == "new"

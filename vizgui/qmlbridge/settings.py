@@ -36,6 +36,17 @@ class SettingsModel(QObject):
 
     where = Property(str, _where, notify=changed)
 
+    restartRequested = Signal()
+
+    @Slot()
+    def useClassic(self):
+        """Switch to the classic window from the next start, and restart."""
+        from ..appearance import set_interface
+        if set_interface("classic"):
+            self.restartRequested.emit()
+        else:
+            self._backend.message.emit("error", "Couldn't save the interface choice")
+
     @Slot(str)
     def openSetup(self, tab=""):
         """The classic Setup window, on one of TABS (e.g. "tvs")."""

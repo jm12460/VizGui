@@ -96,6 +96,9 @@ def describe(status):
         "autoNext": bool(status.get("auto_next")),
         "audioTracks": [{"index": i, "label": _track_label(t, i)} for i, t in enumerate(audio)]
         if caps.get("audio_selection", True) and len(audio) > 1 else [],
+        "chapters": [{"start": int(c.get("start") or 0), "label": f"{fmt_time(int(c.get('start') or 0))}  {c.get('title') or ''}".strip()}
+                     for c in status.get("chapters") or [] if isinstance(c, dict)]
+        if caps.get("chapters", True) else [],
         "requestId": request.get("id") if has_id else "",
         "canRetry1080": can_retry,
         "canResetQuality": can_reset,
@@ -129,6 +132,9 @@ def _track_label(track, i):
 class PlaybackModel(QObject):
     """QML-facing playback state. Every property changes with ``changed``."""
     changed = Signal()
+    # A file with a saved position was asked for: path, seconds, display name.
+    resumeOffer = Signal(str, int, str)
+    playStarted = Signal()            # requestPlay started without asking
 
     def __init__(self, backend, parent=None, clock=time.monotonic):
         super().__init__(parent)
@@ -198,6 +204,7 @@ class PlaybackModel(QObject):
     autoNext = Property(bool, _get("autoNext"), notify=changed)
     audioTracks = Property("QVariantList", _get("audioTracks"), notify=changed)
     subtitleTracks = Property("QVariantList", _get("subtitleTracks"), notify=changed)
+    chapters = Property("QVariantList", _get("chapters"), notify=changed)
     requestId = Property(str, _get("requestId"), notify=changed)
     canRetry1080 = Property(bool, _get("canRetry1080"), notify=changed)
     canResetQuality = Property(bool, _get("canResetQuality"), notify=changed)
@@ -247,6 +254,29 @@ class PlaybackModel(QObject):
     def resetQuality(self):
         if self._values["canResetQuality"]:
             self._backend.command("compatibility_reset", request_id=self._values["requestId"])
+
+    @Slot(str)
+    def requestPlay(self, path):
+        """Play a file, first offering its saved position if it has one (as
+        the classic window does for files picked from a folder or search)."""
+        def found(items):
+            pos = next((int(i.get("pos") or 0) for i in items or []
+                        if isinstance(i, dict) and i.get("path") == path
+                        and not i.get("finished")), 0)
+            if pos > 30:
+                self.resumeOffer.emit(path, pos, display_name(path)["line"] or path)
+            else:
+                self.play(path, 0)
+                self.playStarted.emit()
+        self._backend.history(found)
+
+    @Slot(int, result=str)
+    def formatTime(self, seconds):
+        return fmt_time(int(seconds))
+
+    @Slot(int)
+    def jumpTo(self, seconds):
+        self._backend.command("jump", secs=int(max(0, seconds)))
 
     @Slot(str, int)
     def play(self, path, resume):

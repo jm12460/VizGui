@@ -90,6 +90,9 @@ jobs:
             if (-not (Test-Path $r.tools.$t)) { throw "$t not found by the app: $($r.tools.$t)" }
           }
           if ($r.windows.Count -lt 1) { throw "no window opened" }
+          # The new interface is the default; a fallback to the classic window
+          # means Qt Quick or the QML files didn't make it into the build.
+          if ($r.interface -ne "qml") { throw "the new interface didn't open (got: $($r.interface))" }
 
       - name: Build the installer
         shell: pwsh

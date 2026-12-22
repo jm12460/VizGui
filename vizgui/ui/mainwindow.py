@@ -923,7 +923,7 @@ class MainWindow(QMainWindow):
         def work():
             result = updates.apply_update()
             if result.get("ok") and result.get("changed"):
-                result["server"] = _restart_server_if_idle()
+                result["server"] = updates.restart_server_if_idle()
             return result
 
         def done(result):
@@ -940,12 +940,32 @@ class MainWindow(QMainWindow):
                 message(self, "Update", result.get("message", "Already up to date."))
                 return
             note = result.get("server") or ""
-            self._status("Updated — restarting VizGui…" + (f"  {note}" if note else ""), 0)
             if note:
                 log.info("update: %s", note)
-            self._restart_app()
+            self._ask_restart(note)
 
         run_async(work, done)
+
+    def _ask_restart(self, note=""):
+        """After an update: restart now, or keep going and restart later."""
+        version = (self._update_info or {}).get("version", "")
+        self.b_update.setEnabled(True)
+        self.b_update.setText("⟳ Restart to update")
+        self.b_update.setToolTip(f"VizGui {version} is installed; restart to use it")
+        try:
+            self.b_update.clicked.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        self.b_update.clicked.connect(lambda: self._ask_restart(note))
+        box = QMessageBox(QMessageBox.Information, "Update installed",
+                          f"VizGui {version} is installed. Restart VizGui to use it."
+                          + (" Restarting stops what's playing here." if self._playing_here() else ""),
+                          QMessageBox.NoButton, self)
+        if note:
+            box.setInformativeText(note)
+        b_now = box.addButton("Restart now", QMessageBox.AcceptRole)
+        box.addButton("Later", QMessageBox.RejectRole)
+        show_dialog(box, lambda _: box.clickedButton() is b_now and self._restart_app())
 
     def _restart_app(self):
         """Start a fresh copy once this one has fully exited (so the phone
@@ -1810,23 +1830,3 @@ def _no_tv_text(engine):
     return f"Volume keys control {what}"
 
 
-def _restart_server_if_idle():
-    """After an update: restart the background service so it runs the new
-    code, unless it's playing something. Returns a note for the user, or ""."""
-    from .. import service
-    from ..server_client import ServerClient
-    try:
-        if not service.supported() or service.status().get("active") != "active":
-            return ""
-        try:
-            status = ServerClient(timeout=2).connection_status()
-            state = ((status or {}).get("now") or {}).get("state", "")
-        except Exception:
-            state = ""
-        if str(state).upper() in ("PLAYING", "PAUSED", "BUFFERING"):
-            return ("The background server is playing, so it keeps the old version "
-                    "until it restarts (Setup → Server → Restart).")
-        ok, detail = service.control("restart")
-        return "" if ok else f"Could not restart the background server: {detail}"
-    except Exception as exc:
-        return f"Could not restart the background server: {exc}"

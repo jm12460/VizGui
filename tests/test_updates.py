@@ -224,7 +224,7 @@ def test_background_server_restarts_only_when_idle(monkeypatch, state, restarted
         def connection_status(self):
             return {"ok": True, "now": {"state": state}}
     monkeypatch.setattr(server_client, "ServerClient", Client)
-    note = mainwindow._restart_server_if_idle()
+    note = updates.restart_server_if_idle()
     assert (calls == ["restart"]) is restarted
     assert ("keeps the old version" in note) is (not restarted)
 
