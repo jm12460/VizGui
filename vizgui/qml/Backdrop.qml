@@ -15,6 +15,7 @@ Item {
         property color tint
         property real diameter: 640
         property real strength: 0.7
+        Behavior on tint { ColorAnimation { duration: 500 } }
         width: diameter
         height: diameter
         preferredRendererType: Shape.CurveRenderer

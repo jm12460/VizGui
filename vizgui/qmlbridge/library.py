@@ -125,6 +125,33 @@ def show_page(data):
             "folderRel": data.get("folder_rel")}
 
 
+def dominant_tint(image, fallback=""):
+    """A vivid, mid-dark color from artwork for the background glow: the
+    saturation-weighted average of a 24x24 thumbnail, brought to a lightness
+    that reads as a glow on the dark ground. ``fallback`` when the image is
+    missing or grey."""
+    from PySide6.QtGui import QColor
+    if image is None or image.isNull() or image.width() < 2:
+        return fallback
+    small = image.scaled(24, 24)
+    total = r = g = b = 0.0
+    for y in range(small.height()):
+        for x in range(small.width()):
+            c = QColor(small.pixel(x, y))
+            weight = c.hsvSaturationF() ** 2 * (0.2 + c.valueF())
+            r += c.redF() * weight
+            g += c.greenF() * weight
+            b += c.blueF() * weight
+            total += weight
+    # Mostly grey or dark artwork (a few colored pixels on a black frame)
+    # keeps the default rather than glowing neon.
+    if total < small.width() * small.height() * 0.04:
+        return fallback
+    color = QColor.fromRgbF(r / total, g / total, b / total)
+    h, s, _, _ = color.getHslF()
+    return QColor.fromHslF(max(h, 0.0), min(0.68, max(s, 0.5)), 0.40).name()
+
+
 class LibraryModel(QObject):
     changed = Signal()
     showChanged = Signal()
@@ -186,6 +213,27 @@ class LibraryModel(QObject):
                 self.problem.emit(str(err))
         self.changed.emit()
 
+    def _tint(self, seq, key):
+        """Color the open show's page from its poster (async; the poster is
+        usually cached already)."""
+        provider = self._provider
+
+        def work():
+            try:
+                data = provider.art(key)
+            except Exception:                      # noqa: BLE001 - no tint is fine
+                return ""
+            image = QImage()
+            if data:
+                image.loadFromData(data)
+            return dominant_tint(image)
+
+        def done(tint):
+            if seq == self._show_seq and isinstance(tint, str) and tint:
+                self._show = dict(self._show, tint=tint)
+                self.showChanged.emit()
+        self._run(work, done)
+
     @Slot(str, result="QVariantList")
     def upNextAfter(self, file_name, count=3):
         """The open show's episodes after the one named ``file_name``."""
@@ -209,6 +257,7 @@ class LibraryModel(QObject):
                 return                     # a newer show was opened meanwhile
             if isinstance(result, dict) and result.get("ok"):
                 self._show = show_page(result)
+                self._tint(seq, result.get("key", key))
             else:
                 self._show = {}
                 self.problem.emit((result or {}).get("error", "Show not found")

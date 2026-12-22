@@ -469,3 +469,40 @@ def test_ticking_stops_at_the_end():
     now[0] += 30
     model.advance()
     assert model.position == 1304 and model.remainingText == "−0:00"
+
+
+def test_dominant_tint_picks_the_artworks_color():
+    from PySide6.QtGui import QColor, QImage
+    from vizgui.qmlbridge.library import dominant_tint
+    image = QImage(40, 60, QImage.Format_RGB32)
+    image.fill(QColor("#1d6b2a"))                       # mostly green poster...
+    for y in range(10):
+        for x in range(40):
+            image.setPixel(x, y, QColor("#ffffff").rgb())   # ...with a white title band
+    tint = QColor(dominant_tint(image))
+    assert 100 < tint.hslHue() < 150 and abs(tint.lightnessF() - 0.40) < 0.02 and tint.hslSaturationF() <= 0.69
+    grey = QImage(20, 20, QImage.Format_RGB32)
+    grey.fill(QColor("#777777"))
+    assert dominant_tint(grey, "#c2410c") == "#c2410c"
+    assert dominant_tint(QImage(), "x") == "x"
+    dark = QImage(24, 24, QImage.Format_RGB32)
+    dark.fill(QColor("#050505"))
+    for x in range(5):
+        dark.setPixel(x, 0, QColor("#00ff00").rgb())        # a few neon pixels on black
+    assert dominant_tint(dark, "default") == "default"
+
+
+def test_open_show_gets_its_tint():
+    from PySide6.QtCore import QBuffer, QByteArray
+    from PySide6.QtGui import QColor, QImage
+    image = QImage(30, 30, QImage.Format_RGB32)
+    image.fill(QColor("#1e40af"))
+    data = QByteArray()
+    buffer = QBuffer(data)
+    buffer.open(QBuffer.WriteOnly)
+    image.save(buffer, "PNG")
+    provider = SyncProvider(show={"ok": True, "key": "k", "title": "Blue Show", "seasons": []})
+    provider.art = lambda key: bytes(data)
+    model = qlib.LibraryModel(provider, run=sync)
+    model.openShow("k")
+    assert 200 < QColor(model.currentShow["tint"]).hslHue() < 240

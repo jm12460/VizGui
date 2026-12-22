@@ -36,6 +36,14 @@ ApplicationWindow {
 
     Shortcut { sequences: [StandardKey.Find]; onActivated: window.go("search") }
 
+    // A show's page (and what's playing from it) glows in its poster's color.
+    Binding {
+        target: Theme
+        property: "glowA"
+        value: (window.page === "show" || window.page === "nowplaying") && library.currentShow.tint
+               ? library.currentShow.tint : "#c2410c"
+    }
+
     Backdrop { anchors.fill: parent }
 
     ColumnLayout {
