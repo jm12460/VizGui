@@ -1,0 +1,508 @@
+"""The QML interface's Python side: titles, playback state, library shapes,
+status feed and commands. No QML is loaded here (see test_qml_interface)."""
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QApplication
+
+from vizgui.qmlbridge import library as qlib
+from vizgui.qmlbridge.app import AppState, tv_health
+from vizgui.qmlbridge.backend import Backend, tone_of
+from vizgui.qmlbridge.names import display_name
+from vizgui.qmlbridge.playback import PlaybackModel, describe
+from vizgui.qmlbridge.status import StatusFeed
+
+
+@pytest.fixture(autouse=True)
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+class FakeBackend(Backend):
+    mode = "connected"
+
+    def __init__(self):
+        super().__init__()
+        self.sent = []
+
+    def start(self):
+        pass
+
+    def command(self, kind, **payload):
+        self.sent.append((kind, payload))
+
+    def provider(self):
+        return None
+
+
+# ── names ──────────────────────────────────────────────────────────────────
+
+def test_release_filename_reads_as_show_and_episode():
+    d = display_name("King.of.the.Hill.S05E05.1080p.WEBRip.x265-KONTRAST.mkv")
+    assert (d["show"], d["episode"], d["episode_title"]) == ("King of the Hill", "S5 E5", "")
+    assert d["line"] == "King of the Hill · S5 E5"
+
+
+def test_episode_title_in_the_name_is_kept_and_capitalised():
+    d = display_name("/media/tv/KOTH 5x08 bill of sales.avi")
+    assert d["episode"] == "S5 E8"
+    assert d["episode_title"] == "Bill Of Sales"
+
+
+def test_movie_filename_reads_as_title_and_year():
+    d = display_name("Alien.1979.Directors.Cut.1080p.BluRay.mkv")
+    assert (d["show"], d["year"], d["episode"]) == ("Alien", 1979, "")
+    assert d["line"] == "Alien (1979)"
+
+
+def test_empty_name_is_empty():
+    assert display_name("")["line"] == ""
+    assert display_name(None)["line"] == ""
+
+
+# ── playback state ─────────────────────────────────────────────────────────
+
+STATUS = {
+    "targets": [{"name": "Basement TV", "selectable": True},
+                {"name": "VLC (this PC)", "selectable": False}],
+    "target_index": 0, "tv": "TV On  ·  HDMI 2", "tv_keys": True, "volume": True,
+    "auto_next": True,
+    "now": {"title": "King.of.the.Hill.S05E05.1080p.mkv", "pos": 492, "dur": 1304,
+            "state": "PLAYING", "live": False},
+    "audio": {"tracks": [{"label": "English"}, {"label": "Commentary"}]},
+    "subs": {"tracks": [{"i": 3, "lang": "eng"}]},
+}
+
+
+def test_describe_playing():
+    d = describe(STATUS)
+    assert d["hasMedia"] and d["playing"]
+    assert d["showTitle"] == "King of the Hill" and d["episodeLabel"] == "S5 E5"
+    assert d["statusTone"] == "ok" and d["statusText"] == "Playing on Basement TV"
+    assert d["positionText"] == "8:12" and d["remainingText"] == "−13:32"
+    assert d["progress"] == pytest.approx(492 / 1304)
+    assert d["targets"][1] == {"name": "VLC (this PC)", "selectable": False}
+    assert [t["label"] for t in d["audioTracks"]] == ["English", "Commentary"]
+    assert d["subtitleTracks"] == [{"index": 3, "label": "eng"}]
+
+
+def test_describe_nothing_playing_has_no_filename_or_times():
+    d = describe({})
+    assert not d["hasMedia"]
+    assert d["statusText"] == "Nothing playing" and d["positionText"] == ""
+    assert d["targetIndex"] == -1 and d["targetName"] == ""
+
+
+def test_describe_paused_and_failed_and_unreachable():
+    paused = dict(STATUS, now=dict(STATUS["now"], state="PAUSED"))
+    assert describe(paused)["statusText"] == "Paused"
+    failed = dict(STATUS, now={}, playback_request={
+        "state": "failed", "title": "Bill.of.Sales.S05E08.avi", "error": "the TV couldn't open this file"})
+    d = describe(failed)
+    assert d["statusTone"] == "error" and d["hasMedia"]
+    assert d["statusText"] == "Playback stopped: the TV couldn't open this file"
+    assert d["episodeLabel"] == "S5 E8"
+    lost = dict(STATUS, receiver_unreachable=True)
+    assert describe(lost)["statusTone"] == "warn"
+    assert "last position 8:12" in describe(lost)["statusText"]
+
+
+def test_describe_starting_mentions_target():
+    starting = dict(STATUS, now={}, playback_request={"state": "starting", "title": "x.S01E02.mkv"})
+    assert describe(starting)["statusText"] == "Starting on Basement TV…"
+    compat = dict(starting, playback_request={"state": "accepted", "compatibility_mode": True})
+    assert describe(compat)["statusText"] == "Trying 1080p for this TV…"
+
+
+def test_single_audio_track_offers_no_menu():
+    one = dict(STATUS, audio={"tracks": [{"label": "English"}]})
+    assert describe(one)["audioTracks"] == []
+
+
+def test_playback_model_sends_the_engine_commands():
+    backend = FakeBackend()
+    model = PlaybackModel(backend)
+    backend._set_status(STATUS)
+    assert model.showTitle == "King of the Hill" and model.targetName == "Basement TV"
+    model.transport("playpause")
+    model.transport("rm -rf")                      # not a transport action: ignored
+    model.sendKey("ok")
+    model.sendKey("format")                        # not a TV key: ignored
+    model.selectTarget(1)
+    model.setAutoNext(False)
+    model.seekTo(0.5)
+    model.selectAudio(1)
+    model.selectSubtitle(-1)
+    model.play("/media/tv/x.mkv", 30)
+    assert backend.sent == [
+        ("transport", {"action": "playpause"}),
+        ("key", {"cmd": "ok"}),
+        ("target", {"index": 1}),
+        ("autonext", {"on": False}),
+        ("jump", {"secs": 652}),
+        ("audio", {"i": 1}),
+        ("sub", {"i": None}),
+        ("cast", {"path": "/media/tv/x.mkv", "resume": 30}),
+    ]
+
+
+def test_seek_without_a_duration_sends_nothing():
+    backend = FakeBackend()
+    PlaybackModel(backend).seekTo(0.5)
+    assert backend.sent == []
+
+
+# ── library shapes ─────────────────────────────────────────────────────────
+
+def ep(n, title, finished=False, pos=0, dur=1300):
+    return {"path": f"/tv/KotH/S05E{n:02d}.mkv", "label": f"S05E{n:02d}", "title": title,
+            "season": 5, "episode": n, "pos": pos, "dur": dur, "finished": finished}
+
+
+def test_show_card_points_at_next_episode():
+    card = qlib.card({"key": "k", "kind": "show", "title": "King of the Hill", "year": 1997,
+                      "seasons": 13, "next": ep(6, "Naked Ambition", pos=500)})
+    assert card["path"] == "/tv/KotH/S05E06.mkv" and card["resume"] == 500
+    assert card["subtitle"] == "S5 E6 · Naked Ambition"
+    assert card["detail"] == "13 min left" and card["meta"] == "1997 · 13 seasons"
+    assert card["art"] == "image://art/k"
+
+
+def test_show_card_meta_and_sort_fields():
+    card = qlib.card({"key": "k", "kind": "show", "title": "Archer", "seasons": 1,
+                      "watched": 3, "total": 10, "added": 50, "last_ts": 70, "next": None})
+    assert card["meta"] == "1 season · 3 of 10 watched"
+    assert (card["added"], card["lastWatched"]) == (50, 70)
+    done = qlib.card({"key": "k", "kind": "show", "title": "A", "seasons": 2, "watched": 4, "total": 4})
+    assert done["meta"] == "2 seasons · Watched"
+
+
+def test_finished_movie_starts_from_the_beginning():
+    card = qlib.card({"key": "m", "kind": "movie", "title": "Alien", "year": 1979,
+                      "path": "/m/Alien.mkv", "pos": 7000, "dur": 7000, "finished": True})
+    assert card["resume"] == 0 and card["subtitle"] == "Movie · 1979"
+
+
+def test_show_page_rows():
+    page = qlib.show_page({"key": "k", "title": "KotH", "next": ep(2, "B", pos=60),
+                           "seasons": [{"season": 5, "label": "Season 5", "watched": 1, "total": 2,
+                                        "episodes": [ep(1, "A", finished=True, pos=1300), ep(2, "B", pos=60)]}]})
+    rows = page["seasons"][0]["episodes"]
+    assert rows[0]["state"] == "Watched" and rows[0]["resume"] == 0 and rows[0]["progress"] == 1.0
+    assert rows[1]["state"] == "20 min left" and rows[1]["resume"] == 60
+    assert page["nextLabel"] == "S5 E2 · B" and page["nextSeason"] == 5
+
+
+def test_greeting_by_hour():
+    assert qlib.greeting(8) == "Good morning."
+    assert qlib.greeting(14) == "Good afternoon."
+    assert qlib.greeting(21) == "Good evening." and qlib.greeting(2) == "Good evening."
+
+
+class SyncProvider:
+    def __init__(self, overview=None, show=None):
+        self._overview, self._show = overview, show
+
+    def overview(self, refresh=False):
+        return self._overview
+
+    def show(self, key):
+        return self._show
+
+
+def sync(fn, done):
+    done(fn())
+
+
+def test_library_model_loads_and_reports_problems():
+    problems = []
+    model = qlib.LibraryModel(SyncProvider(
+        overview={"ok": True, "continue": [], "movies": [],
+                  "shows": [{"key": "k", "kind": "show", "title": "KotH", "next": None}],
+                  "errors": ["NAS · movies is offline"]}), run=sync)
+    model.problem.connect(problems.append)
+    model.reload()
+    assert [s["title"] for s in model.shows] == ["KotH"]
+    assert problems == ["NAS · movies is offline"] and not model.loading
+
+
+def test_library_model_failure_keeps_old_data_and_says_why():
+    model = qlib.LibraryModel(SyncProvider(overview={"ok": False, "error": "Server unavailable"}), run=sync)
+    model.reload()
+    assert model.error == "Server unavailable" and model.shows == []
+
+
+def test_up_next_follows_the_playing_file():
+    model = qlib.LibraryModel(SyncProvider(show={"ok": True, "key": "k", "title": "KotH", "seasons": [
+        {"season": 5, "label": "Season 5", "episodes": [ep(i, f"E{i}") for i in range(1, 7)]}]}), run=sync)
+    model.openShow("k")
+    after = model.upNextAfter("/somewhere/else/S05E03.mkv")
+    assert [e["number"] for e in after] == ["4", "5", "6"]
+    assert model.upNextAfter("S05E06.mkv") == []
+    assert model.upNextAfter("") == []
+
+
+# ── status feed ────────────────────────────────────────────────────────────
+
+def test_status_feed_latest_problem_until_something_recovers():
+    feed = StatusFeed(now=lambda: 0)
+    toasts = []
+    feed.toast.connect(lambda tone, text: toasts.append(text))
+    feed.add("info", "Server restarted")
+    assert feed.latest == {}
+    feed.add("warn", "E8 has no English subtitles")
+    assert feed.latest["text"] == "E8 has no English subtitles"
+    feed.add("warn", "E8 has no English subtitles")          # repeat: not logged twice
+    assert len(feed.events) == 2
+    feed.add("ok", "Basement TV connected")
+    assert feed.latest == {} and toasts == ["Basement TV connected"]
+    assert feed.log_text().splitlines()[0].endswith("Server restarted")
+
+
+def test_status_feed_health():
+    feed = StatusFeed()
+    assert feed.allGood
+    feed.set_tv("off")
+    assert not feed.allGood and feed.tvHealth == "off"
+    feed.set_tv("none")
+    feed.set_server(False)
+    assert feed.serverHealth == "error" and not feed.allGood
+
+
+def test_tv_health_and_message_tone():
+    assert tv_health({}) == "none"
+    assert tv_health({"tv_keys": True, "tv": "TV: unreachable"}) == "off"
+    assert tv_health({"tv_keys": True, "tv": "TV On · HDMI 2"}) == "ok"
+    assert tone_of("Cast receiver unreachable") == "warn"
+    assert tone_of("Added Basement TV") == "info"
+
+
+def test_glass_setting_persists(tmp_path):
+    settings = QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat)
+    state = AppState(settings)
+    assert state.glass is True
+    state.setGlass(False)
+    assert AppState(QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat)).glass is False
+
+
+# ── files and search ───────────────────────────────────────────────────────
+
+def test_size_text_and_crumbs():
+    from vizgui.qmlbridge.files import crumbs, size_text
+    assert size_text(340 << 20) == "340 MB" and size_text(int(1.5 * (1 << 30))) == "1.5 GB"
+    assert size_text(None) == "" and size_text(512) == "512 B"
+    assert crumbs("TV/1p") == [{"label": "TV", "sub": "TV"}, {"label": "1p", "sub": "TV/1p"}]
+    assert crumbs("") == []
+
+
+def test_entry_rows_read_episodes_and_movies():
+    from vizgui.qmlbridge.files import entry_row
+    ep = entry_row({"name": "KOTH 5x08 bill of sales.avi", "path": "/x", "size": 1})
+    assert ep["isEpisode"] and ep["match"] == "S5 E8 · Bill Of Sales"
+    movie = entry_row({"name": "Alien.1979.1080p.mkv", "path": "/y"})
+    assert not movie["isEpisode"] and movie["match"] == "Alien (1979)"
+    folder = entry_row({"name": "Season 05", "dir": True, "rel": "TV/KotH/Season 05"})
+    assert folder["dir"] and folder["match"] == ""
+
+
+def test_files_model_keeps_the_newest_folder_only():
+    from vizgui.qmlbridge.files import FilesModel
+    pending = []
+    backend = FakeBackend()
+    backend.status = {"sources": [{"i": 0, "name": "media"}]}
+    model = FilesModel(backend, object(), run=lambda fn, done: pending.append(done))
+    model.open(0, "Slow")
+    model.open(0, "Fast")
+    pending[1]({"ok": True, "up": "", "entries": [{"name": "a.mkv", "path": "/a.mkv"}]})
+    pending[0]({"ok": True, "up": "", "entries": [{"name": "stale.mkv", "path": "/s.mkv"}]})
+    assert [e["name"] for e in model.entries] == ["a.mkv"] and model.folder == "Fast"
+
+
+def test_files_model_reports_unreadable_folders():
+    from vizgui.qmlbridge.files import FilesModel
+    problems = []
+    backend = FakeBackend()
+    model = FilesModel(backend, object(), run=lambda fn, done: done({"ok": False, "error": "path outside source"}))
+    model.problem.connect(problems.append)
+    model.open(0, "../../etc")
+    assert model.error == "path outside source" and model.entries == [] and problems
+
+
+def test_1080p_buttons_follow_the_classic_conditions():
+    base = dict(STATUS, playback_request={"id": "r1", "state": "playing",
+                                          "compatibility_available": True})
+    d = describe(base)
+    assert d["canRetry1080"] and not d["canResetQuality"] and d["requestId"] == "r1"
+    retried = dict(STATUS, playback_request={"id": "r1", "state": "playing", "compatibility_mode": "1080p",
+                                             "compatibility_available": True, "compatibility_saved": True})
+    d = describe(retried)
+    assert not d["canRetry1080"] and d["canResetQuality"]
+    assert d["resetQualityLabel"] == "Try original resolution next time"
+    learned = dict(retried, playback_request=dict(retried["playback_request"], compatibility_learned=True))
+    assert describe(learned)["resetQualityLabel"] == "Retry original resolution now"
+    failed = dict(STATUS, playback_request={"id": "r1", "state": "failed", "compatibility_available": True})
+    assert not describe(failed)["canRetry1080"]
+
+
+def test_1080p_commands_carry_the_request_id():
+    backend = FakeBackend()
+    model = PlaybackModel(backend)
+    model.retry1080()                                   # nothing to retry yet: nothing sent
+    backend._set_status(dict(STATUS, playback_request={"id": "r9", "state": "playing",
+                                                       "compatibility_available": True}))
+    model.retry1080()
+    assert backend.sent == [("compatibility_retry", {"request_id": "r9"})]
+
+
+# ── settings ───────────────────────────────────────────────────────────────
+
+class FakeDialog:
+    def __init__(self):
+        self.tabs, self.raised, self.visible = [], 0, True
+
+    def isVisible(self):
+        return self.visible
+
+    def raise_(self):
+        self.raised += 1
+
+    def activateWindow(self):
+        pass
+
+    def select_tab(self, name):
+        self.tabs.append(name)
+
+
+def test_settings_open_the_classic_setup_once_on_the_right_tab():
+    from vizgui.qmlbridge.settings import SettingsModel
+    opened = []
+
+    def setup(tab):
+        opened.append(tab)
+        return FakeDialog()
+    model = SettingsModel(FakeBackend(), setup_factory=setup, sources_factory=lambda: None)
+    model.openSetup("tvs")
+    model.openSetup("phone")                           # already open: raised, switched tab
+    assert opened == ["Playback targets"]
+    dialog = model._open["setup"]
+    assert dialog.raised == 1 and dialog.tabs == ["Phone Remote"]
+    dialog.visible = False
+    model.openSetup("bogus")                           # unknown tab: plain Setup
+    assert opened == ["Playback targets", None]
+
+
+def test_sources_are_setup_standalone_and_the_server_window_connected():
+    from vizgui.qmlbridge.settings import SettingsModel
+    standalone = FakeBackend()
+    standalone.mode = "standalone"
+    tabs, server_windows, messages = [], [], []
+    SettingsModel(standalone, setup_factory=lambda t: tabs.append(t) or FakeDialog(),
+                  sources_factory=lambda: server_windows.append(1)).openSources()
+    assert tabs == ["Sources"] and server_windows == []
+    connected = FakeBackend()
+    connected.message.connect(lambda tone, text: messages.append(text))
+    model = SettingsModel(connected, setup_factory=lambda t: None,
+                          sources_factory=lambda: server_windows.append(1))
+    model.openSources()                                 # not connected yet
+    assert server_windows == [] and "Connect to the server" in messages[0]
+    connected.connected = True
+    model.openSources()
+    assert server_windows == [1]
+    assert model.where == "VizGui server on this PC · encrypted"
+
+
+# ── timeline ───────────────────────────────────────────────────────────────
+
+LIVE = dict(STATUS, now={"title": "Office.Space.1999.2160p.mkv", "pos": 1107, "dur": 96,
+                         "state": "PLAYING", "live": True, "source_dur": 5355})
+
+
+def test_live_stream_uses_the_files_own_length():
+    """A converted stream's receiver reports only its buffer (96 s), which
+    showed −0:00 and a full bar; the file is 89 minutes long."""
+    d = describe(LIVE)
+    assert d["duration"] == 5355 and d["remainingText"] == "−1:10:48"
+    assert d["progress"] == pytest.approx(1107 / 5355)
+    direct = dict(STATUS, now=dict(STATUS["now"], source_dur=9999))
+    assert describe(direct)["duration"] == 1304          # not live: the receiver's own length
+    unknown = dict(STATUS, now=dict(STATUS["now"], dur=0, source_dur=600))
+    assert describe(unknown)["duration"] == 600
+
+
+def test_scrubbing_a_live_stream_jumps_to_an_absolute_time():
+    backend = FakeBackend()
+    model = PlaybackModel(backend)
+    backend._set_status(LIVE)
+    model.seekTo(0.5)
+    assert backend.sent == [("jump", {"secs": 2677})]
+
+
+def test_position_ticks_every_second_between_polls():
+    now = [100.0]
+    backend = FakeBackend()
+    model = PlaybackModel(backend, clock=lambda: now[0])
+    backend._set_status(LIVE)
+    assert model.positionText == "18:27"
+    now[0] += 1.2
+    model.advance()
+    assert model.positionText == "18:28" and model.remainingText == "−1:10:47"
+    now[0] += 1.0
+    model.advance()
+    assert model.position == 1109
+    backend._set_status(dict(LIVE, now=dict(LIVE["now"], pos=1110)))   # next poll wins
+    assert model.position == 1110
+    paused = dict(LIVE, now=dict(LIVE["now"], pos=1110, state="PAUSED"))
+    backend._set_status(paused)
+    now[0] += 5
+    model.advance()
+    assert model.position == 1110                                      # paused: no ticking
+
+
+def test_ticking_stops_at_the_end():
+    now = [0.0]
+    backend = FakeBackend()
+    model = PlaybackModel(backend, clock=lambda: now[0])
+    backend._set_status(dict(STATUS, now=dict(STATUS["now"], pos=1300, dur=1304)))
+    now[0] += 30
+    model.advance()
+    assert model.position == 1304 and model.remainingText == "−0:00"
+
+
+def test_dominant_tint_picks_the_artworks_color():
+    from PySide6.QtGui import QColor, QImage
+    from vizgui.qmlbridge.library import dominant_tint
+    image = QImage(40, 60, QImage.Format_RGB32)
+    image.fill(QColor("#1d6b2a"))                       # mostly green poster...
+    for y in range(10):
+        for x in range(40):
+            image.setPixel(x, y, QColor("#ffffff").rgb())   # ...with a white title band
+    tint = QColor(dominant_tint(image))
+    assert 100 < tint.hslHue() < 150 and abs(tint.lightnessF() - 0.40) < 0.02 and tint.hslSaturationF() <= 0.69
+    grey = QImage(20, 20, QImage.Format_RGB32)
+    grey.fill(QColor("#777777"))
+    assert dominant_tint(grey, "#c2410c") == "#c2410c"
+    assert dominant_tint(QImage(), "x") == "x"
+    dark = QImage(24, 24, QImage.Format_RGB32)
+    dark.fill(QColor("#050505"))
+    for x in range(5):
+        dark.setPixel(x, 0, QColor("#00ff00").rgb())        # a few neon pixels on black
+    assert dominant_tint(dark, "default") == "default"
+
+
+def test_open_show_gets_its_tint():
+    from PySide6.QtCore import QBuffer, QByteArray
+    from PySide6.QtGui import QColor, QImage
+    image = QImage(30, 30, QImage.Format_RGB32)
+    image.fill(QColor("#1e40af"))
+    data = QByteArray()
+    buffer = QBuffer(data)
+    buffer.open(QBuffer.WriteOnly)
+    image.save(buffer, "PNG")
+    provider = SyncProvider(show={"ok": True, "key": "k", "title": "Blue Show", "seasons": []})
+    provider.art = lambda key: bytes(data)
+    model = qlib.LibraryModel(provider, run=sync)
+    model.openShow("k")
+    assert 200 < QColor(model.currentShow["tint"]).hslHue() < 240

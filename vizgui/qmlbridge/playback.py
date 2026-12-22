@@ -1,0 +1,253 @@
+"""What's playing, where, and the buttons that control it, for QML."""
+import time
+
+from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+
+from ..helpers import fmt_time
+from .names import display_name
+
+TV_KEYS = ("power", "input", "volup", "voldown", "mute", "up", "down", "left",
+           "right", "ok", "back", "exit", "home", "menu", "info")
+TRANSPORT = ("playpause", "rewind", "forward", "stop", "next", "prev")
+
+
+def describe(status):
+    """Everything the player bar, dock and remote show, from one snapshot.
+
+    Pure function of the status dict, so it's tested without Qt."""
+    status = status or {}
+    now = status.get("now") or {}
+    request = status.get("playback_request") or {}
+    targets = status.get("targets") or []
+    index = int(status.get("target_index", -1) if status.get("target_index") is not None else -1)
+    target = targets[index]["name"] if 0 <= index < len(targets) else ""
+    names = display_name(now.get("title") or "")
+    pos = int(now.get("pos") or 0)
+    dur = int(now.get("dur") or 0)
+    source_dur = int(now.get("source_dur") or 0)
+    if now.get("live") and source_dur > 0:
+        dur = source_dur              # the receiver only knows its buffer
+    elif dur <= 0 and source_dur > 0:
+        dur = source_dur
+    state = (now.get("state") or "").upper()
+    live = bool(now.get("live"))
+    has_media = bool(now.get("title"))
+
+    tone, text = "idle", "Nothing playing"
+    if has_media:
+        if state == "PLAYING":
+            tone, text = "ok", f"Playing on {target}" if target else "Playing"
+        elif state == "PAUSED":
+            tone, text = "idle", "Paused"
+        elif state in ("BUFFERING", "LOADING"):
+            tone, text = "info", "Loading…"
+        elif state:
+            tone, text = "idle", state.capitalize()
+    req_state = request.get("state")
+    req_names = display_name(request.get("title") or "")
+    if req_state in ("accepted", "starting"):
+        tone = "info"
+        text = ("Trying 1080p for this TV…" if request.get("compatibility_mode")
+                else f"Starting on {target}…" if target else "Starting…")
+        if not has_media:
+            names = req_names
+    elif req_state == "failed":
+        tone = "error"
+        text = "Playback stopped: " + (request.get("error") or "couldn't start")
+        if not has_media:
+            names = req_names
+    elif req_state == "interrupted" and not has_media:
+        tone, names = "warn", req_names
+        text = "Stopped early" + (f": {request['error']}" if request.get("error") else "")
+    if status.get("receiver_unreachable"):
+        tone, text = "warn", "TV not answering · last position " + fmt_time(pos)
+
+    # The classic window's two compatibility buttons, same conditions.
+    has_id = isinstance(request.get("id"), str)
+    can_retry = bool(req_state == "playing" and request.get("compatibility_available") is True
+                     and not request.get("compatibility_mode") and has_id)
+    learned = request.get("compatibility_learned") is True
+    can_reset = bool(req_state == "playing" and request.get("compatibility_mode") == "1080p"
+                     and (request.get("compatibility_saved") is True or learned)
+                     and not request.get("compatibility_reset") and has_id)
+
+    caps = status.get("capabilities") or {}
+    audio = (status.get("audio") or {}).get("tracks") or []
+    subs = (status.get("subs") or {}).get("tracks") or []
+    return {
+        "hasMedia": has_media or req_state in ("accepted", "starting", "failed"),
+        "showTitle": names["show"],
+        "episodeLabel": names["episode"],
+        "episodeTitle": names["episode_title"],
+        "line": names["line"],
+        "fileName": now.get("title") or "",
+        "playing": state == "PLAYING",
+        "live": live,
+        **timeline(pos, dur, live),
+        "statusTone": tone,
+        "statusText": text,
+        "targets": [{"name": t.get("name", "?"), "selectable": bool(t.get("selectable", True))}
+                    for t in targets],
+        "targetIndex": index,
+        "targetName": target,
+        "tvText": status.get("tv") or "",
+        "tvKeys": bool(status.get("tv_keys", bool(status.get("tv")))),
+        "volumeKeys": status.get("volume", bool(status.get("tv"))) is True,
+        "autoNext": bool(status.get("auto_next")),
+        "audioTracks": [{"index": i, "label": _track_label(t, i)} for i, t in enumerate(audio)]
+        if caps.get("audio_selection", True) and len(audio) > 1 else [],
+        "requestId": request.get("id") if has_id else "",
+        "canRetry1080": can_retry,
+        "canResetQuality": can_reset,
+        "resetQualityLabel": ("Retry original resolution now" if learned
+                              else "Try original resolution next time"),
+        "subtitleTracks": [{"index": t.get("i", i), "label": _track_label(t, i)}
+                           for i, t in enumerate(subs)]
+        if caps.get("subtitle_selection", True) else [],
+    }
+
+
+def timeline(pos, dur, live=False):
+    """Position, progress and the two times either side of the seek bar."""
+    return {"position": pos, "duration": dur,
+            "progress": (min(pos, dur) / dur) if dur > 0 else 0.0,
+            "positionText": fmt_time(pos) if (dur or live or pos) else "",
+            "remainingText": ("−" + fmt_time(max(dur - pos, 0))) if dur > 0
+            else ("live" if live else "")}
+
+
+def _track_label(track, i):
+    if isinstance(track, dict):
+        for key in ("label", "title", "name", "lang"):
+            if track.get(key):
+                return str(track[key])
+    elif track:
+        return str(track)
+    return f"Track {i + 1}"
+
+
+class PlaybackModel(QObject):
+    """QML-facing playback state. Every property changes with ``changed``."""
+    changed = Signal()
+
+    def __init__(self, backend, parent=None, clock=time.monotonic):
+        super().__init__(parent)
+        self._backend = backend
+        self._values = describe({})
+        # The server is polled every 2 s; while playing, the clock advances
+        # every second in between, from the last reported position.
+        self._clock = clock
+        self._reported = (0, clock())
+        self._ticker = QTimer(self)
+        self._ticker.setInterval(1000)
+        self._ticker.timeout.connect(self.advance)
+        self._connected = backend.connected
+        backend.statusChanged.connect(self._update)
+        backend.connectionChanged.connect(self._connection)
+
+    def _update(self, status):
+        self._values = describe(status)
+        self._reported = (self._values["position"], self._clock())
+        if self._values["playing"]:
+            self._ticker.start()
+        else:
+            self._ticker.stop()
+        self.changed.emit()
+
+    def advance(self):
+        """Move the shown position on by the time since the last report."""
+        if not self._values["playing"]:
+            return
+        pos, at = self._reported
+        shown = pos + int(self._clock() - at)
+        dur = self._values["duration"]
+        if dur > 0:
+            shown = min(shown, dur)
+        if shown != self._values["position"]:
+            self._values.update(timeline(shown, dur, self._values["live"]))
+            self.changed.emit()
+
+    def _connection(self, ok):
+        self._connected = bool(ok)
+        self.changed.emit()
+
+    def _get(name):                      # noqa: N805 - property factory
+        return lambda self: self._values[name]
+
+    hasMedia = Property(bool, _get("hasMedia"), notify=changed)
+    showTitle = Property(str, _get("showTitle"), notify=changed)
+    episodeLabel = Property(str, _get("episodeLabel"), notify=changed)
+    episodeTitle = Property(str, _get("episodeTitle"), notify=changed)
+    line = Property(str, _get("line"), notify=changed)
+    fileName = Property(str, _get("fileName"), notify=changed)
+    playing = Property(bool, _get("playing"), notify=changed)
+    live = Property(bool, _get("live"), notify=changed)
+    position = Property(int, _get("position"), notify=changed)
+    duration = Property(int, _get("duration"), notify=changed)
+    progress = Property(float, _get("progress"), notify=changed)
+    positionText = Property(str, _get("positionText"), notify=changed)
+    remainingText = Property(str, _get("remainingText"), notify=changed)
+    statusTone = Property(str, _get("statusTone"), notify=changed)
+    statusText = Property(str, _get("statusText"), notify=changed)
+    targets = Property("QVariantList", _get("targets"), notify=changed)
+    targetIndex = Property(int, _get("targetIndex"), notify=changed)
+    targetName = Property(str, _get("targetName"), notify=changed)
+    tvText = Property(str, _get("tvText"), notify=changed)
+    tvKeys = Property(bool, _get("tvKeys"), notify=changed)
+    volumeKeys = Property(bool, _get("volumeKeys"), notify=changed)
+    autoNext = Property(bool, _get("autoNext"), notify=changed)
+    audioTracks = Property("QVariantList", _get("audioTracks"), notify=changed)
+    subtitleTracks = Property("QVariantList", _get("subtitleTracks"), notify=changed)
+    requestId = Property(str, _get("requestId"), notify=changed)
+    canRetry1080 = Property(bool, _get("canRetry1080"), notify=changed)
+    canResetQuality = Property(bool, _get("canResetQuality"), notify=changed)
+    resetQualityLabel = Property(str, _get("resetQualityLabel"), notify=changed)
+    connected = Property(bool, lambda self: self._connected, notify=changed)
+    mode = Property(str, lambda self: self._backend.mode, constant=True)
+    del _get
+
+    @Slot(str)
+    def transport(self, action):
+        if action in TRANSPORT:
+            self._backend.command("transport", action=action)
+
+    @Slot(str)
+    def sendKey(self, key):
+        if key in TV_KEYS:
+            self._backend.command("key", cmd=key)
+
+    @Slot(int)
+    def selectTarget(self, index):
+        self._backend.command("target", index=int(index))
+
+    @Slot(bool)
+    def setAutoNext(self, on):
+        self._backend.command("autonext", on=bool(on))
+
+    @Slot(float)
+    def seekTo(self, fraction):
+        dur = self._values["duration"]
+        if dur > 0:
+            self._backend.command("jump", secs=int(max(0.0, min(1.0, fraction)) * dur))
+
+    @Slot(int)
+    def selectAudio(self, index):
+        self._backend.command("audio", i=int(index))
+
+    @Slot("QVariant")
+    def selectSubtitle(self, index):
+        self._backend.command("sub", i=None if index is None or index == -1 else int(index))
+
+    @Slot()
+    def retry1080(self):
+        if self._values["canRetry1080"]:
+            self._backend.command("compatibility_retry", request_id=self._values["requestId"])
+
+    @Slot()
+    def resetQuality(self):
+        if self._values["canResetQuality"]:
+            self._backend.command("compatibility_reset", request_id=self._values["requestId"])
+
+    @Slot(str, int)
+    def play(self, path, resume):
+        self._backend.command("cast", path=path, resume=int(resume))

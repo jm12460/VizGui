@@ -1,5 +1,6 @@
 """Application entry point: build the QApplication and show the main window."""
 import os
+import sys
 from pathlib import Path
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
@@ -7,9 +8,35 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from .qtpopups import show_dialog, message
 
 
+def wants_qml(argv=None, environ=None):
+    """The new QML interface is opt-in while it's being built:
+    ``vizgui --ui=qml`` or ``VIZGUI_UI=qml``."""
+    argv = sys.argv[1:] if argv is None else argv
+    environ = os.environ if environ is None else environ
+    if "--ui=classic" in argv:
+        return False
+    return "--ui=qml" in argv or environ.get("VIZGUI_UI", "").lower() == "qml"
+
+
+def _start_qml(app, backend, first_run=False):
+    """Show the QML interface; None if it couldn't load (caller falls back)."""
+    from .qmlbridge.app import QmlInterface
+    interface = QmlInterface(backend, first_run=first_run)
+    try:
+        interface.load()
+    except RuntimeError as exc:
+        import logging
+        logging.getLogger(__name__).error("%s; using the classic window", exc)
+        return None
+    app._qml_interface = interface
+    app.aboutToQuit.connect(interface.close)
+    return interface
+
+
 def main():
     from .appearance import apply_startup
     apply_startup()
+    use_qml = wants_qml()
 
     app = QApplication([])
     from .qtasync import collect_garbage_on_gui_thread
@@ -68,6 +95,10 @@ def main():
             if button is connect_button:
                 from .remote_controller import RemoteController
                 controller = RemoteController(client)
+                if use_qml:
+                    from .qmlbridge.backend import RemoteBackend
+                    if _start_qml(app, RemoteBackend(controller)) is not None:
+                        return
                 window = MainWindow(remote_controller=controller)
             elif button is standalone_button:
                 window = MainWindow(playback_role="observer", observer_client=client)
@@ -79,6 +110,11 @@ def main():
 
         show_dialog(choice, selected)
     else:
+        if use_qml:
+            from .qmlbridge.backend import EngineBackend
+            if _start_qml(app, EngineBackend(), first_run=config.FRESH_INSTALL) is not None:
+                app.exec()
+                return
         app._main_window = MainWindow()
         app._main_window.show()
         if config.FRESH_INSTALL:

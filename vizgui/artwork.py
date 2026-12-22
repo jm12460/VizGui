@@ -8,6 +8,7 @@ on every request.
 TMDB is only contacted when the user has entered an API key; the request carries
 the parsed show or movie title (and year), nothing else.
 """
+import hashlib
 import json
 import os
 import re
@@ -24,6 +25,7 @@ from .paths import CONFIG_PATH, LOG_DIR, log
 
 ART_DIR = os.path.join(LOG_DIR, "library")
 POSTER_DIR = os.path.join(ART_DIR, "posters")
+STILL_DIR = os.path.join(ART_DIR, "stills")     # one frame per episode file
 META_PATH = os.path.join(ART_DIR, "meta.json")
 
 TMDB_API = "https://api.themoviedb.org/3"
@@ -150,6 +152,49 @@ def tmdb_lookup(kind, title, year, key, opener=urllib.request.urlopen):
     return None
 
 
+SEASON_REFRESH = 30 * 86400      # re-read a season's episode names monthly
+
+
+def season_episodes(key, season, api_key=None, get=None, now=time.time):
+    """TMDB names and overviews for one season of a library show, as
+    {"5": {"name", "overview"}, ...} keyed by episode number. Needs a TMDB
+    key and the show's TMDB match (made when its poster was looked up);
+    otherwise {}. Cached in meta.json (a failed lookup is retried after
+    MISS_RETRY). Blocking: call from a worker or HTTP thread.
+
+    Sends only the show's TMDB id and the season number."""
+    api_key = tmdb_key() if api_key is None else api_key
+    if not api_key or not isinstance(season, int) or season < 0:
+        return {}
+    get = get or _tmdb_get
+    with _key_lock(key):
+        entry = meta(key)
+        tmdb_id = entry.get("tmdb_id")
+        if not tmdb_id:
+            return {}
+        cached = (entry.get("seasons") or {}).get(str(season)) or {}
+        age = now() - cached.get("ts", 0)
+        if cached and age < (MISS_RETRY if cached.get("miss") else SEASON_REFRESH):
+            return cached.get("episodes") or {}
+        try:
+            data = get(f"/tv/{int(tmdb_id)}/season/{season}", {}, api_key)
+            episodes = {str(e["episode_number"]): {"name": str(e.get("name") or ""),
+                                                   "overview": str(e.get("overview") or "")}
+                        for e in data.get("episodes") or []
+                        if isinstance(e, dict) and isinstance(e.get("episode_number"), int)}
+            record = {"ts": now(), "episodes": episodes} if episodes else {"ts": now(), "miss": True}
+        except Exception as e:                       # noqa: BLE001 - offline, 404, bad JSON
+            log.info("library: TMDB season %s lookup failed for %s: %s", season, key, e)
+            if cached.get("episodes"):
+                return cached["episodes"]            # keep showing last month's names
+            record = {"ts": now(), "miss": True}
+            episodes = {}
+        seasons = dict(entry.get("seasons") or {})
+        seasons[str(season)] = record
+        _save_meta_entry(key, {**entry, "seasons": seasons})
+        return episodes
+
+
 def _download(url, dest, opener=urllib.request.urlopen):
     tmp = dest + ".part"
     with opener(url, timeout=15) as r, open(tmp, "wb") as f:
@@ -173,16 +218,17 @@ def local_image(folder):
     return None
 
 
-def grab_frame(video, dest, at=120, ffmpeg=None, run=subprocess.run):
+def grab_frame(video, dest, at=120, ffmpeg=None, run=subprocess.run, size=(342, 513)):
     ffmpeg = ffmpeg or shutil.which("ffmpeg")
     if not ffmpeg:
         return False
     tmp = dest + ".part.jpg"
+    w, h = size
     for ts in (at, 5):                      # short clips: retry near the start
         try:
             run([ffmpeg, "-nostdin", "-loglevel", "error", "-y", "-ss", str(ts),
                  "-i", video, "-frames:v", "1",
-                 "-vf", "scale=342:513:force_original_aspect_ratio=increase,crop=342:513",
+                 "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}",
                  "-q:v", "4", tmp], timeout=30, check=False,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **platforms.no_window())
         except (OSError, subprocess.TimeoutExpired):
@@ -191,6 +237,47 @@ def grab_frame(video, dest, at=120, ffmpeg=None, run=subprocess.run):
             os.replace(tmp, dest)
             return True
     return False
+
+
+STILL_SIZE = (480, 270)
+STILL_AT = 150                  # seconds in: past most cold opens and title cards
+
+
+def episode_still(video, frame=None, now=time.time):
+    """Path to a cached 16:9 frame from an episode file, grabbing it with
+    ffmpeg the first time. None if the file can't be read or ffmpeg fails
+    (remembered for MISS_RETRY so a bad file isn't retried on every view).
+    Blocking - call from a worker or HTTP thread, never the UI thread.
+
+    Cached by the file's real path, size and modification time, so a
+    replaced file gets a fresh frame."""
+    frame = frame or grab_frame
+    try:
+        real = os.path.realpath(video)
+        st = os.stat(real)
+    except (OSError, TypeError, ValueError):
+        return None
+    ident = hashlib.sha1(f"{real}\0{st.st_size}\0{int(st.st_mtime)}".encode(
+        "utf-8", "surrogateescape")).hexdigest()
+    dest = os.path.join(STILL_DIR, ident + ".jpg")
+    miss = dest + ".miss"
+    with _key_lock("still:" + ident):
+        if os.path.isfile(dest):
+            return dest
+        try:
+            if now() - os.path.getmtime(miss) < MISS_RETRY:
+                return None
+        except OSError:
+            pass
+        os.makedirs(STILL_DIR, exist_ok=True)
+        if frame(real, dest, at=STILL_AT, size=STILL_SIZE):
+            return dest
+        try:
+            with open(miss, "w"):
+                pass
+        except OSError:
+            pass
+        return None
 
 
 # ── entry point ────────────────────────────────────────────────────────────

@@ -1,0 +1,205 @@
+"""Native TV and folder setup (vizgui/qmlbridge/setup.py) with fake TVs,
+scans and config writes; no network, no real settings file."""
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+from PySide6.QtCore import QObject, Signal
+from PySide6.QtWidgets import QApplication
+
+from vizgui import config
+from vizgui.qmlbridge.setup import SetupModel, source_row, target_row
+
+
+@pytest.fixture(autouse=True)
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+def sync(fn, done):
+    done(fn())
+
+
+class Standalone(QObject):
+    message = Signal(str, str)
+    mode = "standalone"
+
+    def __init__(self):
+        super().__init__()
+        self.refreshed = 0
+        self.engine = type("E", (), {"init_target": lambda self: None})()
+
+    def refresh(self):
+        self.refreshed += 1
+
+
+@pytest.fixture
+def standalone(monkeypatch, tmp_path):
+    cfg = {"targets": [{"type": "cast", "name": "Basement TV", "addr": "192.0.2.10"}],
+           "sources": [{"name": "media", "path": str(tmp_path)}], "web": {"token": "keep-me"}}
+    monkeypatch.setattr(config, "CFG", cfg)
+    writes = []
+    backend = Standalone()
+    model = SetupModel(backend, run=sync, save_config=lambda c: writes.append(
+        {"targets": [dict(t) for t in c["targets"]], "sources": list(c["sources"])}),
+        discover=lambda: {"devices": [{"name": "Basement TV", "addr": "192.0.2.10"},
+                                      {"name": "Living Room TV", "addr": "192.0.2.11",
+                                       "cast_port": "8009", "uuid": "u-11"}]},
+        pair_start=lambda addr, port: ("req-token", 1),
+        pair_finish=lambda addr, port, token, code, challenge: "auth-" + code)
+    model.load()
+    return model, backend, writes, cfg
+
+
+def test_scan_marks_tvs_already_added_and_adds_new_ones(standalone):
+    model, backend, writes, cfg = standalone
+    model.scan()
+    assert [(d["name"], d["added"]) for d in model.found] == [("Basement TV", True), ("Living Room TV", False)]
+    assert "1 not added yet" in model.status
+    model.addFound(1)
+    assert cfg["targets"][-1] == {"type": "cast", "name": "Living Room TV", "addr": "192.0.2.11",
+                                  "cast_port": "8009", "uuid": "u-11"}
+    assert model.found[1]["added"] and model.status == "Added Living Room TV"
+    model.addFound(1)                                   # twice: no duplicate
+    assert len(cfg["targets"]) == 2 and len(writes) == 1
+    assert cfg["web"] == {"token": "keep-me"}           # other settings untouched
+    assert backend.refreshed == 1
+
+
+def test_rename_remove_and_vlc(standalone):
+    model, _, writes, cfg = standalone
+    model.rename(0, "  Den   TV ")
+    assert cfg["targets"][0]["name"] == "Den TV"
+    model.rename(0, "")                                 # empty names are ignored
+    model.addVlc()
+    model.addVlc()
+    assert [t["type"] for t in cfg["targets"]] == ["cast", "vlc"] and model.hasVlc
+    model.remove(0)
+    assert [t["type"] for t in cfg["targets"]] == ["vlc"] and len(writes) == 3
+
+
+def test_vizio_pairing_saves_the_token(standalone):
+    model, _, _, cfg = standalone
+    model.startPairing(0)
+    assert model.pairingIndex == 0 and "code" in model.status
+    model.finishPairing("1234")
+    target = cfg["targets"][0]
+    assert target["auth_token"] == "auth-1234" and target["smartcast_host"] == "192.0.2.10:7345"
+    assert model.pairingIndex == -1 and model.targets[0]["paired"]
+    model.forgetRemote(0)
+    assert "auth_token" not in cfg["targets"][0] and not model.targets[0]["paired"]
+
+
+def test_failed_pairing_says_why_and_keeps_the_tv(standalone):
+    model, _, writes, _ = standalone
+    model._pair_start = lambda addr, port: (_ for _ in ()).throw(OSError("refused"))
+    model.startPairing(0)
+    assert "Couldn't start pairing" in model.status and model.pairingIndex == -1
+    model._pair_start = lambda addr, port: ("t", 1)
+    model._pair_finish = lambda *a: (_ for _ in ()).throw(ValueError("wrong code"))
+    model.startPairing(0)
+    model.finishPairing("0000")
+    assert "didn't work" in model.status and model.pairingIndex == 0 and writes == []
+
+
+def test_failed_save_leaves_everything_as_it_was(standalone, tmp_path):
+    model, _, _, cfg = standalone
+    def broken(_):
+        raise OSError("disk full")
+    model._save_config = broken
+    before = ([dict(t) for t in cfg["targets"]], list(cfg["sources"]))
+    model.remove(0)
+    folder = tmp_path / "Movies"
+    folder.mkdir()
+    model.addFolder(str(folder))
+    assert "disk full" in model.status
+    assert (cfg["targets"], cfg["sources"]) == before and len(model.targets) == 1 and len(model.sources) == 1
+
+
+def test_folders(standalone, tmp_path):
+    model, _, _, cfg = standalone
+    movies = tmp_path / "Movies"
+    movies.mkdir()
+    model.addFolder("file://" + str(movies))
+    assert cfg["sources"][-1] == {"name": "Movies", "path": str(movies)}
+    model.addFolder(str(movies))
+    assert model.status == "That folder is already a source" and len(cfg["sources"]) == 2
+    model.addFolder(str(tmp_path / "missing"))
+    assert model.status == "Choose an existing folder"
+    model.removeFolder(1)
+    assert [s["name"] for s in cfg["sources"]] == ["media"]
+
+
+class Controller:
+    def __init__(self, result):
+        self.snapshot = {"server": {"id": "s", "instance_id": "i"}}
+        self.calls = []
+        self.client = self
+        self.result = result
+        self.refreshed = 0
+
+    def manage_sources(self, server, action, **payload):
+        self.calls.append((action, payload))
+        return self.result(action, payload)
+
+    def refresh(self):
+        self.refreshed += 1
+
+
+class Connected(QObject):
+    message = Signal(str, str)
+    mode = "connected"
+
+    def __init__(self, controller):
+        super().__init__()
+        self.controller = controller
+
+    def refresh(self):
+        self.controller.refresh()
+
+
+def test_connected_mode_saves_to_the_server_with_its_revision_and_settings():
+    def server(action, payload):
+        if action == "setup_get":
+            return {"ok": True, "targets": [{"type": "cast", "name": "Basement TV", "addr": "192.0.2.10"}],
+                    "tmdb_key": "secret-key", "server_vlc": True, "revision": 7,
+                    "server": {"id": "s", "instance_id": "i"}}
+        return {"ok": True, "revision": payload["revision"] + 1}
+    controller = Controller(server)
+    model = SetupModel(Connected(controller), run=sync)
+    model.load()
+    assert model.loaded and model.targets[0]["name"] == "Basement TV"
+    model.rename(0, "Den")
+    action, payload = controller.calls[-1]
+    assert action == "setup_save" and payload["revision"] == 7
+    assert payload["tmdb_key"] == "secret-key" and payload["server_vlc"] is True   # kept as they were
+    assert payload["targets"][0]["name"] == "Den" and controller.refreshed == 1
+    model.rename(0, "Den 2")
+    assert controller.calls[-1][1]["revision"] == 8                               # the new revision
+
+
+def test_connected_save_refused_reloads_what_the_server_has():
+    state = {"saves": 0}
+    def server(action, payload):
+        if action == "setup_get":
+            return {"ok": True, "targets": [{"type": "vlc", "name": "VLC"}], "revision": 1,
+                    "tmdb_key": "", "server_vlc": False, "server": {"id": "s", "instance_id": "i"}}
+        state["saves"] += 1
+        return {"ok": False, "error": "Server configuration changed"}
+    controller = Controller(server)
+    model = SetupModel(Connected(controller), run=sync)
+    model.load()
+    model.addVlc()                                     # already has VLC: nothing sent
+    assert state["saves"] == 0
+    model.remove(0)
+    assert state["saves"] == 1 and model.targets[0]["name"] == "VLC"
+    assert [c[0] for c in controller.calls] == ["setup_get", "setup_save", "setup_get"]
+
+
+def test_rows():
+    assert target_row({"type": "vlc", "name": "VLC (this PC)"})["detail"] == "VLC"
+    paired = target_row({"type": "cast", "name": "TV", "addr": "1.2.3.4", "auth_token": "x",
+                         "smartcast_host": "1.2.3.4:7345"})
+    assert paired["paired"] and "remote keys: Vizio SmartCast" in paired["detail"]
+    assert source_row({"name": "nas", "kind": "smb", "smb": {"host": "h", "share": "tv"}})["network"]

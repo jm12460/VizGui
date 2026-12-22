@@ -44,10 +44,11 @@ version = { attr = "vizgui.__version__" }
 [tool.setuptools.packages.find]
 include = ["vizgui*"]
 
-# remote.html is read from beside webremote.py at runtime, so it must ship
+# remote.html is read from beside webremote.py at runtime, and the QML
+# interface loads vizgui/qml/ from beside the package, so both must ship
 # inside the installed package.
 [tool.setuptools.package-data]
-vizgui = ["*.html", "*.png"]
+vizgui = ["*.html", "*.png", "qml/*.qml", "qml/qmldir"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

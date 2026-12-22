@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VizGui — first run</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#07080c}
+a{color:#fff}a:hover{color:#dbe6ff}
+button{font-family:inherit;cursor:pointer}
+.gl{background:rgba(22,26,38,0.55);backdrop-filter:blur(28px) saturate(1.4);-webkit-backdrop-filter:blur(28px) saturate(1.4);border:1px solid rgba(255,255,255,0.10)}
+.gb:hover{background:rgba(255,255,255,0.16)}
+.card:hover{border-color:rgba(255,255,255,0.30)}
+</style>
+</helmet>
+<div style="position: relative; min-height: 860px; overflow: hidden; background: #07080c; color: #fff; font-family: Manrope, system-ui, sans-serif; padding: 32px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 28px">
+  <div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none">
+    <div style="position: absolute; width: 700px; height: 700px; left: 40%; top: -240px; border-radius: 50%; background: #c2410c; filter: blur(100px); opacity: 0.7"></div>
+    <div style="position: absolute; width: 540px; height: 540px; left: 70%; top: 380px; border-radius: 50%; background: #1d4ed8; filter: blur(110px); opacity: 0.5"></div>
+    <div style="position: absolute; width: 460px; height: 460px; left: -6%; top: 560px; border-radius: 50%; background: #0f766e; filter: blur(120px); opacity: 0.4"></div>
+  </div>
+  <div style="position: relative; align-self: stretch; display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px"><span style="width: 28px; height: 28px; border-radius: 8px; background: #ff8a3d; display: grid; place-items: center"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="#1a0f06"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg></span>VizGui</div>
+  <ol aria-label="Setup steps" style="position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 28px"><li style="display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; color: rgba(255,255,255,0.8)"><span style="width: 28px; height: 28px; border-radius: 14px; background: #4ade80; color: #07080c; display: grid; place-items: center"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#07080c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span>Welcome</li><li aria-current="step" style="display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; color: #fff"><span style="width: 28px; height: 28px; border-radius: 14px; background: #ff8a3d; color: #1a0f06; display: grid; place-items: center; font-size: 13px; font-weight: 800">2</span>Pair your TV</li><li style="display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; color: rgba(255,255,255,0.75)"><span style="width: 28px; height: 28px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.35); box-sizing: border-box; display: grid; place-items: center; font-size: 13px; font-weight: 800; color: rgba(255,255,255,0.75)">3</span>Add your media</li></ol>
+  <section class="gl" style="position: relative; width: min(640px, 100%); border-radius: 28px; padding: 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px">
+    <div>
+      <h1 style="margin: 0; font-size: 32px; font-weight: 800; letter-spacing: -0.02em">Pair your TV</h1>
+      <p style="margin: 8px 0 0; font-size: 15px; line-height: 1.5; color: rgba(255,255,255,0.85)">Make sure the TV is on. VizGui found these on your network.</p>
+    </div>
+    <div role="radiogroup" aria-label="TVs found" style="display: flex; flex-direction: column; gap: 10px">
+          <button role="radio" aria-checked="true" class="gb" style="display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border-radius: 14px; background: rgba(255,138,61,0.12); border: 1px solid rgba(255,138,61,0.6); color: #fff; text-align: left">
+            <span style="width: 20px; height: 20px; flex: none; border-radius: 10px; border: 2px solid #ff8a3d; box-sizing: border-box; display: grid; place-items: center"><span style="width: 10px; height: 10px; border-radius: 5px; background: #ff8a3d"></span></span>
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="15" x="2" y="7" rx="2"></rect><polyline points="17 2 12 7 7 2"></polyline></svg>
+            <span style="flex: 1"><span style="display: block; font-size: 15px; font-weight: 800">Basement TV</span><span style="display: block; font-size: 13px; color: rgba(255,255,255,0.75)">Vizio · on</span></span>
+          </button>
+          <button role="radio" aria-checked="false" class="gb" style="display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border-radius: 14px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); color: #fff; text-align: left">
+            <span style="width: 20px; height: 20px; flex: none; border-radius: 10px; border: 2px solid rgba(255,255,255,0.35); box-sizing: border-box; display: grid; place-items: center"></span>
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="15" x="2" y="7" rx="2"></rect><polyline points="17 2 12 7 7 2"></polyline></svg>
+            <span style="flex: 1"><span style="display: block; font-size: 15px; font-weight: 800">Living Room TV</span><span style="display: block; font-size: 13px; color: rgba(255,255,255,0.75)">Vizio · asleep, will wake to pair</span></span>
+          </button>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <div style="font-size: 15px; font-weight: 700">Type the 4-digit code showing on Basement TV</div>
+      <div style="display: flex; gap: 10px"><input aria-label="Code digit 1" inputmode="numeric" maxlength="1" value="4" style="width: 56px; height: 64px; border-radius: 14px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.18); color: #fff; text-align: center; font: 800 26px Manrope, system-ui, sans-serif; outline: none"><input aria-label="Code digit 2" inputmode="numeric" maxlength="1" value="7" style="width: 56px; height: 64px; border-radius: 14px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.18); color: #fff; text-align: center; font: 800 26px Manrope, system-ui, sans-serif; outline: none"><input aria-label="Code digit 3" inputmode="numeric" maxlength="1" value="" style="width: 56px; height: 64px; border-radius: 14px; background: rgba(255,255,255,0.07); border: 1px solid #ff8a3d; color: #fff; text-align: center; font: 800 26px Manrope, system-ui, sans-serif; outline: none"><input aria-label="Code digit 4" inputmode="numeric" maxlength="1" value="" style="width: 56px; height: 64px; border-radius: 14px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.18); color: #fff; text-align: center; font: 800 26px Manrope, system-ui, sans-serif; outline: none"></div>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+      <a href="#" style="font-size: 14px; font-weight: 700; color: #ffb27a; text-decoration: none">My TV isn’t listed</a>
+      <a href="Home5.dc.html" class="gb" style="margin-left: auto; display: flex; align-items: center; height: 48px; padding: 0 20px; border-radius: 24px; background: rgba(255,255,255,0.08); color: #fff; text-decoration: none; font-size: 15px; font-weight: 700">Skip for now</a>
+      <a href="Home5.dc.html" style="display: flex; align-items: center; height: 48px; padding: 0 24px; border-radius: 24px; background: #fff; color: #07080c; text-decoration: none; font-size: 15px; font-weight: 800">Pair</a>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":860}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

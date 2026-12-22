@@ -69,7 +69,7 @@ def test_web_status_shape():
     assert r["ok"] and r["target_index"] == 1
     assert [t["name"] for t in r["targets"]] == ["TV (Cast)", "VLC (this PC)"]
     assert r["sources"][0]["name"] == "Media"
-    assert set(r["now"]) == {"title", "pos", "dur", "state", "live"}
+    assert set(r["now"]) == {"title", "pos", "dur", "state", "live", "source_dur"}
 
 
 def test_pair_lockout_after_five():

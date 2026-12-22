@@ -191,6 +191,9 @@ class _WebHandler(BaseHTTPRequestHandler):
         if u.path == "/api/art":
             q = urllib.parse.parse_qs(u.query)
             return self._art(q.get("key", [""])[0])
+        if u.path == "/api/still":
+            q = urllib.parse.parse_qs(u.query)
+            return self._still(q.get("path", [""])[0])
         if u.path in ("/api/history", "/api/sessions/default/history"):
             return self._json({"ok": True, "items": self.win.web_history()})
         return self._send(404, "not found", "text/plain")
@@ -352,6 +355,16 @@ class _WebHandler(BaseHTTPRequestHandler):
             return self._send(404, b"", "text/plain")
         item = LIBRARY.item(key)
         path = artwork.poster_path(item) if item else None
+        return self._jpeg(path)
+
+    def _still(self, media):
+        """A frame from one episode file, for the desktop's episode rows. Only
+        files inside the configured sources, like casting (web_path_ok)."""
+        if not media or not web_path_ok(media):
+            return self._send(404, b"", "text/plain")
+        return self._jpeg(artwork.episode_still(media))
+
+    def _jpeg(self, path):
         if not path:
             return self._send(404, b"", "text/plain")
         try:
@@ -472,7 +485,11 @@ def web_browse(src_idx, sub):
         if os.path.isdir(full):
             entries.append({"name": nm, "dir": True, "rel": rel, "path": full})
         elif nm.lower().endswith(exts):
-            entries.append({"name": nm, "dir": False, "rel": rel, "path": full})
+            try:
+                size = os.path.getsize(full)
+            except OSError:
+                size = None
+            entries.append({"name": nm, "dir": False, "rel": rel, "path": full, "size": size})
     up = None if tgt == real_base else os.path.relpath(os.path.dirname(tgt), real_base)
     if up == ".":
         up = ""
@@ -575,7 +592,54 @@ def web_library_show(key):
         names = _source_names()
         src = data.get("src")
         data["source"] = names[src]["name"] if isinstance(src, int) and 0 <= src < len(names) else ""
+        item = LIBRARY.item(key) or {}
+        data["folder_rel"] = _folder_rel(src, item.get("folder"))
+        _episode_names(key, data)
     return data
+
+
+def _episode_names(key, data):
+    """Fill in TMDB episode names (and overviews) where the file name has
+    none, when a TMDB key is set. Arc seasons (One Pace) are VizGui's own
+    numbering, so they're left alone."""
+    if not artwork.tmdb_key():
+        return
+    by_path = {}
+    for season in data.get("seasons") or []:
+        number = season.get("season")
+        episodes = season.get("episodes") or []
+        if not isinstance(number, int) or any(e.get("arc") for e in episodes):
+            continue
+        names = artwork.season_episodes(key, number)
+        for ep in episodes:
+            info = names.get(str(ep.get("episode")))
+            if not info:
+                continue
+            if info["name"] and (not ep.get("title") or ep.get("title") == ep.get("label")):
+                ep["title"] = info["name"]
+            if info["overview"]:
+                ep["overview"] = info["overview"]
+            by_path[ep.get("path")] = ep
+    nxt = data.get("next")
+    if isinstance(nxt, dict) and nxt.get("path") in by_path:
+        nxt["title"] = by_path[nxt["path"]].get("title") or nxt.get("title")
+
+
+def _folder_rel(src, folder):
+    """The show's folder relative to its source root, for browsing to it
+    (web_browse's ``sub``); None when it can't be placed inside the source."""
+    srcs = config.CFG.get("sources", [])
+    if not folder or not isinstance(src, int) or not 0 <= src < len(srcs):
+        return None
+    try:
+        root = os.path.realpath(source_path(srcs[src]))
+    except Exception:
+        return None
+    real = os.path.realpath(folder)
+    if not path_inside(real, root):
+        return None
+    rel = os.path.relpath(real, root)
+    return "" if rel == "." else rel
 
 
 def web_path_ok(path):
