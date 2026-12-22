@@ -35,7 +35,7 @@ AbstractButton {
             anchors.centerIn: parent
             spacing: 8
             Icon { visible: control.glyph !== ""; name: control.glyph; size: 18; color: control.fg }
-            Text {
+            Text { textFormat: Text.PlainText;
                 text: control.text
                 color: control.fg
                 font.family: Theme.font

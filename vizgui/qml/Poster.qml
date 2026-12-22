@@ -21,7 +21,7 @@ Rectangle {
         return tints[h % tints.length]
     }
 
-    Text {
+    Text { textFormat: Text.PlainText;
         visible: poster.typesetTitle && !art.hasArt
         anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
         anchors.margins: 12

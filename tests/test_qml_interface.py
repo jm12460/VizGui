@@ -480,3 +480,48 @@ def test_escape_cancels_a_flow_and_closes_diagnostics(interface):
         QGuiApplication.sendEvent(diag, QKeyEvent(kind, Qt.Key_Escape, Qt.NoModifier))
     settle()
     assert not ui.diagnostics.open and warnings == []
+
+
+def test_every_text_is_plain_so_names_from_the_network_cant_inject_markup():
+    # QML Text shows anything that looks like HTML as rich text, and rich
+    # text loads <img> URLs: a TV advertising the name
+    # '<img src="http://elsewhere/x.png">' made VizGui fetch it. Names come
+    # from mDNS, paired phones, shares and file names, so every Text is plain.
+    import re
+    from pathlib import Path
+    qml = Path(vizapp.__file__).parent / "qml"
+    for path in qml.glob("*.qml"):
+        source = path.read_text()
+        texts = re.findall(r"(?<![A-Za-z.])Text \{", source)
+        plain = re.findall(r"(?<![A-Za-z.])Text \{ textFormat: Text\.PlainText;", source)
+        assert len(texts) == len(plain), f"{path.name}: a Text without textFormat: Text.PlainText"
+
+
+def test_a_tv_named_like_html_is_shown_as_text_and_fetches_nothing(interface):
+    import http.server
+    import threading
+    ui, root, warnings = interface
+    hits = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        name = f'<img src="http://127.0.0.1:{server.server_port}/x.png">Living Room'
+        ui.setup._targets = [{"type": "cast", "name": name, "addr": "192.0.2.5"}]
+        ui.setup._found = [{"name": name, "addr": "192.0.2.6", "added": False}]
+        ui.setup._loaded = True
+        ui.setup.changed.emit()
+        root.setProperty("page", "settings")
+        settle(600)
+        assert hits == [] and warnings == []
+    finally:
+        server.shutdown()
+        server.server_close()

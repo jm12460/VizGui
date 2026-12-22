@@ -33,13 +33,13 @@ Rectangle {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Text {
+                    Text { textFormat: Text.PlainText;
                         Layout.fillWidth: true
                         text: playback.hasMedia ? (playback.showTitle || playback.line) : "Nothing playing"
                         color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.ExtraBold
                         elide: Text.ElideRight
                     }
-                    Text {
+                    Text { textFormat: Text.PlainText;
                         Layout.fillWidth: true
                         visible: text !== ""
                         text: [playback.episodeLabel, playback.episodeTitle].filter(s => s).join(" · ")
@@ -59,14 +59,14 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
-                Text { text: playback.positionText; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
+                Text { textFormat: Text.PlainText; text: playback.positionText; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
                 SeekBar {
                     Layout.fillWidth: true
                     value: playback.progress
                     seekable: playback.duration > 0
                     onSeek: f => playback.seekTo(f)
                 }
-                Text { text: playback.remainingText; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
+                Text { textFormat: Text.PlainText; text: playback.remainingText; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
             }
         }
 
@@ -76,7 +76,7 @@ Rectangle {
             spacing: 10
             Item { Layout.fillWidth: true }
             StatusDot { tone: playback.statusTone }
-            Text {
+            Text { textFormat: Text.PlainText;
                 Layout.maximumWidth: 260
                 text: playback.statusText
                 color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.DemiBold

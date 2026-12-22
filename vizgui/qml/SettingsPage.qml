@@ -60,7 +60,7 @@ Item {
     }
     NumberAnimation { id: scroll; target: flick; property: "contentY"; duration: 260; easing.type: Easing.OutCubic }
 
-    Text {
+    Text { textFormat: Text.PlainText;
         id: heading
         text: "Settings"; color: Theme.text; font.family: Theme.font
         font.pixelSize: 40; font.weight: Font.ExtraBold
@@ -117,7 +117,7 @@ Item {
                     color: navItem.active ? Theme.hover : navItem.hovered ? Theme.subtle : "transparent"
                     border.color: navItem.visualFocus ? Theme.accentSoft : "transparent"
                 }
-                contentItem: Text {
+                contentItem: Text { textFormat: Text.PlainText;
                     leftPadding: 14
                     text: navItem.text
                     color: navItem.active ? Theme.text : Theme.textDim
@@ -160,9 +160,9 @@ Item {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 2
-            Text { Layout.fillWidth: true; text: r.title; wrapMode: Text.WordWrap; color: Theme.text
+            Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: r.title; wrapMode: Text.WordWrap; color: Theme.text
                    font.family: Theme.font; font.pixelSize: 15; font.weight: Font.DemiBold }
-            Text { Layout.fillWidth: true; visible: text !== ""; text: r.error || r.detail; wrapMode: Text.WordWrap
+            Text { textFormat: Text.PlainText; Layout.fillWidth: true; visible: text !== ""; text: r.error || r.detail; wrapMode: Text.WordWrap
                    color: r.error ? Theme.error : Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
         }
         // A layout, so hidden controls take no space (an Item's childrenRect counts them).
@@ -202,7 +202,7 @@ Item {
                 color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
                 Icon { anchors.centerIn: parent; name: s.glyph; size: 18; color: Theme.accentSoft }
             }
-            Text { Layout.fillWidth: true; text: s.title; color: Theme.text; font.family: Theme.font
+            Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: s.title; color: Theme.text; font.family: Theme.font
                    font.pixelSize: 22; font.weight: Font.ExtraBold }
         }
         Rectangle {
@@ -277,7 +277,7 @@ Item {
         width: flick.width
         spacing: 16
 
-        Text {
+        Text { textFormat: Text.PlainText;
             visible: !page.anyResult
             Layout.topMargin: 12
             text: "No settings match “" + finder.text.trim() + "”."
@@ -305,7 +305,7 @@ Item {
             glyph: "folder"
             title: "Media sources"
             keywords: "folders library nas smb share network add remove browse"
-            Text {
+            Text { textFormat: Text.PlainText;
                 visible: settings.connected && sources.full
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
@@ -364,14 +364,14 @@ Item {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 10
-                    Text { text: "Scan with your phone's camera"; color: Theme.text; font.family: Theme.font
+                    Text { textFormat: Text.PlainText; text: "Scan with your phone's camera"; color: Theme.text; font.family: Theme.font
                            font.pixelSize: 15; font.weight: Font.Bold }
-                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.textDim
+                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.textDim
                            font.family: Theme.font; font.pixelSize: 13
                            text: "Or open " + phone.address + " on the phone and type the PIN. The PIN changes after each phone pairs." }
                     RowLayout {
                         spacing: 10
-                        Text { text: "PIN  " + (pairing.reveal ? phone.pin : "••••••"); color: Theme.text
+                        Text { textFormat: Text.PlainText; text: "PIN  " + (pairing.reveal ? phone.pin : "••••••"); color: Theme.text
                                font.family: Theme.mono; font.pixelSize: 18; font.weight: Font.Bold }
                         PillButton { text: pairing.reveal ? "Hide PIN" : "Show PIN"; outlined: true; pillHeight: 36
                                      onClicked: pairing.reveal = !pairing.reveal }
@@ -436,9 +436,9 @@ Item {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 1
-                        Text { Layout.fillWidth: true; text: device.modelData.name; elide: Text.ElideRight
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: device.modelData.name; elide: Text.ElideRight
                                color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
-                        Text { Layout.fillWidth: true; text: device.modelData.detail; elide: Text.ElideRight
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: device.modelData.detail; elide: Text.ElideRight
                                color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
                     }
                     PillButton {
@@ -479,7 +479,7 @@ Item {
                     else if (what === "remove") serverSetup.remove()
                     else serverSetup.control(what)
                 }
-                Text { visible: serviceButtons.confirming !== ""; text: serviceButtons.questions[serviceButtons.confirming] || ""
+                Text { textFormat: Text.PlainText; visible: serviceButtons.confirming !== ""; text: serviceButtons.questions[serviceButtons.confirming] || ""
                        color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 13; height: 38
                        verticalAlignment: Text.AlignVCenter }
                 PillButton { visible: serviceButtons.confirming !== ""; text: "Yes"; primary: true; pillHeight: 38
@@ -511,7 +511,7 @@ Item {
                 detail: serverSetup.adminNote || (adminRow.confirmNew
                         ? "Make a new code? Other computers that manage this server enter it again."
                         : "Another computer enters this once to manage this server. It's only ever shown here.")
-                Text { visible: serverSetup.adminCode !== "" && !adminRow.confirmNew
+                Text { textFormat: Text.PlainText; visible: serverSetup.adminCode !== "" && !adminRow.confirmNew
                        text: adminRow.reveal ? serverSetup.adminCode : "••••-••••"
                        color: Theme.text; font.family: Theme.mono; font.pixelSize: 16; font.weight: Font.Bold }
                 PillButton { visible: serverSetup.adminCode !== "" && !adminRow.confirmNew

@@ -38,6 +38,10 @@ AppWindow {
 
     Connections {
         target: flow
+        // Ended (Done, Cancel, closed): forget what was typed, passwords included.
+        function onActiveChanged() {
+            if (!flow.active) { win.values = ({}); field.text = "" }
+        }
         function onStepIdChanged() {
             field.text = flow.fieldDefault
             const start = {}
@@ -76,7 +80,7 @@ AppWindow {
                        color: flow.kind === "done" ? Theme.ok : Theme.error }
                 BusyIndicator { visible: flow.kind === "work"; running: visible; anchors.fill: parent }
             }
-            Text {
+            Text { textFormat: Text.PlainText;
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: flow.kind === "done" ? "Done" : flow.kind === "failed" ? "That didn't work"
@@ -85,7 +89,7 @@ AppWindow {
             }
         }
 
-        Text {
+        Text { textFormat: Text.PlainText;
             visible: flow.error !== ""
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
@@ -93,7 +97,7 @@ AppWindow {
             color: Theme.error; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
         }
 
-        Text {
+        Text { textFormat: Text.PlainText;
             visible: text !== "" && flow.kind !== "work"
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
@@ -107,7 +111,7 @@ AppWindow {
             visible: win.asking && flow.fieldLabel !== ""
             Layout.fillWidth: true
             spacing: 6
-            Text { text: flow.fieldLabel; color: Theme.textDim; font.family: Theme.font
+            Text { textFormat: Text.PlainText; text: flow.fieldLabel; color: Theme.textDim; font.family: Theme.font
                    font.pixelSize: 12; font.weight: Font.Bold }
             TextField {
                 id: field
@@ -140,7 +144,7 @@ AppWindow {
                     visible: win.showsField(modelData)
                     Layout.fillWidth: true
                     spacing: 6
-                    Text { text: formField.modelData.label + (formField.modelData.optional && formField.modelData.kind !== "choice" ? "  (optional)" : "")
+                    Text { textFormat: Text.PlainText; text: formField.modelData.label + (formField.modelData.optional && formField.modelData.kind !== "choice" ? "  (optional)" : "")
                            color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Bold }
                     TextField {
                         visible: formField.modelData.kind !== "choice"
@@ -178,14 +182,14 @@ AppWindow {
                                 background: Rectangle { radius: 19
                                     color: option.active ? "white" : option.hovered ? Theme.hover : Theme.subtle
                                     border.color: option.visualFocus ? Theme.accentSoft : "transparent" }
-                                contentItem: Text { id: optionLabel; text: option.modelData.label
+                                contentItem: Text { textFormat: Text.PlainText; id: optionLabel; text: option.modelData.label
                                     color: option.active ? Theme.ground : Theme.textSoft
                                     font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Bold
                                     horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             }
                         }
                     }
-                    Text {
+                    Text { textFormat: Text.PlainText;
                         readonly property string line: formField.modelData.kind === "choice"
                             ? (formField.modelData.hints[formField.value] || "") : formField.modelData.hint
                         visible: line !== ""
@@ -221,7 +225,7 @@ AppWindow {
                     }
                     contentItem: RowLayout {
                         spacing: 10
-                        Text { Layout.fillWidth: true; leftPadding: 16; text: choice.modelData; color: Theme.text
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; leftPadding: 16; text: choice.modelData; color: Theme.text
                                font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Bold }
                         Icon { Layout.rightMargin: 14; name: "chevronRight"; size: 16; color: Theme.textDim }
                     }

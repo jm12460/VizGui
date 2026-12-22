@@ -26,9 +26,9 @@ ColumnLayout {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2
-                Text { Layout.fillWidth: true; text: row.modelData.name; elide: Text.ElideRight
+                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: row.modelData.name; elide: Text.ElideRight
                        color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Bold }
-                Text { Layout.fillWidth: true; text: row.modelData.detail; elide: Text.ElideMiddle
+                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: row.modelData.detail; elide: Text.ElideMiddle
                        color: Theme.textDim; font.family: Theme.mono; font.pixelSize: 12 }
             }
             PillButton { visible: !list.compact && !row.confirmRemove; text: "Browse"; pillHeight: 38
@@ -44,7 +44,7 @@ ColumnLayout {
                          onClicked: row.confirmRemove = false }
         }
     }
-    Text {
+    Text { textFormat: Text.PlainText;
         visible: list.store.loaded && list.store.sources.length === 0
         text: list.server ? "The server has no media folders yet." : "No media folders yet."
         color: Theme.textDim; font.family: Theme.font; font.pixelSize: 14
@@ -59,7 +59,7 @@ ColumnLayout {
                      enabled: !list.store.busy && !flow.active; onClicked: list.store.addShare() }
         Item { Layout.fillWidth: true }
     }
-    Text {
+    Text { textFormat: Text.PlainText;
         visible: list.server && serverSources.status !== ""
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
