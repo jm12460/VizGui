@@ -107,7 +107,16 @@ class QmlInterface(QObject):
         ctx.setContextProperty("appState", self.state)
         self.qml_dir = Path(qml_dir)
 
+    def _load_fonts(self):
+        """Manrope (SIL Open Font License, vizgui/qml/fonts), the typeface of
+        the designs; Theme falls back to a system font when it's missing."""
+        from PySide6.QtGui import QFontDatabase
+        for path in sorted((self.qml_dir / "fonts").glob("*.ttf")):
+            if QFontDatabase.addApplicationFont(str(path)) < 0:
+                log.warning("couldn't load the font %s", path.name)
+
     def load(self):
+        self._load_fonts()
         self.engine.warnings.connect(
             lambda warnings: [log.warning("QML: %s", w.toString()) for w in warnings])
         self.engine.load(QUrl.fromLocalFile(str(self.qml_dir / "Main.qml")))

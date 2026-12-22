@@ -48,7 +48,7 @@ include = ["vizgui*"]
 # interface loads vizgui/qml/ from beside the package, so both must ship
 # inside the installed package.
 [tool.setuptools.package-data]
-vizgui = ["*.html", "*.png", "qml/*.qml", "qml/qmldir"]
+vizgui = ["*.html", "*.png", "qml/*.qml", "qml/qmldir", "qml/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

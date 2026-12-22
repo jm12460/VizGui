@@ -318,3 +318,15 @@ def test_movie_opens_its_page_and_back_returns(interface):
     assert ui.backend.sent == []                       # opening doesn't play
     call(root, "back")
     assert root.property("page") == "movies" and warnings == []
+
+
+def test_manrope_is_bundled_with_its_license(interface):
+    from PySide6.QtGui import QFontDatabase
+    from vizgui.qmlbridge.app import QML_DIR
+    assert (QML_DIR / "fonts" / "OFL.txt").read_text().find("SIL Open Font License") >= 0
+    assert "Manrope" in QFontDatabase.families()
+    from PySide6.QtGui import QFont, QFontInfo
+    for weight in (QFont.Normal, QFont.Bold, QFont.ExtraBold):   # real weights, not one thin face
+        font = QFont("Manrope")
+        font.setWeight(weight)
+        assert int(QFontInfo(font).weight()) == int(weight)
