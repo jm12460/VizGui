@@ -453,3 +453,30 @@ def test_every_extra_window_keeps_the_pointer_visible():
     assert sorted(bare) == ["AppWindow.qml", "Main.qml"]
     assert "cursorShape: Qt.ArrowCursor" in (qml / "AppWindow.qml").read_text()
     assert "cursorShape: Qt.ArrowCursor" in (qml / "Main.qml").read_text()
+
+
+def test_escape_cancels_a_flow_and_closes_diagnostics(interface):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QGuiApplication, QKeyEvent
+    from vizgui.setupflows import Ask
+    ui, root, warnings = interface
+
+    def flow():
+        yield Ask("Anything?", field="Text")
+    cancelled = []
+    ui.flows.start("Test flow", flow(), cancelled.append)
+    settle(100)
+    window = next(w for w in QGuiApplication.topLevelWindows() if w.title() == "Test flow" and w.isVisible())
+    window.requestActivate()
+    for kind in (QEvent.KeyPress, QEvent.KeyRelease):
+        QGuiApplication.sendEvent(window, QKeyEvent(kind, Qt.Key_Escape, Qt.NoModifier))
+    settle()
+    assert not ui.flows.active and cancelled == []          # cancelled, nothing saved
+    ui.diagnostics.show()
+    settle(100)
+    diag = next(w for w in QGuiApplication.topLevelWindows() if w.title() == "Diagnostics" and w.isVisible())
+    diag.requestActivate()
+    for kind in (QEvent.KeyPress, QEvent.KeyRelease):
+        QGuiApplication.sendEvent(diag, QKeyEvent(kind, Qt.Key_Escape, Qt.NoModifier))
+    settle()
+    assert not ui.diagnostics.open and warnings == []

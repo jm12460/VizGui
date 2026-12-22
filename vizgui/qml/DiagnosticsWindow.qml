@@ -15,6 +15,7 @@ AppWindow {
     minimumWidth: 520
     minimumHeight: 480
     onClosing: diagnostics.close()
+    Shortcut { sequence: "Escape"; enabled: win.visible; onActivated: diagnostics.close() }
 
     component Card: Rectangle {
         default property alias content: inner.data

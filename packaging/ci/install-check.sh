@@ -67,6 +67,10 @@ if [ ! -s /tmp/smoke.json ]; then
 fi
 cat /tmp/smoke.json
 grep -q '"VizGui' /tmp/smoke.json || { echo "FAIL: no VizGui window"; exit 1; }
+# The new interface, not the classic window it falls back to when a Qt Quick
+# package is missing (the installer must have installed them all).
+grep -q '"interface": "qml"' /tmp/smoke.json \
+    || { echo "FAIL: the new interface didn't open. Its output:"; cat /tmp/app.log; exit 1; }
 
 step "install.sh --uninstall"
 bash "$SRC/install.sh" --uninstall

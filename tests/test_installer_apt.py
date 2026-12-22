@@ -13,11 +13,17 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PYSIDE = ["python3-pyside6.qtcore", "python3-pyside6.qtgui", "python3-pyside6.qtwidgets"]
+# The new interface's packages (all on packages.debian.org for trixie, 2026-12-22).
+QUICK = ["python3-pyside6.qtquick", "python3-pyside6.qtqml", "python3-pyside6.qtquickcontrols2",
+         "python3-pyside6.qtdbus", "qml6-module-qtquick", "qml6-module-qtquick-controls",
+         "qml6-module-qtquick-templates", "qml6-module-qtquick-layouts", "qml6-module-qtquick-shapes",
+         "qml6-module-qtquick-effects", "qml6-module-qtquick-window", "qml6-module-qtqml-workerscript",
+         "qt6-svg-plugins"]
 # What `apt-cache show` finds on Debian 13 / Ubuntu 25.10 (checked in containers).
-TRIXIE = PYSIDE + ["python3-qrcode", "python3-cryptography", "ffmpeg", "vlc",
+TRIXIE = PYSIDE + QUICK + ["python3-qrcode", "python3-cryptography", "ffmpeg", "vlc",
                    "playerctl", "gvfs-backends", "git", "curl", "python3"]
 # Debian 12, Ubuntu 22.04 and 24.04: everything except PySide6.
-BOOKWORM = [p for p in TRIXIE if p not in PYSIDE]
+BOOKWORM = [p for p in TRIXIE if p not in PYSIDE + QUICK]
 
 
 @pytest.fixture
@@ -78,7 +84,8 @@ def test_installs_split_pyside6_packages(apt_system):
     (install,) = _installs(calls)
     packages = install.split()[3:]
     assert packages[0] == "python3"
-    assert set(PYSIDE + ["python3-qrcode", "python3-cryptography"]) <= set(packages)
+    assert set(PYSIDE + QUICK + ["python3-qrcode", "python3-cryptography"]) <= set(packages)
+    assert "doesn't have" not in result.stdout + result.stderr
     assert "python3-pyside6" not in packages
     assert all(p in TRIXIE for p in packages), packages
     assert (home / ".local/bin/viz-gui").exists()
@@ -102,3 +109,14 @@ def test_release_without_pyside6_explains_and_changes_nothing(apt_system, availa
     assert _installs(calls) == []          # only the package-list refresh ran
     assert not any(c.startswith("git ") for c in calls)
     assert not (home / ".local").exists()
+
+
+def test_a_release_missing_part_of_the_new_interface_still_installs(apt_system):
+    home, run = apt_system
+    result, calls = run([p for p in TRIXIE if p != "qml6-module-qtquick-effects"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    (install,) = _installs(calls)
+    packages = install.split()[3:]
+    assert "qml6-module-qtquick-effects" not in packages and "qml6-module-qtquick" in packages
+    out = result.stdout + result.stderr
+    assert "doesn't have: qml6-module-qtquick-effects" in out and "classic window" in out

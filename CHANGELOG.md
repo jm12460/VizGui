@@ -79,6 +79,14 @@ searches all of it.
   now use the built-in signal.
 - **A network share showed "None/media"** in the media list of a desktop
   without a server.
+- **Esc** cancels the pairing and share windows (nothing is saved) and
+  closes Diagnostics.
+- **The install script installs the new interface's Qt packages**: Qt Quick
+  and its QML modules on Debian and Ubuntu (which split them into separate
+  packages), the SVG plugin for the icons everywhere. Without them Debian
+  and Ubuntu silently got the classic window. A release missing one still
+  installs, and says which. The container check now fails if the new
+  interface doesn't open.
 
 ## [0.8.1] - 2026-12-21
 

@@ -100,8 +100,16 @@ if [ -e "$DEST" ] && [ ! -d "$DEST/.git" ] && [ -n "$(ls -A "$DEST" 2>/dev/null)
 fi
 
 # Debian and Ubuntu package PySide6 one Qt module at a time; there is no
-# python3-pyside6. VizGui uses only these three.
+# python3-pyside6. VizGui can't run without these three.
 APT_PYSIDE="python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtwidgets"
+# The interface (Qt Quick and the QML modules it imports), its icons (the SVG
+# image plugin) and media keys (QtDBus). Without one, VizGui opens its classic
+# window instead, so whichever the release has are installed.
+APT_QUICK="python3-pyside6.qtquick python3-pyside6.qtqml python3-pyside6.qtquickcontrols2
+  python3-pyside6.qtdbus qml6-module-qtquick qml6-module-qtquick-controls
+  qml6-module-qtquick-templates qml6-module-qtquick-layouts qml6-module-qtquick-shapes
+  qml6-module-qtquick-effects qml6-module-qtquick-window qml6-module-qtqml-workerscript
+  qt6-svg-plugins"
 
 apt_has() {
     local pkg
@@ -131,8 +139,9 @@ MSG
 if [ "$UPDATE_ONLY" -eq 0 ]; then
 say "Installing dependencies (you'll be asked for your password)..."
 if command -v pacman >/dev/null 2>&1; then
+    # pyside6 brings Qt Quick (qt6-declarative); qt6-svg draws the icons.
     sudo pacman -S --needed --noconfirm \
-        python pyside6 python-qrcode python-cryptography ffmpeg vlc playerctl gvfs-smb git curl
+        python pyside6 qt6-svg python-qrcode python-cryptography ffmpeg vlc playerctl gvfs-smb git curl
 elif command -v apt-get >/dev/null 2>&1; then
     sudo apt-get update
     # shellcheck disable=SC2086  # APT_PYSIDE is a list of package names
@@ -140,15 +149,28 @@ elif command -v apt-get >/dev/null 2>&1; then
         no_apt_pyside
         exit 1
     fi
+    apt_quick=""
+    apt_quick_missing=""
+    for pkg in $APT_QUICK; do
+        if apt_has "$pkg"; then
+            apt_quick="$apt_quick $pkg"
+        else
+            apt_quick_missing="$apt_quick_missing $pkg"
+        fi
+    done
     # shellcheck disable=SC2086
     sudo apt-get install -y \
-        python3 $APT_PYSIDE python3-qrcode python3-cryptography \
+        python3 $APT_PYSIDE $apt_quick python3-qrcode python3-cryptography \
         ffmpeg vlc playerctl gvfs-backends git curl
+    if [ -n "$apt_quick_missing" ]; then
+        warn "This release doesn't have:$apt_quick_missing"
+        printf '      VizGui opens its classic window without them.\n'
+    fi
 elif command -v dnf >/dev/null 2>&1; then
     # vlc and the full ffmpeg build live in RPM Fusion on Fedora; install what's in
     # the default repos and let the user add the rest if they want the VLC target.
     # RPM Fusion's ffmpeg conflicts with ffmpeg-free: keep it if it's there.
-    dnf_pkgs="python3 python3-pyside6 python3-qrcode python3-cryptography playerctl gvfs-smb git curl"
+    dnf_pkgs="python3 python3-pyside6 qt6-qtdeclarative qt6-qtsvg python3-qrcode python3-cryptography playerctl gvfs-smb git curl"
     if ! rpm -q ffmpeg >/dev/null 2>&1; then
         dnf_pkgs="$dnf_pkgs ffmpeg-free"
     fi
