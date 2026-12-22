@@ -15,6 +15,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 from .. import tvremote
 from ..helpers import discovery_plan
 from ..qtasync import run_async
+from ..setupflows import airplay as airplay_flow
 from ..setupflows import tvpairing
 
 KIND_LABELS = {"cast": "Cast", "vlc": "VLC", "dlna": "DLNA/UPnP", "airplay": "AirPlay"}
@@ -48,13 +49,14 @@ class SetupModel(QObject):
     saved = Signal()
 
     def __init__(self, backend, parent=None, run=run_async, discover=None,
-                 pair_calls=None, save_config=None, flows=None):
+                 pair_calls=None, save_config=None, flows=None, airplay_calls=None):
         super().__init__(parent)
         self._backend = backend
         self._run = run
         self._discover = discover
         self._pair_calls = pair_calls     # None: the real pairing calls (tvpairing.default_calls)
         self._flows = flows               # FlowModel that shows multi-step flows
+        self._airplay_calls = airplay_calls   # None: the real ones (setupflows.airplay)
         self._save_config = save_config
         self._targets = []
         self._sources = []
@@ -271,6 +273,18 @@ class SetupModel(QObject):
             self._commit(targets, f"Paired: the remote keys now control {name}")
         self._flows.start(f"Pair {name}'s remote keys",
                           tvpairing.pair_tv(target, calls=self._pair_calls), paired)
+
+    # ── AirPlay (experimental): find the TV, type its code ────────────────
+
+    @Slot(str)
+    def addAirplay(self, mode="auto"):
+        if self._flows is None or mode not in airplay_flow.MODES:
+            return
+
+        def added(target):
+            self._commit(airplay_flow.with_target(self._targets, target), f"Added {target['name']}")
+        self._flows.start(f"Add an {airplay_flow.MODES[mode]} TV",
+                          airplay_flow.add_airplay(mode, calls=self._airplay_calls), added)
 
     # ── media folders (standalone; the server's are managed in its window) ──
 

@@ -220,3 +220,18 @@ def test_rows():
                          "smartcast_host": "1.2.3.4:7345"})
     assert paired["paired"] and "remote keys: Vizio SmartCast" in paired["detail"]
     assert source_row({"name": "nas", "kind": "smb", "smb": {"host": "h", "share": "tv"}})["network"]
+
+
+def test_airplay_tv_is_added_from_its_flow(standalone):
+    from vizgui.setupflows import airplay as airplay_flow
+    model, _, _, cfg = standalone
+    model._airplay_calls = {
+        "discover": lambda: {"devices": [{"name": "Bedroom TV", "address": "192.0.2.40", "identifier": "ID-1"}]},
+        "start": lambda device, mode: airplay_flow.Pairing("r", "s", True),
+        "finish": lambda pairing, code: "creds", "close": lambda pairing: None,
+        "error": lambda exc, stage: str(exc)}
+    model.addAirplay("auto")
+    model._flows.choose(0)
+    model._flows.submit("1234")
+    assert cfg["targets"][-1]["identifier"] == "ID-1" and cfg["targets"][-1]["airplay_credentials"] == "creds"
+    assert model.targets[-1]["kind"] == "airplay"

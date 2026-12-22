@@ -13,6 +13,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   TV's address, Allow on the TV, or the code it shows. A wrong code asks
   again; a Vizio that doesn't answer on the current SmartCast port is tried
   on the older one. No more classic TV setup for Samsung, LG or Google TV.
+- **Add an AirPlay TV from Settings → TVs** (**Add AirPlay** or **AirPlay
+  1**), in the same step-by-step window, instead of the classic TV setup.
 - **What the classic window had and the new one didn't**:
   - the remote's **Input, Exit, Info** and **Mute** keys;
   - **Stop** in the player bar;

@@ -172,9 +172,13 @@ Item {
             TvList { Layout.fillWidth: true }
             Divider {}
             Row_ {
-                title: "AirPlay"
-                detail: "Adding an AirPlay TV is still in the classic TV setup (experimental)."
-                PillButton { text: "Open TV setup"; pillHeight: 40; onClicked: settings.openSetup("tvs") }
+                title: "AirPlay TV (experimental)"
+                detail: "Plays MP4, M4V and MOV the TV supports, without pause, seeking or subtitles. "
+                        + "If pairing fails, try AirPlay 1."
+                PillButton { text: "Add AirPlay"; pillHeight: 40; enabled: !flow.active
+                             onClicked: setup.addAirplay("auto") }
+                PillButton { text: "AirPlay 1"; outlined: true; pillHeight: 40; enabled: !flow.active
+                             onClicked: setup.addAirplay("1") }
             }
         }
 

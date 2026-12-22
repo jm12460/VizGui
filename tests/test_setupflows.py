@@ -185,3 +185,55 @@ def test_a_flow_that_fails_shows_why(model):
         yield
     model.start("Test", flow(), lambda r: pytest.fail("not done"))
     assert model.kind == "failed" and model.text == "No TV there"
+
+
+# ── AirPlay ────────────────────────────────────────────────────────────────
+
+from vizgui.setupflows import airplay as airplay_flow
+
+DEVICE = {"name": "Bedroom TV", "address": "192.0.2.40", "identifier": "ID-1", "video_v1": True}
+
+
+def airplay_calls(**over):
+    closed = []
+    base = {"discover": lambda: {"devices": [DEVICE]},
+            "start": lambda device, mode: airplay_flow.Pairing("runner", "session", True),
+            "finish": lambda pairing, code: f"creds-{code}",
+            "close": closed.append, "error": lambda exc, stage: f"{stage}: {exc}"}
+    base.update(over)
+    return base, closed
+
+
+def test_airplay_finds_the_tv_pairs_with_its_code_and_closes_the_session():
+    calls_, closed = airplay_calls()
+    end, asked = run_sync(airplay_flow.add_airplay("1", calls_), [0, " 4321 "])
+    assert end.result == {"type": "airplay", "name": "Bedroom TV", "addr": "192.0.2.40",
+                          "identifier": "ID-1", "airplay_credentials": "creds-4321",
+                          "airplay_protocol": "1"}
+    assert asked[0].choices == ("Bedroom TV  (192.0.2.40)",)
+    import time
+    for _ in range(50):
+        if closed:
+            break
+        time.sleep(0.01)
+    assert len(closed) == 1
+
+
+def test_airplay_says_why_it_cant():
+    calls_, _ = airplay_calls(discover=lambda: {"devices": [], "error": "needs pyatv"})
+    assert run_sync(airplay_flow.add_airplay(calls=calls_))[0].text == "needs pyatv"
+    calls_, _ = airplay_calls(discover=lambda: {"devices": []})
+    assert "No AirPlay TVs" in run_sync(airplay_flow.add_airplay(calls=calls_))[0].text
+    calls_, _ = airplay_calls(discover=lambda: {"devices": [dict(DEVICE, video_v1=False)]})
+    assert "AirPlay 1" in run_sync(airplay_flow.add_airplay("1", calls_), [0])[0].text
+    calls_, _ = airplay_calls(start=lambda d, m: (_ for _ in ()).throw(TimeoutError("asleep")))
+    assert run_sync(airplay_flow.add_airplay(calls=calls_), [0])[0].text == "starting: asleep"
+    calls_, closed = airplay_calls(start=lambda d, m: airplay_flow.Pairing("r", "s", False))
+    assert "doesn't support" in run_sync(airplay_flow.add_airplay(calls=calls_), [0])[0].text
+
+
+def test_airplay_replaces_an_earlier_pairing_of_the_same_tv():
+    old = {"type": "airplay", "identifier": "ID-1", "name": "old"}
+    cast = {"type": "cast", "addr": "x"}
+    new = airplay_flow.target_for(DEVICE, "c")
+    assert airplay_flow.with_target([cast, old], new) == [cast, new]
