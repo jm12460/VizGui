@@ -27,6 +27,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   command with **Copy command**, and the **paired phones and computers**
   with Remove for each (this PC's, or the server's when connected),
   instead of the classic Phone Remote tab.
+- **Diagnostics in its own window** (Settings → About → **Diagnostics**):
+  **Test connection** lists every TV and source with a check, warning or
+  failure and what to do about it; the redacted **report** for bug reports
+  can be read, copied or saved as a file; **Open logs folder**. Connected,
+  the server's TVs are checked from here and the window says its folders
+  are checked on the server.
 - **Find a setting**: a search box at the top of Settings narrows it to the
   rows and sections that match (try "wayland", "pin" or "pair"); the
   section list follows.

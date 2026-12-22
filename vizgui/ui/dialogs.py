@@ -333,19 +333,9 @@ class SetupDialog(QDialog):
         server = (self.server.snapshot or {}).get("server") if connected else None
 
         def work():
-            from .. import diagnostics
-            text = diagnostics.collect("connected desktop" if connected else "standalone")
-            if connected:
-                try:
-                    result = self.server.client.manage_sources(server or {}, "diagnostics")
-                except Exception as exc:
-                    result = {"ok": False, "error": str(exc)}
-                if result.get("ok") is True and isinstance(result.get("report"), str):
-                    text += "\n\n# Server\n\n" + result["report"]
-                else:
-                    text += ("\n\n# Server\n\nServer report unavailable: "
-                             + str(result.get("error", "unknown error")))
-            return text
+            from ..setupflows import diagnostics as shared
+            return shared.report(connected, shared.server_report_from(self.server.client, server)
+                                 if connected else None)
 
         def done(text):
             if getattr(self, "_popup_closed", False):

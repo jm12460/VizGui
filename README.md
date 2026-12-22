@@ -128,10 +128,10 @@ media folders. No config files to edit by hand. Everything is in **Settings**
   QR code to scan.
 - **Test connection** checks that each TV answers and each folder or NAS
   share opens, with a plain-English fix for anything that fails (Settings →
-  About → **Diagnostics** opens it, in the Setup window).
-- **Something wrong?** See [Troubleshooting](#troubleshooting). Setup → **Copy
-  diagnostics…** makes a redacted report to attach to a bug report; the window
-  it opens also has **Open logs folder**.
+  About → **Diagnostics**).
+- **Something wrong?** See [Troubleshooting](#troubleshooting). The same
+  Diagnostics window collects a redacted report to attach to a bug report
+  (**Copy** or **Save as a file**) and has **Open logs folder**.
 
 VizGui 0.8 has a redesigned window. The previous one is still there: Settings
 → Appearance → **Switch to classic** (and back from its Setup → Appearance), or
@@ -231,8 +231,8 @@ at the top of Settings searches all of them.
   scan failed, timed out, or found nothing.
 
 **A NAS share won't open.**
-- **Setup → Test connection** (Settings → About → **Diagnostics**) says which
-  step failed.
+- **Test connection** (Settings → About → **Diagnostics**; classic window:
+  Setup → Test connection) says which step failed.
 - Check the user name and password. Leave Domain empty unless your NAS uses one
   (often `WORKGROUP`). For a share without a password, choose **Guest (no
   sign-in)** under **Sign in**.
@@ -268,7 +268,8 @@ off the glow and see-through panels.
 
 ### Reporting a problem
 
-Setup → **Copy diagnostics…** copies a report with passwords, tokens and PINs
+Settings → About → **Diagnostics** → **Collect**, then **Copy** (classic window:
+Setup → **Copy diagnostics…**), gives a report with passwords, tokens and PINs
 removed. Open an [issue](https://github.com/jm12460/VizGui/issues) and paste
 it, with what you did and what happened. If VizGui won't start, attach the
 newest log from the folder in [Files and logs](#files-and-logs).
@@ -350,7 +351,7 @@ running server doesn't need one.
 | Windows | `%APPDATA%\vizgui\` | `%LOCALAPPDATA%\vizgui\logs` |
 | macOS | `~/Library/Application Support/vizgui/` | `~/Library/Logs/vizgui` |
 
-Setup → Copy diagnostics… → **Open logs folder** opens the right one.
+Settings → About → **Diagnostics** → **Open logs folder** opens the right one.
 
 ## Platform support
 

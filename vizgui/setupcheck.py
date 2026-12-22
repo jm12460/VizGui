@@ -1,4 +1,5 @@
-"""Setup → Test connection: can VizGui reach each TV and open each source?
+"""Test connection (Settings → About → Diagnostics; classic: Setup): can VizGui
+reach each TV and open each source?
 
 Runs off the UI thread. Every network step has a timeout, so a dead NAS or a
 TV that's switched off gives an answer instead of hanging Setup.

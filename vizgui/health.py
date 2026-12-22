@@ -50,7 +50,7 @@ def how_to_fix(tool, system=None, flatpak=None):
                 f"go-chromecast binary from {GO_CHROMECAST_RELEASES} in ~/.local/bin.")
     if tool == "vlc":
         return ("Install the vlc package with your package manager (on Fedora it comes "
-                "from RPM Fusion), or remove the VLC target in Setup.")
+                "from RPM Fusion), or remove VLC from your TVs in Settings (classic window: Setup).")
     return ("Install the ffmpeg package with your package manager (ffmpeg-free on "
             "Fedora).")
 
@@ -62,6 +62,6 @@ def report(missing_tools, system=None, flatpak=None):
         lines.append(f"• {tool}: {why}.")
         lines.append(f"   {how_to_fix(tool, system, flatpak)}")
         lines.append("")
-    lines.append("After installing, restart VizGui. Setup → Test connection checks "
-                 "every TV and folder again.")
+    lines.append("After installing, restart VizGui. Settings → About → Diagnostics → Test "
+                 "connection (classic window: Setup → Test connection) checks every TV and folder again.")
     return "\n".join(lines)

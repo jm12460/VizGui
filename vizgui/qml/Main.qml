@@ -175,6 +175,7 @@ ApplicationWindow {
 
     ResumeDialog {}
     FlowWindow {}
+    DiagnosticsWindow {}
     Connections { target: playback; function onPlayStarted() { window.go("nowplaying") } }
 
     Popup {
