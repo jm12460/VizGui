@@ -20,9 +20,9 @@ Glass {
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 6; Layout.rightMargin: 6; Layout.bottomMargin: 6
-            Text { text: "Up next"; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.ExtraBold }
+            Text { textFormat: Text.PlainText; text: "Up next"; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.ExtraBold }
             Item { Layout.fillWidth: true }
-            Text { text: playback.autoNext ? "Autoplay on" : "Autoplay off"; color: Theme.textDim
+            Text { textFormat: Text.PlainText; text: playback.autoNext ? "Autoplay on" : "Autoplay off"; color: Theme.textDim
                    font.family: Theme.font; font.pixelSize: 12 }
         }
         Repeater {
@@ -41,12 +41,12 @@ Glass {
                     Rectangle {
                         Layout.leftMargin: 6
                         width: 56; height: 32; radius: 6; color: Theme.subtle
-                        Text { anchors.centerIn: parent; text: "E" + row.modelData.number; color: Theme.textFaint
+                        Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "E" + row.modelData.number; color: Theme.textFaint
                                font.family: Theme.font; font.pixelSize: 11; font.weight: Font.ExtraBold }
                     }
-                    Text { Layout.fillWidth: true; text: row.modelData.title; color: Theme.text; elide: Text.ElideRight
+                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: row.modelData.title; color: Theme.text; elide: Text.ElideRight
                            font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Bold }
-                    Text { Layout.rightMargin: 6; text: row.modelData.length; color: Theme.textDim
+                    Text { textFormat: Text.PlainText; Layout.rightMargin: 6; text: row.modelData.length; color: Theme.textDim
                            font.family: Theme.font; font.pixelSize: 11 }
                 }
             }

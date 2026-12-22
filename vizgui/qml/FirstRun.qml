@@ -33,7 +33,7 @@ Rectangle {
             spacing: 10
             Rectangle { width: 28; height: 28; radius: 8; color: Theme.accent
                         Icon { anchors.centerIn: parent; name: "play"; size: 13; color: Theme.accentInk } }
-            Text { text: "VizGui"; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
+            Text { textFormat: Text.PlainText; text: "VizGui"; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
         }
 
         // Steps
@@ -52,11 +52,11 @@ Rectangle {
                         color: index < wizard.step ? Theme.ok : index === wizard.step ? Theme.accent : "transparent"
                         border.color: index > wizard.step ? Qt.rgba(1, 1, 1, 0.35) : "transparent"
                         Icon { anchors.centerIn: parent; visible: index < wizard.step; name: "check"; size: 16; color: Theme.ground }
-                        Text { anchors.centerIn: parent; visible: index >= wizard.step; text: index + 1
+                        Text { textFormat: Text.PlainText; anchors.centerIn: parent; visible: index >= wizard.step; text: index + 1
                                color: index === wizard.step ? Theme.accentInk : Theme.textDim
                                font.family: Theme.font; font.pixelSize: 13; font.weight: Font.ExtraBold }
                     }
-                    Text { text: modelData; color: index === wizard.step ? Theme.text : Theme.textDim
+                    Text { textFormat: Text.PlainText; text: modelData; color: index === wizard.step ? Theme.text : Theme.textDim
                            font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
                 }
             }
@@ -82,13 +82,13 @@ Rectangle {
                     width: parent.width
                     spacing: 20
 
-                    Text {
+                    Text { textFormat: Text.PlainText;
                         Layout.fillWidth: true
                         text: ["Welcome to VizGui", "Pick your TV", "Add your media"][wizard.step]
                         wrapMode: Text.WordWrap
                         color: Theme.text; font.family: Theme.font; font.pixelSize: 32; font.weight: Font.ExtraBold
                     }
-                    Text {
+                    Text { textFormat: Text.PlainText;
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 15; lineHeight: 1.3
@@ -106,7 +106,7 @@ Rectangle {
                         Layout.fillWidth: true
                         Layout.topMargin: 8
                         spacing: 12
-                        Text {
+                        Text { textFormat: Text.PlainText;
                             text: "Skip setup"
                             visible: wizard.step < 2
                             color: skipArea.containsMouse ? Theme.text : Theme.accentSoft

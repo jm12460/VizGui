@@ -31,15 +31,15 @@ Flickable {
         RowLayout {
             spacing: 12
             IconButton { glyph: "chevronLeft"; tip: "Back"; onClicked: page.back() }
-            Text {
+            Text { textFormat: Text.PlainText;
                 text: "Movies"
                 color: crumb.containsMouse ? Theme.text : Theme.textDim
                 font.family: Theme.font; font.pixelSize: 14
                 MouseArea { id: crumb; anchors.fill: parent; hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor; onClicked: page.openMovies() }
             }
-            Text { text: "/"; color: Theme.textFaint; font.family: Theme.font; font.pixelSize: 14 }
-            Text { text: page.movie.title || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
+            Text { textFormat: Text.PlainText; text: "/"; color: Theme.textFaint; font.family: Theme.font; font.pixelSize: 14 }
+            Text { textFormat: Text.PlainText; text: page.movie.title || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
         }
 
         RowLayout {
@@ -57,19 +57,19 @@ Flickable {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignTop
                 spacing: 12
-                Text {
+                Text { textFormat: Text.PlainText;
                     text: ("Movie" + (page.movie.source ? " · " + page.movie.source : "")).toUpperCase()
                     color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12
                     font.weight: Font.Bold; font.letterSpacing: 1.6
                 }
-                Text {
+                Text { textFormat: Text.PlainText;
                     Layout.fillWidth: true
                     text: page.movie.title || ""
                     wrapMode: Text.WordWrap
                     color: Theme.text; font.family: Theme.font; font.pixelSize: 54
                     font.weight: Font.ExtraBold; font.letterSpacing: -1.5
                 }
-                Text {
+                Text { textFormat: Text.PlainText;
                     text: [page.movie.year ? String(page.movie.year) : "", page.movie.length || "",
                            page.movie.state || ""].filter(s => s).join("   ·   ")
                     color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 14
@@ -86,12 +86,12 @@ Flickable {
                             color: Qt.rgba(1, 1, 1, 0.08)
                             implicitWidth: chip.implicitWidth + 18
                             implicitHeight: 26
-                            Text { id: chip; anchors.centerIn: parent; text: parent.modelData; color: Theme.textSoft
+                            Text { textFormat: Text.PlainText; id: chip; anchors.centerIn: parent; text: parent.modelData; color: Theme.textSoft
                                    font.family: Theme.mono; font.pixelSize: 12 }
                         }
                     }
                 }
-                Text {
+                Text { textFormat: Text.PlainText;
                     Layout.fillWidth: true
                     Layout.maximumWidth: 680
                     visible: !!page.movie.overview || (!page.movie.loading && !page.movie.overview)
@@ -132,7 +132,7 @@ Flickable {
                     year: page.movie.year || 0; custom: !!page.movie.custom
                     onDone: visible = false
                 }
-                Text {
+                Text { textFormat: Text.PlainText;
                     visible: !!page.movie.file
                     Layout.fillWidth: true
                     text: page.movie.file || ""

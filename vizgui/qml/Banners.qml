@@ -35,9 +35,9 @@ ColumnLayout {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Text { Layout.fillWidth: true; text: banner.modelData.title; wrapMode: Text.WordWrap
+                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: banner.modelData.title; wrapMode: Text.WordWrap
                            color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.ExtraBold }
-                    Text { Layout.fillWidth: true; visible: text !== ""; text: banner.modelData.body
+                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; visible: text !== ""; text: banner.modelData.body
                            wrapMode: Text.WordWrap; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 13 }
                 }
                 Repeater {

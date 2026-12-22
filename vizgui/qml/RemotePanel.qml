@@ -45,7 +45,7 @@ Glass {
         contentItem: ColumnLayout {
             spacing: 3
             Icon { Layout.alignment: Qt.AlignHCenter; name: tile.glyph; size: 18 }
-            Text { Layout.alignment: Qt.AlignHCenter; text: tile.text; color: Theme.text
+            Text { textFormat: Text.PlainText; Layout.alignment: Qt.AlignHCenter; text: tile.text; color: Theme.text
                    font.family: Theme.font; font.pixelSize: 13; font.weight: Font.DemiBold }
         }
         opacity: enabled ? 1 : 0.5
@@ -86,7 +86,7 @@ Glass {
                 Layout.preferredHeight: rocker.vertical ? 18 : -1
                 Layout.fillWidth: rocker.vertical
                 Rectangle { visible: rocker.vertical; anchors.centerIn: parent; width: parent.width - 20; height: 1; color: Theme.panelBorder }
-                Text { id: volText; visible: !rocker.vertical; anchors.centerIn: parent; text: "Volume"; color: Theme.textDim
+                Text { textFormat: Text.PlainText; id: volText; visible: !rocker.vertical; anchors.centerIn: parent; text: "Volume"; color: Theme.textDim
                        font.family: Theme.font; font.pixelSize: 12; font.weight: Font.DemiBold }
             }
             RockerHalf { glyph: rocker.vertical ? "minus" : "plus"; key: rocker.vertical ? "voldown" : "volup"
@@ -106,8 +106,8 @@ Glass {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 0
-                Text { text: "Remote"; color: Theme.text; font.family: Theme.font; font.pixelSize: 16; font.weight: Font.ExtraBold }
-                Text {
+                Text { textFormat: Text.PlainText; text: "Remote"; color: Theme.text; font.family: Theme.font; font.pixelSize: 16; font.weight: Font.ExtraBold }
+                Text { textFormat: Text.PlainText;
                     Layout.fillWidth: true
                     text: playback.tvText || (playback.tvKeys ? playback.targetName : "No TV paired for remote keys")
                     color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12; elide: Text.ElideRight
@@ -139,7 +139,7 @@ Glass {
                 Accessible.name: "OK"
                 onClicked: playback.sendKey("ok")
                 background: Rectangle { radius: 35; color: ok.hovered ? "#e9ecf2" : "white" }
-                contentItem: Text { text: "OK"; color: Theme.ground; font.family: Theme.font; font.pixelSize: 16
+                contentItem: Text { textFormat: Text.PlainText; text: "OK"; color: Theme.ground; font.family: Theme.font; font.pixelSize: 16
                                     font.weight: Font.ExtraBold; horizontalAlignment: Text.AlignHCenter
                                     verticalAlignment: Text.AlignVCenter }
             }
@@ -172,7 +172,7 @@ Glass {
             Tile { text: "Mute"; glyph: "mute"; key: "mute"; enabled: playback.volumeKeys }
         }
 
-        Text {
+        Text { textFormat: Text.PlainText;
             visible: panel.open
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter

@@ -22,7 +22,7 @@ Flickable {
 
     Timer { id: debounce; interval: 300; onTriggered: search.search(box.text) }
 
-    component Heading: Text {
+    component Heading: Text { textFormat: Text.PlainText;
         property int count: 0
         property string label
         text: label + "  " + count
@@ -50,9 +50,9 @@ Flickable {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2
-                Text { Layout.fillWidth: true; text: hit.title; elide: Text.ElideRight; color: Theme.text
+                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: hit.title; elide: Text.ElideRight; color: Theme.text
                        font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Bold }
-                Text { Layout.fillWidth: true; visible: text !== ""; text: hit.detail; elide: Text.ElideMiddle
+                Text { textFormat: Text.PlainText; Layout.fillWidth: true; visible: text !== ""; text: hit.detail; elide: Text.ElideMiddle
                        color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
             }
         }
@@ -90,19 +90,19 @@ Flickable {
             }
         }
 
-        Text {
+        Text { textFormat: Text.PlainText;
             visible: search.query === ""
             text: "Type a show, an episode name or part of a file name. Every word has to match."
             color: Theme.textDim; font.family: Theme.font; font.pixelSize: 14
         }
-        Text {
+        Text { textFormat: Text.PlainText;
             visible: search.empty
             text: "Nothing matches “" + search.query + "”."
             color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 15
         }
         Repeater {
             model: search.errors
-            delegate: Text { required property var modelData; text: modelData; color: Theme.warn
+            delegate: Text { textFormat: Text.PlainText; required property var modelData; text: modelData; color: Theme.warn
                              font.family: Theme.font; font.pixelSize: 13 }
         }
 

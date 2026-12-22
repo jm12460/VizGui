@@ -25,7 +25,7 @@ Flickable {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 10
-                Text {
+                Text { textFormat: Text.PlainText;
                     Layout.fillWidth: true
                     visible: text !== ""
                     text: playback.episodeTitle ? [playback.showTitle, playback.episodeLabel].filter(s => s).join(" · ")
@@ -33,7 +33,7 @@ Flickable {
                     color: Theme.accentSoft; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold
                     elide: Text.ElideRight
                 }
-                Text {
+                Text { textFormat: Text.PlainText;
                     Layout.fillWidth: true
                     text: playback.hasMedia ? (playback.episodeTitle || playback.showTitle || playback.line)
                                             : "Nothing playing"
@@ -44,7 +44,7 @@ Flickable {
                 RowLayout {
                     spacing: 8
                     StatusDot { tone: playback.statusTone }
-                    Text { text: playback.statusText; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 14 }
+                    Text { textFormat: Text.PlainText; text: playback.statusText; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 14 }
                 }
             }
         }
@@ -55,9 +55,9 @@ Flickable {
             spacing: 10
             RowLayout {
                 Layout.fillWidth: true
-                Text { text: "Up next"; color: Theme.text; font.family: Theme.font; font.pixelSize: 16; font.weight: Font.ExtraBold }
+                Text { textFormat: Text.PlainText; text: "Up next"; color: Theme.text; font.family: Theme.font; font.pixelSize: 16; font.weight: Font.ExtraBold }
                 Item { Layout.fillWidth: true }
-                Text { text: "Autoplay"; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Bold }
+                Text { textFormat: Text.PlainText; text: "Autoplay"; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Bold }
                 Toggle { checked: playback.autoNext; label: "Autoplay next episode"; onToggled: playback.setAutoNext(checked) }
             }
             Repeater {
@@ -74,11 +74,11 @@ Flickable {
                     contentItem: RowLayout {
                         spacing: 14
                         Rectangle { Layout.leftMargin: 8; width: 84; height: 47; radius: 8; color: Theme.subtle
-                            Text { anchors.centerIn: parent; text: "E" + row.modelData.number; color: Theme.textFaint
+                            Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "E" + row.modelData.number; color: Theme.textFaint
                                    font.family: Theme.font; font.pixelSize: 14; font.weight: Font.ExtraBold } }
-                        Text { Layout.fillWidth: true; text: row.modelData.title; color: Theme.text; elide: Text.ElideRight
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: row.modelData.title; color: Theme.text; elide: Text.ElideRight
                                font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
-                        Text { Layout.rightMargin: 14; text: row.modelData.state || row.modelData.length; color: Theme.textDim
+                        Text { textFormat: Text.PlainText; Layout.rightMargin: 14; text: row.modelData.state || row.modelData.length; color: Theme.textDim
                                font.family: Theme.font; font.pixelSize: 13 }
                     }
                 }

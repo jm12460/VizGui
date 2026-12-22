@@ -46,7 +46,7 @@ Item {
                         id: srcRow
                         spacing: 10
                         StatusDot { Layout.leftMargin: 14; tone: "ok" }
-                        Text { Layout.rightMargin: 14; text: src.modelData.name; color: Theme.text
+                        Text { textFormat: Text.PlainText; Layout.rightMargin: 14; text: src.modelData.name; color: Theme.text
                                font.family: Theme.font; font.pixelSize: 14; font.weight: Font.ExtraBold }
                     }
                 }
@@ -99,7 +99,7 @@ Item {
             }
         }
 
-        Text {
+        Text { textFormat: Text.PlainText;
             visible: files.error !== ""
             text: files.error
             color: Theme.warn; font.family: Theme.font; font.pixelSize: 14
@@ -119,11 +119,11 @@ Item {
                     Layout.leftMargin: 16; Layout.rightMargin: 16
                     implicitHeight: 40
                     spacing: 14
-                    Text { Layout.preferredWidth: 1; Layout.fillWidth: true; text: "File"; color: Theme.textDim
+                    Text { textFormat: Text.PlainText; Layout.preferredWidth: 1; Layout.fillWidth: true; text: "File"; color: Theme.textDim
                            font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Bold }
-                    Text { Layout.preferredWidth: 220; text: "Read as"; color: Theme.textDim
+                    Text { textFormat: Text.PlainText; Layout.preferredWidth: 220; text: "Read as"; color: Theme.textDim
                            font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Bold }
-                    Text { Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight; text: "Size"; color: Theme.textDim
+                    Text { textFormat: Text.PlainText; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight; text: "Size"; color: Theme.textDim
                            font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Bold }
                     Item { Layout.preferredWidth: 40 }
                 }
@@ -159,14 +159,14 @@ Item {
                                 spacing: 12
                                 Icon { name: row.modelData.dir ? "folder" : "play"; size: 18
                                        color: row.modelData.dir ? "#7aa7ff" : Theme.textDim }
-                                Text { Layout.fillWidth: true; text: row.modelData.name; elide: Text.ElideMiddle
+                                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: row.modelData.name; elide: Text.ElideMiddle
                                        color: Theme.text; font.family: row.modelData.dir ? Theme.font : Theme.mono
                                        font.pixelSize: row.modelData.dir ? 14 : 13
                                        font.weight: row.modelData.dir ? Font.Bold : Font.Normal }
                             }
-                            Text { Layout.preferredWidth: 220; text: row.modelData.match; elide: Text.ElideRight
+                            Text { textFormat: Text.PlainText; Layout.preferredWidth: 220; text: row.modelData.match; elide: Text.ElideRight
                                    color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
-                            Text { Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight; text: row.modelData.size
+                            Text { textFormat: Text.PlainText; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight; text: row.modelData.size
                                    color: Theme.textDim; font.family: Theme.mono; font.pixelSize: 12 }
                             Item {
                                 Layout.preferredWidth: 40
@@ -177,7 +177,7 @@ Item {
                             }
                         }
                     }
-                    Text {
+                    Text { textFormat: Text.PlainText;
                         anchors.centerIn: parent
                         visible: !files.loading && list.count === 0 && files.error === ""
                         text: page.filter ? "Nothing here matches “" + page.filter + "”." : "No videos or folders here."
@@ -189,7 +189,7 @@ Item {
         }
     }
 
-    component Crumb: Text {
+    component Crumb: Text { textFormat: Text.PlainText;
         id: crumb
         property string label
         property string target

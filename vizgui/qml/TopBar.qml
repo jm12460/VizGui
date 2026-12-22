@@ -23,7 +23,7 @@ Item {
                 width: 28; height: 28; radius: 8; color: Theme.accent
                 Icon { anchors.centerIn: parent; name: "play"; size: 13; color: Theme.accentInk }
             }
-            Text { text: "VizGui"; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
+            Text { textFormat: Text.PlainText; text: "VizGui"; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
         }
 
         // Which media source Home, Shows and Movies show (the classic
@@ -51,7 +51,7 @@ Item {
                 id: sourceRow
                 spacing: 8
                 Icon { Layout.leftMargin: 14; name: library.sourceFilter < 0 && sourceButton.several ? "layers" : "folder"; size: 15; color: Theme.textDim }
-                Text { visible: !bar.compact; text: library.sourceLabel; color: Theme.text; font.family: Theme.font
+                Text { textFormat: Text.PlainText; visible: !bar.compact; text: library.sourceLabel; color: Theme.text; font.family: Theme.font
                        font.pixelSize: 13; font.weight: Font.Bold; elide: Text.ElideRight
                        Layout.fillWidth: true; Layout.rightMargin: sourceButton.several ? 0 : 14 }
                 Icon { Layout.rightMargin: 12; visible: sourceButton.several; name: "chevronDown"; size: 14 }
@@ -64,7 +64,7 @@ Item {
                 background: Glass { strong: true; radius: 16 }
                 contentItem: ColumnLayout {
                     spacing: 2
-                    Text { Layout.margins: 10; text: "SHOW MEDIA FROM"; color: Theme.textDim; font.family: Theme.font
+                    Text { textFormat: Text.PlainText; Layout.margins: 10; text: "SHOW MEDIA FROM"; color: Theme.textDim; font.family: Theme.font
                            font.pixelSize: 12; font.weight: Font.Bold; font.letterSpacing: 1 }
                     Repeater {
                         model: [{ index: -1, name: "All sources" }].concat(library.sources)
@@ -82,7 +82,7 @@ Item {
                             contentItem: RowLayout {
                                 spacing: 12
                                 Icon { Layout.leftMargin: 10; name: sourceChoice.modelData.index < 0 ? "layers" : "folder"; size: 16 }
-                                Text { Layout.fillWidth: true; text: sourceChoice.modelData.name; color: Theme.text
+                                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: sourceChoice.modelData.name; color: Theme.text
                                        font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold; elide: Text.ElideRight }
                                 Icon { Layout.rightMargin: 10; visible: sourceChoice.active; name: "check"
                                        color: Theme.accentSoft; size: 16 }
@@ -120,7 +120,7 @@ Item {
                             color: tab.active ? Theme.hover : tab.hovered ? Theme.subtle : "transparent"
                             border.color: tab.visualFocus ? Theme.accentSoft : "transparent"
                         }
-                        contentItem: Text {
+                        contentItem: Text { textFormat: Text.PlainText;
                             id: label
                             text: tab.text
                             color: tab.active ? Theme.text : Theme.textDim
@@ -147,7 +147,7 @@ Item {
                 id: playOnRow
                 spacing: 8
                 StatusDot { Layout.leftMargin: 16; tone: playback.connected ? "ok" : "error" }
-                Text { text: playback.targetName || "Choose a TV"; color: Theme.text; font.family: Theme.font
+                Text { textFormat: Text.PlainText; text: playback.targetName || "Choose a TV"; color: Theme.text; font.family: Theme.font
                        font.pixelSize: 14; font.weight: Font.Bold; elide: Text.ElideRight
                        Layout.maximumWidth: bar.compact ? 130 : 200 }
                 Icon { Layout.rightMargin: 12; name: "chevronDown"; size: 16 }
@@ -161,7 +161,7 @@ Item {
                 background: Glass { strong: true; radius: 16 }
                 contentItem: ColumnLayout {
                     spacing: 2
-                    Text { Layout.margins: 10; text: "PLAY ON"; color: Theme.textDim; font.family: Theme.font
+                    Text { textFormat: Text.PlainText; Layout.margins: 10; text: "PLAY ON"; color: Theme.textDim; font.family: Theme.font
                            font.pixelSize: 12; font.weight: Font.Bold; font.letterSpacing: 1 }
                     Repeater {
                         model: playback.targets
@@ -180,7 +180,7 @@ Item {
                             contentItem: RowLayout {
                                 spacing: 12
                                 Icon { Layout.leftMargin: 10; name: "tv"; size: 18 }
-                                Text { Layout.fillWidth: true; text: choice.modelData.name; color: Theme.text
+                                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: choice.modelData.name; color: Theme.text
                                        font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold; elide: Text.ElideRight }
                                 Icon { Layout.rightMargin: 10; visible: choice.index === playback.targetIndex
                                        name: "check"; color: Theme.accentSoft; size: 16 }
@@ -193,7 +193,7 @@ Item {
                         Layout.margins: 10
                         spacing: 8
                         Icon { name: "lock"; size: 14; color: playback.connected ? Theme.ok : Theme.error }
-                        Text {
+                        Text { textFormat: Text.PlainText;
                             text: playback.mode === "connected"
                                   ? (playback.connected ? "VizGui server · encrypted" : "Server not reachable")
                                   : "Playing from this PC"

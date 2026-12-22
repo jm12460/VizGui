@@ -23,24 +23,24 @@ Flickable {
         ColumnLayout {
             Layout.topMargin: 24
             spacing: 14
-            Text {
+            Text { textFormat: Text.PlainText;
                 text: (library.greetingText.replace(".", "") + (page.hero ? " · up next" : "")).toUpperCase()
                 color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13
                 font.weight: Font.Bold; font.letterSpacing: 1.8
             }
-            Text {
+            Text { textFormat: Text.PlainText;
                 Layout.fillWidth: true
                 text: page.hero ? page.hero.title : library.greetingText
                 wrapMode: Text.WordWrap
                 color: Theme.text; font.family: Theme.font; font.pixelSize: 72
                 font.weight: Font.ExtraBold; font.letterSpacing: -2; lineHeight: 0.95
             }
-            Text {
+            Text { textFormat: Text.PlainText;
                 visible: !!page.hero
                 text: page.hero ? [page.hero.subtitle, page.hero.detail].filter(s => s).join(" · ") : ""
                 color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 17
             }
-            Text {
+            Text { textFormat: Text.PlainText;
                 visible: !page.hero && !library.loading
                 text: library.shows.length || library.movies.length ? "Pick something below to start watching."
                       : "Your library is empty. Add a media folder in Settings."
@@ -86,8 +86,8 @@ Flickable {
         spacing: 12
         RowLayout {
             spacing: 14
-            Text { text: shelf.title; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 16; font.weight: Font.Bold }
-            Text {
+            Text { textFormat: Text.PlainText; text: shelf.title; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 16; font.weight: Font.Bold }
+            Text { textFormat: Text.PlainText;
                 visible: shelf.managed
                 text: "Manage"
                 color: manageArea.containsMouse ? Theme.text : Theme.accentSoft
@@ -125,9 +125,9 @@ Flickable {
                         border.color: tile.hovered ? Qt.rgba(1, 1, 1, 0.5) : "transparent"
                         border.width: 2
                     }
-                    Text { Layout.fillWidth: true; text: tile.modelData.title; color: Theme.text; elide: Text.ElideRight
+                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: tile.modelData.title; color: Theme.text; elide: Text.ElideRight
                            font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
-                    Text { Layout.fillWidth: true; elide: Text.ElideRight
+                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideRight
                            text: shelf.landscape ? [tile.modelData.subtitle, tile.modelData.detail].filter(s => s).join(" · ")
                                                  : tile.modelData.meta || ""
                            color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
@@ -151,7 +151,7 @@ Flickable {
         contentItem: ColumnLayout {
             spacing: 12
             RowLayout {
-                Text { text: "Recently watched"; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
+                Text { textFormat: Text.PlainText; text: "Recently watched"; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
                 Item { Layout.fillWidth: true }
                 PillButton {
                     visible: recent.items.length > 0
@@ -162,7 +162,7 @@ Flickable {
                 }
                 IconButton { glyph: "close"; tip: "Close"; flat: true; onClicked: recentPopup.close() }
             }
-            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13
+            Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13
                    text: "Forgetting something removes its saved position, so it leaves Keep watching. The files stay." }
             ListView {
                 Layout.fillWidth: true
@@ -177,14 +177,14 @@ Flickable {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Text { Layout.fillWidth: true; text: modelData.title; elide: Text.ElideRight; color: Theme.text
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: modelData.title; elide: Text.ElideRight; color: Theme.text
                                font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
-                        Text { Layout.fillWidth: true; text: modelData.detail; color: Theme.textDim
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: modelData.detail; color: Theme.textDim
                                font.family: Theme.font; font.pixelSize: 12 }
                     }
                     PillButton { text: "Forget"; outlined: true; pillHeight: 36; onClicked: recent.forget(modelData.path) }
                 }
-                Text { anchors.centerIn: parent; visible: recent.items.length === 0; text: "Nothing watched recently."
+                Text { textFormat: Text.PlainText; anchors.centerIn: parent; visible: recent.items.length === 0; text: "Nothing watched recently."
                        color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
             }
         }

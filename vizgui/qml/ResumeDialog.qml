@@ -24,9 +24,9 @@ Popup {
     function choose(from) { close(); playback.play(path, from); window.go("nowplaying") }
     contentItem: ColumnLayout {
         spacing: 16
-        Text { Layout.fillWidth: true; text: "Resume where you left off?"; color: Theme.text; wrapMode: Text.WordWrap
+        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: "Resume where you left off?"; color: Theme.text; wrapMode: Text.WordWrap
                font.family: Theme.font; font.pixelSize: 20; font.weight: Font.ExtraBold }
-        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.textSoft
+        Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.textSoft
                font.family: Theme.font; font.pixelSize: 14
                text: dialog.name + " has a saved position at " + playback.formatTime(dialog.position) + "." }
         RowLayout {

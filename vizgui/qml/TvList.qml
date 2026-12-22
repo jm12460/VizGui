@@ -55,7 +55,7 @@ ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 10
                             // Its own width, cut short only when the row is too narrow.
-                            Text { text: tv.modelData.name; Layout.fillWidth: true; Layout.maximumWidth: Math.ceil(implicitWidth) + 1
+                            Text { textFormat: Text.PlainText; text: tv.modelData.name; Layout.fillWidth: true; Layout.maximumWidth: Math.ceil(implicitWidth) + 1
                                    elide: Text.ElideRight
                                    color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Bold }
                             Rectangle {
@@ -69,7 +69,7 @@ ColumnLayout {
                                     anchors.centerIn: parent
                                     spacing: 5
                                     Icon { name: "check"; size: 13; color: Theme.accentInk }
-                                    Text { text: "Playing here"; color: Theme.accentInk; font.family: Theme.font
+                                    Text { textFormat: Text.PlainText; text: "Playing here"; color: Theme.accentInk; font.family: Theme.font
                                            font.pixelSize: 12; font.weight: Font.ExtraBold }
                                 }
                             }
@@ -83,7 +83,7 @@ ColumnLayout {
                             onAccepted: { setup.rename(tv.index, text); tv.renaming = false }
                             Keys.onEscapePressed: tv.renaming = false
                         }
-                        Text { Layout.fillWidth: true; text: tv.modelData.detail
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: tv.modelData.detail
                                elide: Text.ElideRight; color: Theme.textDim; font.family: Theme.mono; font.pixelSize: 12 }
                     }
                     PillButton {
@@ -128,7 +128,7 @@ ColumnLayout {
         }
     }
 
-    Text {
+    Text { textFormat: Text.PlainText;
         visible: setup.loaded && setup.targets.length === 0
         text: "No TVs yet. Find yours below."
         color: Theme.textDim; font.family: Theme.font; font.pixelSize: 14
@@ -147,9 +147,9 @@ ColumnLayout {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2
-                Text { Layout.fillWidth: true; text: modelData.name; color: Theme.text; elide: Text.ElideRight
+                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: modelData.name; color: Theme.text; elide: Text.ElideRight
                        font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Bold }
-                Text { Layout.fillWidth: true; text: "Found on your network · " + modelData.addr; color: Theme.textDim
+                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: "Found on your network · " + modelData.addr; color: Theme.textDim
                        font.family: Theme.mono; font.pixelSize: 12 }
             }
             PillButton { text: "Add"; primary: true; pillHeight: 38; enabled: !setup.busy; onClicked: setup.addFound(index) }
@@ -166,7 +166,7 @@ ColumnLayout {
         BusyIndicator { running: setup.scanning || setup.busy; visible: running; implicitWidth: 30; implicitHeight: 30 }
         Item { Layout.fillWidth: true }
     }
-    Text {
+    Text { textFormat: Text.PlainText;
         visible: setup.status !== ""
         Layout.fillWidth: true
         wrapMode: Text.WordWrap

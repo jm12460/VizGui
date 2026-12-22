@@ -70,6 +70,16 @@ searches all of it.
 - **Documentation** follows the new interface (README, beta-testing guide,
   manual checks, server guide), with new screenshots.
 
+### Security
+- **Names from the network can't inject markup into the window.** Every
+  text in the new interface is plain text now. Before, a TV that advertised
+  a name like `<img src="http://…">` (anyone on the network can), a paired
+  phone's name, or a share or file name was shown as rich text, and an image
+  in it was fetched, so VizGui contacted that address. (Since 0.8.0; the
+  phone page was never affected.)
+- The share window forgets a typed password as soon as it closes, not when
+  the next form opens.
+
 ### Fixed
 - **The pointer vanished in the new extra windows** (pairing, shares,
   Diagnostics) on Hyprland, except over buttons. They now set an arrow

@@ -30,10 +30,10 @@ AppWindow {
             spacing: 12
         }
     }
-    component Heading: Text {
+    component Heading: Text { textFormat: Text.PlainText;
         color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold
     }
-    component Note: Text {
+    component Note: Text { textFormat: Text.PlainText;
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
         color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13
@@ -60,7 +60,7 @@ AppWindow {
             width: parent.width - 56
             spacing: 18
 
-            Text { text: "Diagnostics"; color: Theme.text; font.family: Theme.font
+            Text { textFormat: Text.PlainText; text: "Diagnostics"; color: Theme.text; font.family: Theme.font
                    font.pixelSize: 30; font.weight: Font.ExtraBold }
 
             Card {
@@ -72,7 +72,7 @@ AppWindow {
                                  pillHeight: 40; enabled: !diagnostics.testing; onClicked: diagnostics.test() }
                 }
                 Note { text: "Checks that each TV answers and each folder or share opens, and says what to do about anything that doesn't." }
-                Text {
+                Text { textFormat: Text.PlainText;
                     visible: diagnostics.tested
                     text: diagnostics.headline
                     color: diagnostics.results.some(r => r.status === "fail") ? Theme.error : Theme.ok
@@ -97,9 +97,9 @@ AppWindow {
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 2
-                            Text { Layout.fillWidth: true; text: result.modelData.name; wrapMode: Text.WordWrap
+                            Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: result.modelData.name; wrapMode: Text.WordWrap
                                    color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
-                            Text { Layout.fillWidth: true; text: result.modelData.detail; wrapMode: Text.WordWrap
+                            Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: result.modelData.detail; wrapMode: Text.WordWrap
                                    color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 13 }
                         }
                     }

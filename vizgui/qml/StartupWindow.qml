@@ -44,9 +44,9 @@ AppWindow {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 3
-                Text { Layout.fillWidth: true; text: choice.text; color: Theme.text; wrapMode: Text.WordWrap
+                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: choice.text; color: Theme.text; wrapMode: Text.WordWrap
                        font.family: Theme.font; font.pixelSize: 16; font.weight: Font.ExtraBold }
-                Text { Layout.fillWidth: true; text: choice.detail; color: Theme.textDim; wrapMode: Text.WordWrap
+                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: choice.detail; color: Theme.textDim; wrapMode: Text.WordWrap
                        font.family: Theme.font; font.pixelSize: 13 }
             }
             Icon { Layout.rightMargin: 18; name: "chevronRight"; size: 18; color: Theme.textDim }
@@ -73,16 +73,16 @@ AppWindow {
                 width: 28; height: 28; radius: 8; color: Theme.accent
                 Icon { anchors.centerIn: parent; name: "play"; size: 13; color: Theme.accentInk }
             }
-            Text { text: "VizGui"; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
+            Text { textFormat: Text.PlainText; text: "VizGui"; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
         }
-        Text {
+        Text { textFormat: Text.PlainText;
             Layout.fillWidth: true
             Layout.topMargin: 8
             wrapMode: Text.WordWrap
             text: "A VizGui server is running"
             color: Theme.text; font.family: Theme.font; font.pixelSize: 26; font.weight: Font.ExtraBold
         }
-        Text {
+        Text { textFormat: Text.PlainText;
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             text: startup.where
@@ -110,7 +110,7 @@ AppWindow {
             Layout.topMargin: 4
             spacing: 12
             Toggle { id: remember; label: "Remember my choice" }
-            Text {
+            Text { textFormat: Text.PlainText;
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: "Remember my choice. Change it in Settings → Server and phone."

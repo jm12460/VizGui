@@ -42,8 +42,8 @@ Flickable {
         spacing: 24
         RowLayout {
             spacing: 16
-            Text { text: page.heading; color: Theme.text; font.family: Theme.font; font.pixelSize: 40; font.weight: Font.ExtraBold }
-            Text { text: page.items.length + " " + page.noun + (page.items.length === 1 ? "" : "s")
+            Text { textFormat: Text.PlainText; text: page.heading; color: Theme.text; font.family: Theme.font; font.pixelSize: 40; font.weight: Font.ExtraBold }
+            Text { textFormat: Text.PlainText; text: page.items.length + " " + page.noun + (page.items.length === 1 ? "" : "s")
                    color: Theme.textDim; font.family: Theme.font; font.pixelSize: 14 }
         }
         Glass {
@@ -67,19 +67,19 @@ Flickable {
                         Accessible.name: modelData[1]
                         onClicked: page.sort = modelData[0]
                         background: Rectangle { radius: 18; color: pill.active ? "white" : pill.hovered ? Theme.hover : "transparent" }
-                        contentItem: Text { id: label; text: pill.modelData[1]; color: pill.active ? Theme.ground : Theme.textSoft
+                        contentItem: Text { textFormat: Text.PlainText; id: label; text: pill.modelData[1]; color: pill.active ? Theme.ground : Theme.textSoft
                                             font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Bold
                                             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                     }
                 }
             }
         }
-        Text {
+        Text { textFormat: Text.PlainText;
             visible: page.sort === "unwatched" && page.items.length > 0 && page.sorted.length === 0
             text: "You've watched everything here."
             color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 15
         }
-        Text {
+        Text { textFormat: Text.PlainText;
             visible: page.items.length === 0 && !library.loading
             text: library.sourceFilter >= 0 ? "Nothing here from " + library.sourceLabel + ". Pick All sources at the top left."
                                             : page.emptyText
@@ -116,9 +116,9 @@ Flickable {
                         Poster { id: posterItem; Layout.fillWidth: true; Layout.preferredHeight: width * 1.5
                                  source: tile.modelData.art || ""; title: tile.modelData.title || ""; progress: tile.modelData.progress || 0; typesetTitle: false
                                  border.color: tile.hovered ? Qt.rgba(1, 1, 1, 0.5) : "transparent"; border.width: 2 }
-                        Text { Layout.fillWidth: true; text: tile.modelData.title; color: Theme.text
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: tile.modelData.title; color: Theme.text
                                elide: Text.ElideRight; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
-                        Text { Layout.fillWidth: true; text: tile.modelData.meta || ""; color: Theme.textDim
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: tile.modelData.meta || ""; color: Theme.textDim
                                wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
                                font.family: Theme.font; font.pixelSize: 12 }
                     }

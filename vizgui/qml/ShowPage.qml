@@ -34,15 +34,15 @@ Flickable {
         RowLayout {
             spacing: 12
             IconButton { glyph: "chevronLeft"; tip: "Back"; onClicked: page.back() }
-            Text {
+            Text { textFormat: Text.PlainText;
                 text: "Shows"
                 color: crumb.containsMouse ? Theme.text : Theme.textDim
                 font.family: Theme.font; font.pixelSize: 14
                 MouseArea { id: crumb; anchors.fill: parent; hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor; onClicked: page.openShows() }
             }
-            Text { text: "/"; color: Theme.textFaint; font.family: Theme.font; font.pixelSize: 14 }
-            Text { text: page.show.title || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
+            Text { textFormat: Text.PlainText; text: "/"; color: Theme.textFaint; font.family: Theme.font; font.pixelSize: 14 }
+            Text { textFormat: Text.PlainText; text: page.show.title || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
         }
 
         RowLayout {
@@ -59,27 +59,27 @@ Flickable {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignBottom
                 spacing: 12
-                Text {
+                Text { textFormat: Text.PlainText;
                     visible: !!page.show.source
                     text: ("TV series · " + (page.show.source || "")).toUpperCase()
                     color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12
                     font.weight: Font.Bold; font.letterSpacing: 1.6
                 }
-                Text {
+                Text { textFormat: Text.PlainText;
                     Layout.fillWidth: true
                     text: page.show.title || (library.loading ? "" : "Loading…")
                     wrapMode: Text.WordWrap
                     color: Theme.text; font.family: Theme.font; font.pixelSize: 54
                     font.weight: Font.ExtraBold; font.letterSpacing: -1.5
                 }
-                Text {
+                Text { textFormat: Text.PlainText;
                     text: [page.show.year ? String(page.show.year) : "",
                            (page.show.seasons || []).length + ((page.show.seasons || []).length === 1 ? " season" : " seasons"),
                            page.show.total ? page.show.watched + " of " + page.show.total + " watched" : ""]
                           .filter(s => s).join("   ·   ")
                     color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 14
                 }
-                Text {
+                Text { textFormat: Text.PlainText;
                     visible: !!page.show.overview
                     Layout.fillWidth: true
                     Layout.maximumWidth: 640
@@ -118,7 +118,7 @@ Flickable {
         RowLayout {
             Layout.fillWidth: true
             spacing: 18
-            Text { text: "Episodes"; color: Theme.text; font.family: Theme.font; font.pixelSize: 20; font.weight: Font.ExtraBold }
+            Text { textFormat: Text.PlainText; text: "Episodes"; color: Theme.text; font.family: Theme.font; font.pixelSize: 20; font.weight: Font.ExtraBold }
             Glass {
                 visible: (page.show.seasons || []).length > 1
                 radius: 22
@@ -143,7 +143,7 @@ Flickable {
                         Accessible.name: modelData.label
                         onClicked: page.seasonIndex = index
                         background: Rectangle { radius: 18; color: pill.active ? "white" : pill.hovered ? Theme.hover : "transparent" }
-                        contentItem: Text { id: pillText; text: pill.modelData.label
+                        contentItem: Text { textFormat: Text.PlainText; id: pillText; text: pill.modelData.label
                                             color: pill.active ? Theme.ground : Theme.textSoft
                                             font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Bold
                                             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
@@ -151,7 +151,7 @@ Flickable {
                 }
             }
             Item { Layout.fillWidth: true }
-            Text { text: page.season.total ? page.season.total + " episodes · " + page.season.watched + " watched" : ""
+            Text { textFormat: Text.PlainText; text: page.season.total ? page.season.total + " episodes · " + page.season.watched + " watched" : ""
                    color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
         }
 
@@ -177,7 +177,7 @@ Flickable {
                         spacing: 14
                         Rectangle {
                             width: 120; height: 68; radius: 10; color: Theme.subtle; clip: true
-                            Text { anchors.centerIn: parent; visible: !frame.hasFrame; text: ep.modelData.number
+                            Text { textFormat: Text.PlainText; anchors.centerIn: parent; visible: !frame.hasFrame; text: ep.modelData.number
                                    color: Theme.textFaint; font.family: Theme.font; font.pixelSize: 20; font.weight: Font.ExtraBold }
                             // A frame from the file, grabbed the first time the row shows.
                             Image {
@@ -199,10 +199,10 @@ Flickable {
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 4
-                            Text { Layout.fillWidth: true; elide: Text.ElideRight
+                            Text { textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideRight
                                    text: (ep.modelData.number ? ep.modelData.number + " · " : "") + ep.modelData.title
                                    color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Bold }
-                            Text { Layout.fillWidth: true; elide: Text.ElideRight
+                            Text { textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideRight
                                    text: [ep.modelData.length, ep.modelData.state].filter(s => s).join(" · ")
                                    color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
                         }

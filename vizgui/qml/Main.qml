@@ -189,7 +189,7 @@ ApplicationWindow {
         contentItem: ColumnLayout {
             spacing: 12
             RowLayout {
-                Text { text: "Status history"; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
+                Text { textFormat: Text.PlainText; text: "Status history"; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
                 Item { Layout.fillWidth: true }
                 PillButton { text: "Copy log"; pillHeight: 36; onClicked: statusFeed.copyLog() }
                 IconButton { glyph: "close"; tip: "Close"; flat: true; onClicked: historyPopup.close() }
@@ -206,12 +206,12 @@ ApplicationWindow {
                     Icon { Layout.alignment: Qt.AlignTop; Layout.topMargin: 10; size: 16
                            name: modelData.tone === "ok" ? "check" : modelData.tone === "info" ? "info" : modelData.tone
                            color: Theme.tone(modelData.tone) }
-                    Text { Layout.fillWidth: true; Layout.topMargin: 9; Layout.bottomMargin: 9; text: modelData.text
+                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; Layout.topMargin: 9; Layout.bottomMargin: 9; text: modelData.text
                            wrapMode: Text.WordWrap; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 13 }
-                    Text { Layout.alignment: Qt.AlignTop; Layout.topMargin: 10; text: modelData.time
+                    Text { textFormat: Text.PlainText; Layout.alignment: Qt.AlignTop; Layout.topMargin: 10; text: modelData.time
                            color: Theme.textFaint; font.family: Theme.font; font.pixelSize: 11 }
                 }
-                Text { anchors.centerIn: parent; visible: statusFeed.events.length === 0; text: "Nothing has happened yet."
+                Text { textFormat: Text.PlainText; anchors.centerIn: parent; visible: statusFeed.events.length === 0; text: "Nothing has happened yet."
                        color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
             }
         }
@@ -246,7 +246,7 @@ ApplicationWindow {
             anchors.centerIn: parent
             spacing: 10
             Icon { name: toast.tone === "ok" ? "check" : "info"; color: Theme.tone(toast.tone); size: 18 }
-            Text { text: toast.text; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
+            Text { textFormat: Text.PlainText; text: toast.text; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
         }
         Behavior on opacity { NumberAnimation { duration: 180 } }
         Timer { id: toastTimer; interval: 3500; onTriggered: toast.opacity = 0 }
