@@ -28,6 +28,56 @@ a = Analysis(
               "PySide6.Qt3DCore", "PySide6.QtMultimedia"],    # QtQml/QtQuick: the new interface
     noarchive=False,
 )
+
+# ── Keep only the Qt Quick parts VizGui loads ─────────────────────────────
+# PyInstaller bundles every QML module (and its Qt DLLs) once QtQml is
+# imported, because it can't tell which ones the .qml files use: 3D,
+# WebEngine, PDF, multimedia, charts, every Controls style... The interface
+# imports only QtQuick, QtQuick.Controls.Basic, QtQuick.Layouts,
+# QtQuick.Shapes and QtQuick.Effects (and what those import in turn). The
+# workflow's smoke test fails the build if this cuts something it needs.
+import re
+
+KEEP_QUICK = {"Controls", "Layouts", "Shapes", "Effects", "Templates", "Window"}
+KEEP_STYLES = {"Basic", "impl"}
+UNUSED_QT = re.compile(
+    r"Qt6(3D|Quick3D|WebEngine|WebView|WebChannel|WebSockets|Pdf|VirtualKeyboard|"
+    r"Multimedia|SpatialAudio|Charts|DataVisualization|Graphs|Location|Positioning|"
+    r"Sensors|RemoteObjects|Scxml|StateMachine|TextToSpeech|Bluetooth|Nfc|SerialPort|"
+    r"SerialBus|Designer|Help|UiTools|QuickParticles|QuickTimeline|Lottie|HttpServer|"
+    r"QuickDialogs2|LabsAnimation|LabsFolderListModel|LabsPlatform|LabsQmlModels|"
+    r"LabsSettings|LabsSharedImage|LabsWavefrontMesh|QuickVectorImage|CanvasPainter|Protobuf|Grpc)",
+    re.I)
+
+
+def needed(dest):
+    path = dest.replace("\\", "/")
+    name = path.rsplit("/", 1)[-1]
+    if UNUSED_QT.match(name):
+        return False
+    if not path.startswith("PySide6/") or "/qml/" not in path:
+        return True                      # VizGui's own files (vizgui/qml/...) and non-QML
+    parts = path.split("/qml/", 1)[1].split("/")
+    if len(parts) == 1:
+        return True                      # files directly in qml/
+    if parts[0] == "QtQml":
+        return True
+    if parts[0] != "QtQuick":
+        return False                     # QtQuick3D, QtWebEngine, QtMultimedia, Qt5Compat...
+    if len(parts) == 2:
+        return True                      # QtQuick's own qmldir and plugin
+    if parts[1] not in KEEP_QUICK:
+        return False                     # Dialogs, Pdf, Particles, VirtualKeyboard...
+    if parts[1] == "Controls" and len(parts) > 3:
+        return parts[2] in KEEP_STYLES   # Basic only, not Fusion/Material/Universal/...
+    return True
+
+
+before = len(a.datas) + len(a.binaries)
+a.datas = [entry for entry in a.datas if needed(entry[0])]
+a.binaries = [entry for entry in a.binaries if needed(entry[0])]
+print(f"vizgui.spec: dropped {before - len(a.datas) - len(a.binaries)} unused Qt files")
+
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="VizGui",
           icon=os.path.join(SPECPATH, "vizgui.ico"),   # made by the workflow from the PNG
