@@ -129,6 +129,8 @@ class EngineBackend(Backend):
         result = self.engine.web_do(kind, payload)
         if isinstance(result, dict) and result.get("ok") is False and result.get("error"):
             self.message.emit("error", str(result["error"]))
+        elif isinstance(result, dict) and result.get("message"):
+            self.message.emit("info", str(result["message"]))
         self._changed()
 
     def provider(self):

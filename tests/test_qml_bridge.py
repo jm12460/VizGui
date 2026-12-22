@@ -329,3 +329,29 @@ def test_files_model_reports_unreadable_folders():
     model.problem.connect(problems.append)
     model.open(0, "../../etc")
     assert model.error == "path outside source" and model.entries == [] and problems
+
+
+def test_1080p_buttons_follow_the_classic_conditions():
+    base = dict(STATUS, playback_request={"id": "r1", "state": "playing",
+                                          "compatibility_available": True})
+    d = describe(base)
+    assert d["canRetry1080"] and not d["canResetQuality"] and d["requestId"] == "r1"
+    retried = dict(STATUS, playback_request={"id": "r1", "state": "playing", "compatibility_mode": "1080p",
+                                             "compatibility_available": True, "compatibility_saved": True})
+    d = describe(retried)
+    assert not d["canRetry1080"] and d["canResetQuality"]
+    assert d["resetQualityLabel"] == "Try original resolution next time"
+    learned = dict(retried, playback_request=dict(retried["playback_request"], compatibility_learned=True))
+    assert describe(learned)["resetQualityLabel"] == "Retry original resolution now"
+    failed = dict(STATUS, playback_request={"id": "r1", "state": "failed", "compatibility_available": True})
+    assert not describe(failed)["canRetry1080"]
+
+
+def test_1080p_commands_carry_the_request_id():
+    backend = FakeBackend()
+    model = PlaybackModel(backend)
+    model.retry1080()                                   # nothing to retry yet: nothing sent
+    backend._set_status(dict(STATUS, playback_request={"id": "r9", "state": "playing",
+                                                       "compatibility_available": True}))
+    model.retry1080()
+    assert backend.sent == [("compatibility_retry", {"request_id": "r9"})]

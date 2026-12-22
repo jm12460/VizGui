@@ -55,6 +55,15 @@ def describe(status):
     if status.get("receiver_unreachable"):
         tone, text = "warn", "TV not answering · last position " + fmt_time(pos)
 
+    # The classic window's two compatibility buttons, same conditions.
+    has_id = isinstance(request.get("id"), str)
+    can_retry = bool(req_state == "playing" and request.get("compatibility_available") is True
+                     and not request.get("compatibility_mode") and has_id)
+    learned = request.get("compatibility_learned") is True
+    can_reset = bool(req_state == "playing" and request.get("compatibility_mode") == "1080p"
+                     and (request.get("compatibility_saved") is True or learned)
+                     and not request.get("compatibility_reset") and has_id)
+
     caps = status.get("capabilities") or {}
     audio = (status.get("audio") or {}).get("tracks") or []
     subs = (status.get("subs") or {}).get("tracks") or []
@@ -84,6 +93,11 @@ def describe(status):
         "autoNext": bool(status.get("auto_next")),
         "audioTracks": [{"index": i, "label": _track_label(t, i)} for i, t in enumerate(audio)]
         if caps.get("audio_selection", True) and len(audio) > 1 else [],
+        "requestId": request.get("id") if has_id else "",
+        "canRetry1080": can_retry,
+        "canResetQuality": can_reset,
+        "resetQualityLabel": ("Retry original resolution now" if learned
+                              else "Try original resolution next time"),
         "subtitleTracks": [{"index": t.get("i", i), "label": _track_label(t, i)}
                            for i, t in enumerate(subs)]
         if caps.get("subtitle_selection", True) else [],
@@ -147,6 +161,10 @@ class PlaybackModel(QObject):
     autoNext = Property(bool, _get("autoNext"), notify=changed)
     audioTracks = Property("QVariantList", _get("audioTracks"), notify=changed)
     subtitleTracks = Property("QVariantList", _get("subtitleTracks"), notify=changed)
+    requestId = Property(str, _get("requestId"), notify=changed)
+    canRetry1080 = Property(bool, _get("canRetry1080"), notify=changed)
+    canResetQuality = Property(bool, _get("canResetQuality"), notify=changed)
+    resetQualityLabel = Property(str, _get("resetQualityLabel"), notify=changed)
     connected = Property(bool, lambda self: self._connected, notify=changed)
     mode = Property(str, lambda self: self._backend.mode, constant=True)
     del _get
@@ -182,6 +200,16 @@ class PlaybackModel(QObject):
     @Slot("QVariant")
     def selectSubtitle(self, index):
         self._backend.command("sub", i=None if index is None or index == -1 else int(index))
+
+    @Slot()
+    def retry1080(self):
+        if self._values["canRetry1080"]:
+            self._backend.command("compatibility_retry", request_id=self._values["requestId"])
+
+    @Slot()
+    def resetQuality(self):
+        if self._values["canResetQuality"]:
+            self._backend.command("compatibility_reset", request_id=self._values["requestId"])
 
     @Slot(str, int)
     def play(self, path, resume):

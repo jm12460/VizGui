@@ -141,3 +141,31 @@ def test_cancel_during_handoff_does_not_launch_new_caster(tmp_path, monkeypatch)
     assert result == {'error': 'Playback request superseded'}
     launch.assert_not_called()
     owner.cleanup.assert_called_once()
+
+
+@pytest.mark.parametrize("codec,size,expected", [
+    ("h264", (3840, 2076), True),      # 4K H.264 sent as-is: TV may only buffer
+    ("h264", (1920, 1080), False),     # 1080p H.264: nothing to fall back to
+    ("hevc", (3840, 2160), True),      # re-encoded 4K: as before
+    ("h264", None, False),             # size unknown: no claim
+])
+def test_1080p_safety_net_covers_4k_sent_as_is(tmp_path, monkeypatch, codec, size, expected):
+    """A 4K H.264 file is remuxed, not re-encoded, so the 1080p retry (early
+    automatic one and the offered one) used to be off and a TV that couldn't
+    decode it just buffered until the confirmation timeout."""
+    source = tmp_path / 'movie.mkv'
+    source.write_bytes(b'movie')
+    width, height = size or (None, None)
+    target = targets.CastTarget()
+    monkeypatch.setattr(targets.media, 'probe_media',
+                        lambda _: media.MediaFormatProfile(video_codec=codec, width=width, height=height))
+    monkeypatch.setattr(targets.prepared, 'prepare', lambda *_: None)
+    monkeypatch.setattr(targets, 'gc', lambda *args, **kw: (True, ''))
+    monkeypatch.setattr(targets.time, 'sleep', lambda _: None)
+    monkeypatch.setattr(targets.CastTarget, '_fallback_sender_host', staticmethod(lambda: '192.0.2.3'))
+    monkeypatch.setattr(targets.platforms, 'has_tool', lambda *_: True)
+    monkeypatch.setattr(targets.platforms, 'launch_caster',
+                        Mock(return_value=Mock(poll=lambda: None, pid=1, returncode=0)))
+    target.start(str(source), [str(source)], False)
+    assert target._can_fallback_1080 is expected
+    target.shutdown()

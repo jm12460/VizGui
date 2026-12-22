@@ -132,6 +132,7 @@ class CastTarget(PlaybackTarget):
                      request_id or "unknown", preference["key"][:12])
         preference_checked = time.monotonic()
         ready = None
+        planned = plan             # before a prepared copy turns remux into direct
         preparation_started = time.monotonic()
         if plan == "remux" and audio is None and sub is None and source_profile is not None:
             ready = prepared.prepare(path, CACHE, source_profile)
@@ -143,7 +144,14 @@ class CastTarget(PlaybackTarget):
                 ready[0].cleanup()
             return {"error": "Playback request superseded"}
         self.live = plan != "direct"
-        self._can_fallback_1080 = bool(host and can_fallback)
+        # The 1080p safety net (early retry after verified buffering, and the
+        # "Retry at 1080p" offer) also covers 4K H.264 sent as-is: many Cast
+        # TVs decode H.264 only up to about 1080p and just buffer on a 4K
+        # stream (e.g. a High@5.1 2160p WEBRip). The retry re-encodes at 1080p.
+        size = source_profile.size if source_profile else None
+        sent_as_is_4k = bool(planned in ("direct", "remux") and size
+                             and (size[0] > 1920 or size[1] > 1080))
+        self._can_fallback_1080 = bool(host and (can_fallback or sent_as_is_4k))
         self._fallback_host = host
         self._source_profile = source_profile
         self._format_request_id = request_id

@@ -35,6 +35,10 @@ Rectangle {
                         onPicked: i => playback.selectSubtitle(i) }
             TrackMenu { glyph: "audio"; label: "Audio"; tracks: playback.audioTracks
                         onPicked: i => playback.selectAudio(i) }
+            PillButton { visible: playback.canRetry1080; text: "Retry at 1080p"; pillHeight: 40
+                         onClicked: playback.retry1080() }
+            PillButton { visible: playback.canResetQuality; text: playback.resetQualityLabel; outlined: true
+                         pillHeight: 40; onClicked: playback.resetQuality() }
             Item { Layout.fillWidth: true }
             PillButton { text: "Stop"; glyph: "stop"; outlined: true; pillHeight: 40
                          enabled: playback.hasMedia; onClicked: playback.transport("stop") }
