@@ -439,3 +439,17 @@ def test_manrope_is_bundled_with_its_license(interface):
         font = QFont("Manrope")
         font.setWeight(weight)
         assert int(QFontInfo(font).weight()) == int(weight)
+
+
+def test_every_extra_window_keeps_the_pointer_visible():
+    # On Hyprland the pointer vanishes over parts of a window with no cursor
+    # of their own: extra windows build on AppWindow (an arrow everywhere),
+    # and only it and Main declare a bare window.
+    import re
+    from pathlib import Path
+    qml = Path(vizapp.__file__).parent / "qml"
+    bare = [p.name for p in qml.glob("*.qml")
+            if re.search(r"^(Application)?Window \{", p.read_text(), re.M)]
+    assert sorted(bare) == ["AppWindow.qml", "Main.qml"]
+    assert "cursorShape: Qt.ArrowCursor" in (qml / "AppWindow.qml").read_text()
+    assert "cursorShape: Qt.ArrowCursor" in (qml / "Main.qml").read_text()
