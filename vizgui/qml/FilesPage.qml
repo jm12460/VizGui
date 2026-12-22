@@ -145,7 +145,7 @@ Item {
                         hoverEnabled: true
                         Accessible.name: modelData.dir ? "Folder " + modelData.name : "Play " + modelData.name
                         onClicked: modelData.dir ? files.openFolder(modelData.rel) : play()
-                        function play() { playback.play(modelData.path, 0); page.openNowPlaying() }
+                        function play() { playback.requestPlay(modelData.path) }
                         background: Rectangle {
                             color: row.hovered ? Qt.rgba(1, 1, 1, 0.05) : "transparent"
                             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.06) }

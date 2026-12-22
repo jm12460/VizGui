@@ -35,6 +35,9 @@ Rectangle {
                         onPicked: i => playback.selectSubtitle(i) }
             TrackMenu { glyph: "audio"; label: "Audio"; tracks: playback.audioTracks
                         onPicked: i => playback.selectAudio(i) }
+            TrackMenu { glyph: "menu"; label: "Chapters"
+                        tracks: playback.chapters.map(c => ({ index: c.start, label: c.label }))
+                        onPicked: start => playback.jumpTo(start) }
             PillButton { visible: playback.canRetry1080; text: "Retry at 1080p"; pillHeight: 40
                          onClicked: playback.retry1080() }
             PillButton { visible: playback.canResetQuality; text: playback.resetQualityLabel; outlined: true

@@ -60,6 +60,11 @@ ApplicationWindow {
             onNavigate: p => window.go(p)
         }
 
+        Banners {
+            Layout.fillWidth: true
+            Layout.leftMargin: 32; Layout.rightMargin: 32; Layout.topMargin: 20
+        }
+
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -159,6 +164,9 @@ ApplicationWindow {
         background: Item {}
         RemotePanel { width: 300 }
     }
+
+    ResumeDialog {}
+    Connections { target: playback; function onPlayStarted() { window.go("nowplaying") } }
 
     Popup {
         id: historyPopup

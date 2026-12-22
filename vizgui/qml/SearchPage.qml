@@ -145,7 +145,7 @@ Flickable {
                     required property var modelData
                     title: [modelData.show, modelData.match].filter(s => s).join(" · ")
                     detail: modelData.name
-                    onClicked: { playback.play(modelData.path, 0); page.openNowPlaying() }
+                    onClicked: playback.requestPlay(modelData.path)
                 }
             }
         }
@@ -174,7 +174,7 @@ Flickable {
                 delegate: Hit {
                     required property var modelData
                     title: modelData.match || modelData.name; detail: modelData.rel
-                    onClicked: { playback.play(modelData.path, 0); page.openNowPlaying() }
+                    onClicked: playback.requestPlay(modelData.path)
                 }
             }
         }
