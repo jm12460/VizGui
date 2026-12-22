@@ -218,3 +218,18 @@ def test_show_open_folder_jumps_to_its_folder_in_files(interface):
     call(root, "openFolder", 0, "TV")
     settle(200)
     assert root.property("page") == "files" and ui.files.folder == "TV"
+
+
+def test_settings_section_list_scrolls_to_a_section(interface):
+    from PySide6.QtCore import QObject
+    ui, root, warnings = interface
+    call(root, "go", "settings")
+    page = root.findChild(QObject, "settingsPage")
+    assert page.property("showNav") is True and page.property("current") == 0
+    call(page, "scrollTo", 3)                    # Playback
+    settle(500)
+    assert page.property("current") >= 3
+    assert root.findChild(QObject, "settingsFlick").property("contentY") > 0
+    call(page, "scrollTo", 0)
+    settle(500)
+    assert page.property("current") == 0 and warnings == []

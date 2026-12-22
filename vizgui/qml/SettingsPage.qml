@@ -6,9 +6,79 @@ import "."
 // Settings: what can be changed here is changed here; pairing a TV, editing
 // media folders, the phone remote and the TMDB key open the classic Setup
 // window (the same one the classic interface uses) until they're rebuilt.
-Flickable {
+Item {
     id: page
+    objectName: "settingsPage"
     signal browse(int source)
+
+    // Section list on the left (hidden in a narrow window): click to scroll
+    // there; the highlight follows the scroll position.
+    readonly property bool showNav: width >= 640
+    readonly property var sections: [tvs, sources, server, playbackSection, librarySection, appearance, about]
+    property int current: {
+        const y = flick.contentY + 24
+        let at = 0
+        for (let i = 0; i < sections.length; i++)
+            if (sections[i].y <= y) at = i
+        return flick.atYEnd ? sections.length - 1 : at
+    }
+    function scrollTo(i) {
+        const target = Math.min(sections[i].y - column.y, Math.max(0, flick.contentHeight - flick.height))
+        scroll.to = Math.max(0, target)
+        scroll.restart()
+    }
+    NumberAnimation { id: scroll; target: flick; property: "contentY"; duration: 260; easing.type: Easing.OutCubic }
+
+    Text {
+        id: heading
+        text: "Settings"; color: Theme.text; font.family: Theme.font
+        font.pixelSize: 40; font.weight: Font.ExtraBold
+    }
+
+    ColumnLayout {
+        id: nav
+        visible: page.showNav
+        anchors.top: heading.bottom; anchors.topMargin: 24
+        anchors.left: parent.left
+        width: 190
+        spacing: 2
+        Repeater {
+            model: page.sections
+            delegate: AbstractButton {
+                id: navItem
+                required property var modelData
+                required property int index
+                readonly property bool active: index === page.current
+                Layout.fillWidth: true
+                implicitHeight: 40
+                hoverEnabled: true
+                text: modelData.title
+                Accessible.role: Accessible.Link
+                Accessible.name: text
+                onClicked: page.scrollTo(index)
+                background: Rectangle {
+                    radius: 12
+                    color: navItem.active ? Theme.hover : navItem.hovered ? Theme.subtle : "transparent"
+                    border.color: navItem.visualFocus ? Theme.accentSoft : "transparent"
+                }
+                contentItem: Text {
+                    leftPadding: 14
+                    text: navItem.text
+                    color: navItem.active ? Theme.text : Theme.textDim
+                    font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+        }
+    }
+
+    Flickable {
+    id: flick
+    objectName: "settingsFlick"
+    anchors.top: heading.bottom; anchors.topMargin: 24
+    anchors.bottom: parent.bottom; anchors.right: parent.right
+    anchors.left: page.showNav ? nav.right : parent.left
+    anchors.leftMargin: page.showNav ? 24 : 0
     contentHeight: column.implicitHeight
     clip: true
     boundsBehavior: Flickable.StopAtBounds
@@ -38,7 +108,6 @@ Flickable {
     component Section: Glass {
         id: s
         property string title
-        property string anchorName
         default property alias rows: body.data
         Layout.fillWidth: true
         implicitHeight: body.implicitHeight + 40
@@ -55,12 +124,11 @@ Flickable {
 
     ColumnLayout {
         id: column
-        width: page.width
+        width: flick.width
         spacing: 16
-        Text { Layout.bottomMargin: 8; text: "Settings"; color: Theme.text; font.family: Theme.font
-               font.pixelSize: 40; font.weight: Font.ExtraBold }
 
         Section {
+            id: tvs
             title: "TVs"
             Repeater {
                 model: playback.targets
@@ -97,6 +165,7 @@ Flickable {
         }
 
         Section {
+            id: sources
             title: "Media sources"
             Repeater {
                 model: files.sources
@@ -121,6 +190,7 @@ Flickable {
         }
 
         Section {
+            id: server
             title: "Server and phone"
             Row_ {
                 title: settings.where
@@ -143,12 +213,14 @@ Flickable {
         }
 
         Section {
+            id: playbackSection
             title: "Playback"
             Row_ { title: "Play the next episode automatically"; detail: "Starts the next one when an episode ends"
                    Toggle { checked: playback.autoNext; label: "Autoplay next episode"; onToggled: on => playback.setAutoNext(on) } }
         }
 
         Section {
+            id: librarySection
             title: "Library"
             Row_ {
                 title: "Posters and show details from TMDB"
@@ -164,6 +236,7 @@ Flickable {
         }
 
         Section {
+            id: appearance
             title: "Appearance"
             Row_ { title: "Glass effects"; detail: "Soft glow and see-through panels. Turn off on slower computers."
                    Toggle { checked: Theme.glass; label: "Glass effects"; onToggled: on => appState.setGlass(on) } }
@@ -175,6 +248,7 @@ Flickable {
         }
 
         Section {
+            id: about
             Layout.bottomMargin: 24
             title: "About"
             Row_ {
@@ -184,4 +258,5 @@ Flickable {
             }
         }
     }
+}
 }
