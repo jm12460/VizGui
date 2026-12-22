@@ -525,3 +525,61 @@ def test_a_tv_named_like_html_is_shown_as_text_and_fetches_nothing(interface):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_extra_windows_open_in_the_middle_of_the_main_window(interface):
+    from PySide6.QtGui import QGuiApplication
+    from vizgui.setupflows import Ask
+    ui, root, warnings = interface
+    root.setGeometry(50, 50, 700, 700)          # inside the 800x800 offscreen screen
+    settle()
+
+    def flow():
+        yield Ask("Anything?")
+    ui.flows.start("Centred", flow())
+    settle(100)
+    window = next(w for w in QGuiApplication.topLevelWindows() if w.title() == "Centred" and w.isVisible())
+    middle = lambda w: (w.x() + w.width() / 2, w.y() + w.height() / 2)
+    mx, my = middle(root)
+    wx, wy = middle(window)
+    assert abs(wx - mx) <= 2 and abs(wy - my) <= 2, (window.geometry(), root.geometry())
+    ui.flows.cancel()
+    ui.diagnostics.show()
+    settle(100)
+    diag = next(w for w in QGuiApplication.topLevelWindows() if w.title() == "Diagnostics" and w.isVisible())
+    assert abs(middle(diag)[0] - mx) <= 2
+    ui.diagnostics.close()
+    assert warnings == []
+
+
+def test_the_startup_question_opens_in_the_middle_of_the_screen():
+    from PySide6.QtWidgets import QApplication
+    from vizgui.qmlbridge.startup import ask
+    application = QApplication.instance() or QApplication([])
+    engine = ask(application, "A server is running.", lambda choice: None)
+    settle(100)
+    window = engine.rootObjects()[0]
+    screen = window.screen().geometry()
+    assert abs((window.x() + window.width() / 2) - (screen.x() + screen.width() / 2)) <= 2
+    assert window.x() > 0 and window.y() > 0
+    window.close()
+
+
+def test_a_partly_watched_episode_can_be_played_from_the_start(interface, monkeypatch):
+    from PySide6.QtCore import QMetaObject
+    ui, root, warnings = interface
+    half = dict(EP[2], pos=500)                             # 8:20 into a 21:40 episode
+    show = dict(SHOW, next=half, seasons=[dict(SHOW["seasons"][0], episodes=[EP[0], EP[1], half, EP[3]])])
+    monkeypatch.setattr(ui.library._provider, "show", lambda key: show)
+    ui.library.openShow("k1")
+    root.setProperty("page", "show")
+    settle(200)
+    buttons = {o.property("tip"): o for o in _items(root)
+               if o.property("glyph") in ("play", "restart") and o.property("tip") and o.property("visible")}
+    start_over = buttons["Play When Cotton Comes Marching Home from the start"]
+    assert "Resume When Cotton Comes Marching Home" in buttons
+    assert not any("Spin the Choice from the start" in t for t in buttons)   # watched: no restart
+    ui.backend.sent.clear()
+    QMetaObject.invokeMethod(start_over, "click")
+    settle()
+    assert ("cast", {"path": half["path"], "resume": 0}) in ui.backend.sent and warnings == []

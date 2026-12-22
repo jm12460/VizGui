@@ -85,9 +85,11 @@ Glass {
                 Layout.preferredWidth: rocker.vertical ? -1 : volText.implicitWidth + 8
                 Layout.preferredHeight: rocker.vertical ? 18 : -1
                 Layout.fillWidth: rocker.vertical
-                Rectangle { visible: rocker.vertical; anchors.centerIn: parent; width: parent.width - 20; height: 1; color: Theme.panelBorder }
-                Text { textFormat: Text.PlainText; id: volText; visible: !rocker.vertical; anchors.centerIn: parent; text: "Volume"; color: Theme.textDim
-                       font.family: Theme.font; font.pixelSize: 12; font.weight: Font.DemiBold }
+                // Says what the rocker does: "VOL" between + and −, or "Volume".
+                Text { textFormat: Text.PlainText; id: volText; anchors.centerIn: parent
+                       text: rocker.vertical ? "VOL" : "Volume"; color: Theme.textDim
+                       font.family: Theme.font; font.pixelSize: rocker.vertical ? 11 : 12
+                       font.weight: Font.Bold; font.letterSpacing: rocker.vertical ? 1 : 0 }
             }
             RockerHalf { glyph: rocker.vertical ? "minus" : "plus"; key: rocker.vertical ? "voldown" : "volup"
                    Accessible.name: rocker.vertical ? "Volume down" : "Volume up" }
