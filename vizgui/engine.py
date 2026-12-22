@@ -406,6 +406,9 @@ class Engine:
         self.remember()                  # save position of the file we're leaving
         self._now_path = path
         self._resume_base = resume
+        # A new cast supersedes a session recovered at startup: don't later
+        # "reattach" to it (that restarted this cast from its first seconds).
+        self._recovered_cast_session = False
         self._audio = audio
         self._sub = sub
         self._last_save = time.time()

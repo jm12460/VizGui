@@ -317,3 +317,22 @@ def test_live_status_reports_absolute_episode_position(recovery):
     e.playback_role = "observer"
     e.now_live = True
     assert e.playback_position() == 12
+
+
+def test_new_cast_cancels_a_pending_startup_reattach(recovery):
+    """After a server restart the receiver still showed an old session, so
+    the engine meant to reattach once it played. The user cast again; the
+    stale flag then restarted that new cast from its first seconds."""
+    from vizgui.playback.media import safe_name
+    e, media, pending = recovery
+    e._recovered_cast_session = True                 # what recover_cast_item leaves behind
+    e._now_path = str(media)
+    assert e.cast(str(media), 0)
+    fn, done = pending.pop(0)                        # the launch only; the TV is now playing it
+    done(fn())
+    starts = e.active.start.call_count
+    e._poll_done({"idle": False, "state": "PLAYING", "file": safe_name(str(media)),
+                  "pos": 3, "dur": 1200, "live": False})
+    assert e.active.start.call_count == starts and not any(
+        getattr(f, "__name__", "") == "start" for f, _ in pending)
+    assert e.web_status()["now"]["state"] == "PLAYING"
