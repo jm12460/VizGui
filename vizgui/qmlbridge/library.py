@@ -55,7 +55,8 @@ def card(item):
     out = {"key": item.get("key", ""), "kind": kind, "title": item.get("title", ""),
            "year": item.get("year") or 0, "art": _art(item.get("key")),
            "progress": 0.0, "subtitle": "", "detail": "", "path": "", "resume": 0,
-           "added": item.get("added") or 0, "lastWatched": item.get("last_ts") or 0}
+           "added": item.get("added") or 0, "lastWatched": item.get("last_ts") or 0,
+           "src": item["src"] if isinstance(item.get("src"), int) else -1}
     if kind == "show":
         nxt = item.get("next") or {}
         out["path"] = nxt.get("path", "")
@@ -274,7 +275,8 @@ class LibraryModel(QObject):
                 "continue": [card(i) for i in result.get("continue") or []],
                 "shows": [card(i) for i in result.get("shows") or []],
                 "movies": [card(i) for i in result.get("movies") or []],
-                "sources": [s.get("name", "") for s in result.get("sources") or []],
+                "sources": [{"index": s.get("i", n), "name": s.get("name", "")}
+                            for n, s in enumerate(result.get("sources") or [])],
             }
             for err in result.get("errors") or []:
                 self.problem.emit(str(err))
