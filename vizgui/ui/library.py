@@ -33,6 +33,14 @@ ART_QUEUE = 120        # pending poster fetches; older ones (scrolled past) drop
 class LocalProvider:
     """Standalone mode: read the library in this process."""
 
+    def browse(self, source_index, sub=""):
+        from ..webremote import web_browse
+        return web_browse(int(source_index), sub)
+
+    def search(self, source_index, query):
+        from ..webremote import web_search
+        return web_search(int(source_index), query)
+
     def overview(self, refresh=False):
         from ..webremote import web_library
         return web_library(refresh)
@@ -49,6 +57,18 @@ class LocalProvider:
         if not path:
             return None
         with open(path, "rb") as f:
+            return f.read()
+
+    def still(self, path):
+        """A frame from an episode file inside the configured sources."""
+        from .. import artwork
+        from ..webremote import web_path_ok
+        if not web_path_ok(path):
+            return None
+        found = artwork.episode_still(path)
+        if not found:
+            return None
+        with open(found, "rb") as f:
             return f.read()
 
     def rename(self, oids, title, year=None):
@@ -85,6 +105,15 @@ class ServerProvider:
 
     def art(self, key):
         return self.client.art(key)
+
+    def browse(self, source_index, sub=""):
+        return self.client.browse(source_index, sub)
+
+    def search(self, source_index, query):
+        return self.client.search(source_index, query)
+
+    def still(self, path):
+        return self.client.still(path)
 
 
 def _placeholder(title):

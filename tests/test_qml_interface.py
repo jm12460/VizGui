@@ -1,0 +1,293 @@
+"""The QML interface loads, every page builds without QML errors, and its
+buttons reach the backend. Uses Qt's software renderer, so no GPU is needed."""
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QUICK_BACKEND", "software")
+
+import pytest
+from PySide6.QtCore import QEventLoop, QSettings, QTimer
+from PySide6.QtWidgets import QApplication
+
+from vizgui import app as vizapp
+from vizgui.qmlbridge.app import QmlInterface
+from vizgui.qmlbridge.backend import Backend
+
+PAGES = ["home", "shows", "show", "movies", "files", "search", "settings", "nowplaying"]
+
+
+def settle(ms=50):
+    loop = QEventLoop()
+    QTimer.singleShot(ms, loop.quit)
+    loop.exec()
+
+
+EP = [{"path": f"/tv/KotH/King.of.the.Hill.S05E{n:02d}.mkv", "label": f"S05E{n:02d}",
+       "title": t, "season": 5, "episode": n, "pos": 0, "dur": 1300, "finished": n < 3}
+      for n, t in enumerate(["Spin the Choice", "Peggy Makes the Big Leagues",
+                             "When Cotton Comes Marching Home", "Hanky Panky"], 1)]
+SHOW = {"ok": True, "key": "k1", "kind": "show", "title": "King of the Hill", "year": 1997,
+        "overview": "Propane.", "source": "NAS · tv", "watched": 2, "total": 4, "next": EP[2],
+        "seasons": [{"season": 5, "label": "Season 5", "watched": 2, "total": 4, "episodes": EP}]}
+
+
+class Provider:
+    def overview(self, refresh=False):
+        return {"ok": True, "continue": [dict(SHOW, seasons=13)], "shows": [dict(SHOW, seasons=13)],
+                "movies": [{"key": "m1", "kind": "movie", "title": "Alien", "year": 1979,
+                            "path": "/m/Alien.mkv", "pos": 0, "dur": 7000}],
+                "sources": [{"name": "NAS · tv"}]}
+
+    def show(self, key):
+        return SHOW
+
+    def art(self, key):
+        return None
+
+    def still(self, path):
+        return None
+
+    def browse(self, source_index, sub=""):
+        if sub == "TV":
+            return {"ok": True, "src": source_index, "sub": "TV", "up": "", "entries": [
+                {"name": "King.of.the.Hill.S05E05.1080p.mkv", "dir": False, "rel": "TV/x.mkv",
+                 "path": "/media/TV/King.of.the.Hill.S05E05.1080p.mkv", "size": 340 << 20}]}
+        return {"ok": True, "src": source_index, "sub": "", "up": None, "entries": [
+            {"name": "TV", "dir": True, "rel": "TV", "path": "/media/TV"}]}
+
+    def search(self, source_index, query):
+        return {"ok": True, "entries": [
+            {"name": "King of the Hill", "dir": True, "rel": "TV/King of the Hill", "path": "/media/TV/KotH"},
+            {"name": "King.of.the.Hill.S05E05.mkv", "dir": False, "rel": "TV/KotH/x.mkv", "path": "/m/x.mkv"},
+            {"name": "Hank promo.mp4", "dir": False, "rel": "Extras/Hank promo.mp4", "path": "/m/promo.mp4"}]}
+
+
+class FakeBackend(Backend):
+    mode = "connected"
+
+    def __init__(self):
+        super().__init__()
+        self.sent = []
+
+    def start(self):
+        self.connected = True
+        self.connectionChanged.emit(True)
+        self._set_status({
+            "targets": [{"name": "Basement TV", "selectable": True}], "target_index": 0,
+            "tv": "TV On · HDMI 2", "tv_keys": True, "volume": True, "auto_next": True,
+            "sources": [{"i": 0, "name": "media"}],
+            "now": {"title": "King.of.the.Hill.S05E02.mkv", "pos": 60, "dur": 1300,
+                    "state": "PLAYING"}})
+
+    def command(self, kind, **payload):
+        self.sent.append((kind, payload))
+
+    def provider(self):
+        return Provider()
+
+
+@pytest.fixture
+def interface(tmp_path):
+    QApplication.instance() or QApplication([])
+    ui = QmlInterface(FakeBackend(), settings=QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat))
+    warnings = []
+    ui.engine.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
+    root = ui.load()
+    ui.library.reload()
+    settle(200)
+    yield ui, root, warnings
+    root.close()
+    ui.deleteLater()
+    settle()
+
+
+def test_every_page_builds_without_qml_errors(interface):
+    ui, root, warnings = interface
+    ui.library.openShow("k1")
+    settle(200)
+    for page in PAGES:
+        root.setProperty("page", page)
+        settle()
+    root.setWidth(860)                        # narrow layout: the rail becomes a pop-up
+    settle()
+    assert warnings == []
+    assert root.property("title") == "VizGui — Connected"
+
+
+def test_up_next_comes_from_the_open_show(interface):
+    ui, root, _ = interface
+    ui.library.openShow("k1")
+    settle(200)
+    assert [e["number"] for e in root.property("upNext")] == ["3", "4"]
+
+
+def test_glass_switch_reaches_the_theme(interface):
+    ui, root, warnings = interface
+    ui.state.setGlass(False)
+    settle()
+    assert ui.state.glass is False and warnings == []
+
+
+@pytest.mark.parametrize("argv,env,expected", [
+    ([], {}, False),
+    (["--ui=qml"], {}, True),
+    ([], {"VIZGUI_UI": "QML"}, True),
+    (["--ui=classic"], {"VIZGUI_UI": "qml"}, False),
+])
+def test_qml_is_opt_in(argv, env, expected):
+    assert vizapp.wants_qml(argv, env) is expected
+
+
+def call(root, name, *args):
+    from PySide6.QtCore import Q_ARG, QMetaObject
+    QMetaObject.invokeMethod(root, name, *[Q_ARG("QVariant", a) for a in args])
+    settle()
+
+
+def test_shows_tab_lists_shows_and_back_returns_to_the_list(interface):
+    """The Shows tab is a grid (it used to jump into the first show), and
+    Back from a show goes to the grid it was opened from, not Home."""
+    ui, root, warnings = interface
+    call(root, "go", "shows")
+    assert root.property("page") == "shows"
+    call(root, "openShow", "k1")
+    assert root.property("page") == "show"
+    call(root, "back")
+    assert root.property("page") == "shows"
+    call(root, "go", "home")
+    call(root, "openShow", "k1")
+    call(root, "back")
+    assert root.property("page") == "home"
+    assert warnings == []
+
+
+def test_grid_sort_orders_differ(interface):
+    from PySide6.QtCore import QObject
+    ui, root, warnings = interface
+    grid = root.findChild(QObject, "showsGrid")
+    grid.setProperty("items", [
+        {"title": "Rick and Morty", "kind": "show", "added": 30, "lastWatched": 0, "state": "new", "year": 2013},
+        {"title": "Archer", "kind": "show", "added": 10, "lastWatched": 90, "state": "watching", "year": 0},
+        {"title": "24", "kind": "show", "added": 20, "lastWatched": 50, "state": "done", "year": 2001},
+    ])
+    order = {}
+    for mode in ("added", "title", "watched", "unwatched", "year"):
+        grid.setProperty("sort", mode)
+        settle()
+        order[mode] = [i["title"] for i in grid.property("sorted").toVariant()]
+    assert order["added"] == ["Rick and Morty", "24", "Archer"]
+    assert order["title"] == ["24", "Archer", "Rick and Morty"]          # numbers before letters
+    assert order["watched"] == ["Archer", "24", "Rick and Morty"]
+    assert order["unwatched"] == ["Archer", "Rick and Morty"]            # finished shows drop out
+    assert order["year"] == ["Rick and Morty", "24", "Archer"]           # no year goes last
+    assert warnings == []
+
+
+def test_files_page_browses_into_folders(interface):
+    ui, root, warnings = interface
+    call(root, "go", "files")
+    settle(200)
+    assert ui.files.sourceName == "media"
+    assert [e["name"] for e in ui.files.entries] == ["TV"] and not ui.files.canGoUp
+    ui.files.openFolder("TV")
+    settle(200)
+    row = ui.files.entries[0]
+    assert row["match"] == "S5 E5" and row["show"] == "King of the Hill" and row["size"] == "340 MB"
+    assert [c["label"] for c in ui.files.crumbs] == ["TV"] and ui.files.canGoUp
+    ui.files.goUp()
+    settle(200)
+    assert ui.files.folder == "" and warnings == []
+
+
+def test_search_groups_results(interface):
+    ui, root, warnings = interface
+    call(root, "go", "search")
+    ui.search.search("king")
+    settle(300)
+    assert [s["title"] for s in ui.search.shows] == ["King of the Hill"]
+    assert [f["name"] for f in ui.search.folders] == ["King of the Hill"]
+    assert [e["match"] for e in ui.search.episodes] == ["S5 E5"]
+    assert [f["name"] for f in ui.search.files] == ["Hank promo.mp4"]
+    ui.search.search("   ")
+    assert ui.search.query == "" and ui.search.episodes == [] and not ui.search.empty
+    assert warnings == []
+
+
+def test_show_open_folder_jumps_to_its_folder_in_files(interface):
+    ui, root, _ = interface
+    call(root, "openFolder", 0, "TV")
+    settle(200)
+    assert root.property("page") == "files" and ui.files.folder == "TV"
+
+
+def test_settings_section_list_scrolls_to_a_section(interface):
+    from PySide6.QtCore import QObject
+    ui, root, warnings = interface
+    call(root, "go", "settings")
+    page = root.findChild(QObject, "settingsPage")
+    assert page.property("showNav") is True and page.property("current") == 0
+    call(page, "scrollTo", 3)                    # Playback
+    settle(500)
+    assert page.property("current") >= 3
+    assert root.findChild(QObject, "settingsFlick").property("contentY") > 0
+    call(page, "scrollTo", 0)
+    settle(500)
+    assert page.property("current") == 0 and warnings == []
+
+
+@pytest.mark.parametrize("height", [860, 1500])
+def test_settings_highlight_steps_through_every_section_in_order(interface, height):
+    """In a tall window there's little to scroll, and the highlight used to
+    jump from the first section to the last at once."""
+    from PySide6.QtCore import QObject
+    ui, root, warnings = interface
+    root.setHeight(height)
+    call(root, "go", "settings")
+    settle(100)
+    page = root.findChild(QObject, "settingsPage")
+    flick = root.findChild(QObject, "settingsFlick")
+    room = flick.property("contentHeight") - flick.property("height")
+    assert room > 0
+    seen = []
+    for step in range(41):
+        flick.setProperty("contentY", room * step / 40)
+        seen.append(page.property("current"))
+    assert seen == sorted(seen) and set(seen) == set(range(7)), seen
+    # a clicked section stays chosen until the page is scrolled by hand
+    call(page, "scrollTo", 1)
+    settle(500)
+    assert page.property("current") == 1
+    flick.setProperty("contentY", 0)
+    assert page.property("current") == 0 and warnings == []
+
+
+def test_first_run_steps_and_finish(tmp_path):
+    from PySide6.QtCore import QObject
+    QApplication.instance() or QApplication([])
+    ui = QmlInterface(FakeBackend(), settings=QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat),
+                      first_run=True)
+    ui.setup._discover = lambda: {"devices": [{"name": "Basement TV", "addr": "192.0.2.10"}]}
+    warnings = []
+    ui.engine.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
+    root = ui.load()
+    settle(200)
+    wizard = root.findChild(QObject, "firstRun")
+    assert wizard is not None and wizard.property("step") == 0
+    wizard.setProperty("step", 1)                    # Pick your TV: scans by itself
+    settle(400)
+    assert [d["name"] for d in ui.setup.found] == ["Basement TV"]
+    wizard.setProperty("step", 2)
+    settle()
+    call(wizard, "finished")
+    settle(100)
+    assert ui.state.firstRun is False and root.findChild(QObject, "firstRun") is None
+    assert warnings == []
+    root.close()
+    ui.deleteLater()
+    settle()
+
+
+def test_no_first_run_by_default(interface):
+    from PySide6.QtCore import QObject
+    ui, root, _ = interface
+    assert ui.state.firstRun is False and root.findChild(QObject, "firstRun") is None

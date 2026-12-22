@@ -11,6 +11,8 @@ import pytest
 _ISOLATED = tempfile.mkdtemp(prefix="vizgui-tests-")
 os.environ["XDG_CACHE_HOME"] = os.path.join(_ISOLATED, "cache")
 os.environ["XDG_CONFIG_HOME"] = os.path.join(_ISOLATED, "config")
+# The QML interface never registers a media player on the desktop's bus.
+os.environ["VIZGUI_NO_MPRIS"] = "1"
 atexit.register(shutil.rmtree, _ISOLATED, True)
 
 

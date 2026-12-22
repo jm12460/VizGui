@@ -743,3 +743,90 @@ def test_episode_order_never_starts_a_scan():
     lib = L.Library(sources=no_sources, resolve=lambda s: s["path"], load_history=dict,
                     overrides=dict)
     assert lib.episode_order("/m/Show/Show.S01E01.mkv") is None
+
+
+# ── arc-named fan edits (One Pace) ─────────────────────────────────────────
+
+ARC_FILES = [
+    "[One Pace][1] Romance Dawn 01 [1080p][En Dub][44DFDE68].mp4",
+    "[One Pace][3-5] Romance Dawn 03 [1080p][En Dub][D326C4B7].mp4",
+    "[One Pace][2] Romance Dawn 02 [1080p][En Dub][7C18F17A].mp4",
+    "[One Pace][69-71] Arlong Park 01 [1080p][En Dub][4D9A1C0A].mp4",
+    "[One Pace][79-81] Arlong Park 02 Extended [1080p][En Dub][0326DF53].mp4",
+    "[One Pace][42,22] Gaimon 01 [1080p][9269F40F].mkv",
+    "[One Pace][140-141, 145-148] Drum Island 01 [720p][En Dub][A88904FD].mp4",
+]
+
+
+def arc_eps(names, folder="/tv/1p"):
+    return [{"path": f"{folder}/{n}", "season": None, "episode": None, "title": n,
+             "rel": n, "mtime": 0} for n in names]
+
+
+def test_arc_named_episodes_become_seasons_in_story_order():
+    eps = L.arc_seasons(arc_eps(ARC_FILES))
+    order = [(e["arc"], e["season"], e["episode"]) for e in eps]
+    assert order == [("Romance Dawn", 1, 1), ("Romance Dawn", 1, 2), ("Romance Dawn", 1, 3),
+                     ("Gaimon", 2, 1), ("Arlong Park", 3, 1), ("Arlong Park", 3, 2),
+                     ("Drum Island", 4, 1)]
+    labels = [s["label"] for s in L._seasons([dict(e, finished=False) for e in eps])]
+    assert labels == ["Romance Dawn", "Gaimon", "Arlong Park", "Drum Island"]
+    assert L._label(eps[0]) == "Romance Dawn 01"
+
+
+def test_arcs_follow_real_seasons_and_leave_numbered_episodes_alone():
+    eps = arc_eps(ARC_FILES[:2]) + [{"path": "/tv/1p/One.Piece.S01E05.mkv", "season": 1, "episode": 5,
+                                     "title": "", "rel": "x", "mtime": 0}]
+    out = L.arc_seasons(eps)
+    real = next(e for e in out if "arc" not in e)
+    assert (real["season"], real["episode"]) == (1, 5)
+    assert {e["season"] for e in out if e.get("arc")} == {2}
+
+
+def test_one_arc_file_or_ordinary_names_are_unchanged():
+    single = arc_eps(ARC_FILES[:1])
+    assert L.arc_seasons(single) is single
+    plain = arc_eps(["Bloopers.mkv", "Making of.mkv"])
+    assert L.arc_seasons(plain) is plain
+
+
+def test_library_show_and_next_episode_use_arcs(tmp_path):
+    folder = tmp_path / "TV" / "One Pace"
+    for n in ARC_FILES:
+        touch(tmp_path, "TV/One Pace/" + n)
+    lib = L.Library(sources=lambda: [{"path": str(tmp_path)}], resolve=lambda s: s["path"],
+                    load_history=dict)
+    show = next(s for s in lib.overview()["shows"] if s["title"] == "One Pace")
+    detail = lib.show(show["key"])
+    assert [s["label"] for s in detail["seasons"]][:2] == ["Romance Dawn", "Gaimon"]
+    assert detail["next"]["label"] == "Romance Dawn 01"
+    order = lib.episode_order(str(folder / ARC_FILES[1]))       # Romance Dawn 03
+    names = [os.path.basename(p) for p in order]
+    i = names.index(ARC_FILES[1])
+    assert names[i + 1] == ARC_FILES[5]                          # Next: Gaimon 01, the next arc
+
+
+def test_unnumbered_files_beside_seasons_are_specials():
+    def e(season, episode, name):
+        return {"path": f"/tv/fg/{name}", "season": season, "episode": episode, "finished": False}
+    labels = lambda eps: [s["label"] for s in L._seasons(eps)]
+    assert labels([e(1, 1, "a"), e(None, None, "Blue Harvest.mkv")]) == ["Season 1", "Specials"]
+    # numbered but seasonless (One Piece EP1167 merged into One Pace): not a special
+    assert labels([e(1, 1, "a"), e(None, 1167, "One.Piece.EP1167.mkv")]) == ["Season 1", "Other"]
+    # a real Specials season already exists: the one-offs join it, after its episodes
+    merged = L._seasons([e(0, 1, "s"), e(1, 1, "a"), e(None, None, "x")])
+    assert [g["label"] for g in merged] == ["Season 1", "Specials"]
+    assert [x["path"] for x in merged[1]["episodes"]] == ["/tv/fg/s", "/tv/fg/x"]
+    assert merged[1]["total"] == 2
+    assert labels([e(None, None, "only.mkv")]) == ["Episodes"]
+    assert labels([e(0, 1, "s"), e(None, None, "x")]) == ["Specials"]       # never two "Specials"
+
+
+def test_show_detail_says_where_its_folder_is(media):
+    lib = L.Library(sources=lambda: [{"path": media}], resolve=lambda s: s["path"], load_history=dict)
+    with mock.patch.object(config, "CFG", {"sources": [{"path": media}]}), \
+         mock.patch.object(webremote, "LIBRARY", lib), \
+         mock.patch.object(webremote, "source_path", lambda s: s["path"]):
+        show = next(s for s in webremote.web_library()["shows"] if s["title"] == "Show A")
+        detail = webremote.web_library_show(show["key"])
+    assert detail["folder_rel"] == os.path.join("TV", "Show A 2010 Complete")

@@ -18,10 +18,11 @@ a = Analysis(
     [os.path.join(SPECPATH, "launcher.py")],
     pathex=[ROOT],
     datas=[(os.path.join(ROOT, "vizgui", "remote.html"), "vizgui"),
-           (os.path.join(ROOT, "vizgui", "icon.png"), "vizgui")],
+           (os.path.join(ROOT, "vizgui", "icon.png"), "vizgui"),
+           (os.path.join(ROOT, "vizgui", "qml"), os.path.join("vizgui", "qml"))],
     hiddenimports=hidden,
     excludes=["tkinter", "pytest", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets",
-              "PySide6.QtQml", "PySide6.QtQuick", "PySide6.Qt3DCore", "PySide6.QtMultimedia"],
+              "PySide6.Qt3DCore", "PySide6.QtMultimedia"],    # QtQml/QtQuick: the new interface
     noarchive=False,
 )
 pyz = PYZ(a.pure)

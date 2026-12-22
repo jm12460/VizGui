@@ -1,0 +1,136 @@
+"""Start the QML interface (``vizgui --ui=qml``) on top of a playback backend."""
+import logging
+import os
+from pathlib import Path
+
+from PySide6.QtCore import Property, QObject, QSettings, QUrl, Signal, Slot
+from PySide6.QtQml import QQmlApplicationEngine
+
+from .files import FilesModel, SearchModel
+from .library import ArtProvider, LibraryModel, NoiseProvider, StillProvider
+from .phone import PhoneModel, QrProvider
+from .playback import PlaybackModel
+from .settings import SettingsModel
+from .setup import SetupModel
+from .status import StatusFeed
+
+log = logging.getLogger(__name__)
+QML_DIR = Path(__file__).resolve().parent.parent / "qml"
+
+
+def tv_health(status):
+    """'none' (no TV remote set up), 'off' (not answering) or 'ok'."""
+    if not status.get("tv_keys", bool(status.get("tv"))):
+        return "none"
+    return "off" if "unreachable" in (status.get("tv") or "").lower() else "ok"
+
+
+class AppState(QObject):
+    """Interface preferences that live with this desktop, not the server."""
+    changed = Signal()
+
+    def __init__(self, settings=None, parent=None, first_run=False):
+        super().__init__(parent)
+        self._settings = settings if settings is not None else QSettings("vizgui", "vizgui-qml")
+        self._first_run = bool(first_run)
+
+    glass = Property(bool, lambda self: self._settings.value("glass", True, type=bool), notify=changed)
+
+    firstRun = Property(bool, lambda self: self._first_run, notify=changed)
+
+    @Slot()
+    def finishFirstRun(self):
+        self._first_run = False
+        self.changed.emit()
+
+    @Slot(bool)
+    def setGlass(self, on):
+        self._settings.setValue("glass", bool(on))
+        self.changed.emit()
+
+
+class QmlInterface(QObject):
+    """Owns the bridge objects and the QML engine for one window."""
+
+    def __init__(self, backend, qml_dir=QML_DIR, settings=None, parent=None, first_run=False):
+        super().__init__(parent)
+        self.backend = backend
+        # The engine first: children are deleted in creation order, so QML is
+        # gone before the objects its bindings read.
+        self.engine = QQmlApplicationEngine(self)
+        self.status = StatusFeed(self)
+        self.playback = PlaybackModel(backend, self)
+        self.library = LibraryModel(backend.provider(), self)
+        self.files = FilesModel(backend, backend.provider(), self)
+        self.search = SearchModel(backend.provider(), self.library, self.files, self)
+        self.settings = SettingsModel(backend, self)
+        self.setup = SetupModel(backend, self)
+        self.phone = PhoneModel(backend, self)
+        self.setup.saved.connect(self.library.reload)
+        self.setup.saved.connect(self.files.reload)
+        self.settings.saved.connect(self.setup.load)
+        self.settings.saved.connect(self.library.reload)
+        self.settings.saved.connect(self.files.reload)
+        self.engine.addImageProvider("art", ArtProvider(backend.provider()))
+        self.engine.addImageProvider("noise", NoiseProvider())
+        self.engine.addImageProvider("qr", QrProvider())
+        self.engine.addImageProvider("still", StillProvider(backend.provider()))
+        self.state = AppState(settings, self, first_run=first_run)
+
+        backend.message.connect(self.status.add)
+        backend.connectionChanged.connect(self.status.set_server)
+        backend.statusChanged.connect(lambda s: self.status.set_tv(tv_health(s)))
+        self.library.problem.connect(lambda text: self.status.add("warn", text))
+        self.files.problem.connect(lambda text: self.status.add("warn", text))
+        self.library.changed.connect(lambda: self.status.set_media(bool(self.library.error)))
+        backend.connectionChanged.connect(lambda ok: ok and self.library.reload())
+
+        ctx = self.engine.rootContext()
+        ctx.setContextProperty("playback", self.playback)
+        ctx.setContextProperty("library", self.library)
+        ctx.setContextProperty("files", self.files)
+        ctx.setContextProperty("search", self.search)
+        ctx.setContextProperty("settings", self.settings)
+        ctx.setContextProperty("setup", self.setup)
+        ctx.setContextProperty("phone", self.phone)
+        ctx.setContextProperty("statusFeed", self.status)
+        ctx.setContextProperty("appState", self.state)
+        self.qml_dir = Path(qml_dir)
+
+    def load(self):
+        self.engine.warnings.connect(
+            lambda warnings: [log.warning("QML: %s", w.toString()) for w in warnings])
+        self.engine.load(QUrl.fromLocalFile(str(self.qml_dir / "Main.qml")))
+        if not self.engine.rootObjects():
+            raise RuntimeError("The QML interface failed to load (see the log)")
+        root = self.engine.rootObjects()[0]
+        self._start_media_keys(root)
+        self.backend.start()
+        if self.backend.mode == "standalone":
+            self.library.reload()
+        return root
+
+    def _start_media_keys(self, root):
+        """MPRIS on Linux: media keys and desktop media controls.
+        VIZGUI_NO_MPRIS=1 turns it off (the tests set it, so they never put
+        a player on the desktop's session bus)."""
+        self.mpris = None
+        if os.environ.get("VIZGUI_NO_MPRIS"):
+            return
+        try:
+            from .mpris import Mpris
+        except ImportError:                        # no QtDBus in this Qt build
+            return
+
+        def raise_window():
+            root.show()
+            root.raise_()
+            root.requestActivate()
+        self.mpris = Mpris(self.playback, raise_window, self)
+        if not self.mpris.register():
+            log.info("media keys: no MPRIS (no session bus, or not Linux)")
+
+    def close(self):
+        if getattr(self, "mpris", None) is not None:
+            self.mpris.unregister()
+        self.backend.close()

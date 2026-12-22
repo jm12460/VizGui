@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VizGui — shared remote panel</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<aside aria-label="TV remote" style="width: 300px; box-sizing: border-box; font-family: Manrope, system-ui, sans-serif; color: #fff; background: rgba(22,26,38,0.72); backdrop-filter: blur(28px) saturate(1.4); -webkit-backdrop-filter: blur(28px) saturate(1.4); border: 1px solid rgba(255,255,255,0.10); border-radius: 28px; padding: 20px; display: flex; flex-direction: column; align-items: center; gap: 18px">
+  <div style="width: 100%; display: flex; align-items: center; gap: 8px">
+    <div style="flex: 1"><div style="font-size: 16px; font-weight: 800">Remote</div><div style="font-size: 12px; color: rgba(255,255,255,0.7)">Basement TV · HDMI 2</div></div>
+    <button class="gb" aria-label="TV power" style="width: 44px; height: 44px; border-radius: 22px; background: rgba(255,255,255,0.08); border: 0; color: #ffb27a; display: grid; place-items: center; cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 2v10"></path><path d="M18.4 6.6a9 9 0 1 1-12.77.04"></path></svg></button>
+    <button class="gb" onClick="{{ toggle }}" aria-label="{{ toggleLabel }}" aria-expanded="{{ open }}" style="width: 44px; height: 44px; border-radius: 22px; background: none; border: 0; color: rgba(255,255,255,0.8); display: grid; place-items: center; cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="{{ chevron }}"></path></svg></button>
+  </div>
+
+  <sc-if value="{{ open }}" hint-placeholder-val="{{ true }}">
+    <div style="width: 208px; height: 208px; border-radius: 50%; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.08); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); place-items: center">
+      <span></span>
+      <button class="gb" aria-label="Up" style="width: 52px; height: 52px; border-radius: 26px; background: none; border: 0; color: #fff; display: grid; place-items: center; cursor: pointer"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"></path></svg></button>
+      <span></span>
+      <button class="gb" aria-label="Left" style="width: 52px; height: 52px; border-radius: 26px; background: none; border: 0; color: #fff; display: grid; place-items: center; cursor: pointer"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg></button>
+      <button style="width: 70px; height: 70px; border-radius: 35px; background: #fff; border: 0; color: #07080c; font: 800 16px Manrope, system-ui, sans-serif; cursor: pointer">OK</button>
+      <button class="gb" aria-label="Right" style="width: 52px; height: 52px; border-radius: 26px; background: none; border: 0; color: #fff; display: grid; place-items: center; cursor: pointer"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg></button>
+      <span></span>
+      <button class="gb" aria-label="Down" style="width: 52px; height: 52px; border-radius: 26px; background: none; border: 0; color: #fff; display: grid; place-items: center; cursor: pointer"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></button>
+      <span></span>
+    </div>
+    <div style="width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+      <button class="gb" style="height: 54px; border-radius: 16px; background: rgba(255,255,255,0.07); border: 0; color: #fff; font: 600 13px Manrope, system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path></svg>Back</button>
+      <button class="gb" style="height: 54px; border-radius: 16px; background: rgba(255,255,255,0.07); border: 0; color: #fff; font: 600 13px Manrope, system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg>Home</button>
+      <button class="gb" style="height: 54px; border-radius: 16px; background: rgba(255,255,255,0.07); border: 0; color: #fff; font: 600 13px Manrope, system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>Menu</button>
+    </div>
+  </sc-if>
+
+  <div style="width: 100%; display: flex; align-items: center; gap: 10px">
+    <button class="gb" aria-label="Volume down" style="width: 44px; height: 44px; border-radius: 22px; background: rgba(255,255,255,0.07); border: 0; color: #fff; display: grid; place-items: center; cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"></path></svg></button>
+    <div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="font-size: 12px; color: rgba(255,255,255,0.75)">Volume 24</div><div style="width: 100%; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.14)"><div style="width: 24%; height: 6px; border-radius: 3px; background: #fff"></div></div></div>
+    <button class="gb" aria-label="Volume up" style="width: 44px; height: 44px; border-radius: 22px; background: rgba(255,255,255,0.07); border: 0; color: #fff; display: grid; place-items: center; cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14M12 5v14"></path></svg></button>
+  </div>
+  <sc-if value="{{ open }}" hint-placeholder-val="{{ true }}">
+    <div style="font-size: 12px; color: rgba(255,255,255,0.7); text-align: center">Arrow keys, Enter and Backspace work here too</div>
+  </sc-if>
+</aside>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":300,"height":500}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { open: true }; }
+  renderVals() {
+    const open = this.state.open;
+    return {
+      open,
+      chevron: open ? 'm18 15-6-6-6 6' : 'm6 9 6 6 6-6',
+      toggleLabel: open ? 'Collapse remote' : 'Expand remote',
+      toggle: () => this.setState({ open: !this.state.open })
+    };
+  }
+}
+</script>
+</body>
+</html>

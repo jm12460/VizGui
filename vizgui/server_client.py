@@ -255,7 +255,14 @@ class ServerClient:
 
     def art(self, key):
         """Raw poster bytes, or None when the item has no artwork."""
-        url = self._url("/api/art?" + urllib.parse.urlencode({"key": key}))
+        return self._image("/api/art?" + urllib.parse.urlencode({"key": key}))
+
+    def still(self, path):
+        """Raw bytes of a frame from one episode file on the server, or None."""
+        return self._image("/api/still?" + urllib.parse.urlencode({"path": path}))
+
+    def _image(self, path):
+        url = self._url(path)
         request = urllib.request.Request(url, headers={"X-Viz-Token": self.token})
         try:
             with self._open(request, max(self.timeout, 30)) as response:

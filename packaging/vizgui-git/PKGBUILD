@@ -13,6 +13,8 @@ license=('MIT')
 depends=(
     'python'
     'pyside6'
+    'qt6-declarative'  # the QML interface (vizgui --ui=qml)
+    'qt6-svg'      # its icons
     'ffmpeg'       # live remux / transcode
     'vlc'          # VLC playback target
     'playerctl'    # MPRIS control of a hand-opened VLC

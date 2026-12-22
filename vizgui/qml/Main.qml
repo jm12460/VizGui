@@ -1,0 +1,226 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import "."
+
+ApplicationWindow {
+    id: window
+    width: 1280
+    height: 860
+    minimumWidth: 720
+    minimumHeight: 560
+    visible: true
+    title: playback.mode === "connected" ? "VizGui — Connected" : "VizGui"
+    color: Theme.ground
+
+    property string page: "home"
+    property var trail: []
+    readonly property bool narrow: width < 1000
+    // Re-read when the open show changes too, not only when playback does.
+    readonly property var upNext: (library.currentShow, library.upNextAfter(playback.fileName))
+
+    function go(next) {
+        if (next === page) return
+        trail.push(page)
+        page = next
+    }
+    // Back from a show returns to where it was opened (the Shows grid or
+    // Home); from Now playing, to the page before it.
+    function back() { page = trail.length ? trail.pop() : "home" }
+    function openShow(key) { library.openShow(key); go("show") }
+    function openFolder(source, folder) { files.open(source, folder || ""); go("files") }
+
+    // An explicit arrow everywhere: on Hyprland the pointer vanished over
+    // any part of the window that didn't set a cursor of its own.
+    HoverHandler { cursorShape: Qt.ArrowCursor }
+
+    Shortcut { sequences: [StandardKey.Find]; onActivated: window.go("search") }
+
+    // A show's page (and what's playing from it) glows in its poster's color.
+    Binding {
+        target: Theme
+        property: "glowA"
+        value: (window.page === "show" || window.page === "nowplaying") && library.currentShow.tint
+               ? library.currentShow.tint : "#c2410c"
+    }
+
+    Backdrop { anchors.fill: parent }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        TopBar {
+            Layout.fillWidth: true
+            Layout.leftMargin: 32; Layout.rightMargin: 32; Layout.topMargin: 24
+            current: window.page === "nowplaying" || window.page === "show" ? "shows" : window.page
+            onNavigate: p => window.go(p)
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.margins: 32
+            Layout.topMargin: 24; Layout.bottomMargin: 24
+            spacing: 24
+
+            StackLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: ["home", "shows", "movies", "files", "search", "settings", "nowplaying", "show"].indexOf(window.page)
+
+                HomePage { onOpenShow: key => window.openShow(key); onOpenNowPlaying: window.go("nowplaying") }
+                LibraryGridPage {
+                    objectName: "showsGrid"
+                    heading: "Shows"; noun: "show"; items: library.shows
+                    emptyText: "No shows yet. Add a TV folder in Settings."
+                    onOpenShow: key => window.openShow(key)
+                }
+                LibraryGridPage { items: library.movies; onOpenNowPlaying: window.go("nowplaying") }
+                FilesPage { onBack: window.back(); onOpenNowPlaying: window.go("nowplaying") }
+                SearchPage {
+                    onOpenShow: key => window.openShow(key)
+                    onOpenFolder: (source, folder) => window.openFolder(source, folder)
+                    onOpenNowPlaying: window.go("nowplaying")
+                }
+                SettingsPage { onBrowse: source => window.openFolder(source, "") }
+                NowPlayingPage { onBack: window.back(); upNext: window.upNext }
+                ShowPage {
+                    onBack: window.back()
+                    onOpenShows: window.go("shows")
+                    onOpenNowPlaying: window.go("nowplaying")
+                    onOpenFiles: library.currentShow.folderRel !== undefined && library.currentShow.folderRel !== null
+                                 ? window.openFolder(library.currentShow.src, library.currentShow.folderRel)
+                                 : window.go("files")
+                }
+            }
+
+            // The rail scrolls instead of forcing a taller window.
+            Flickable {
+                visible: !window.narrow
+                Layout.preferredWidth: 300
+                Layout.maximumWidth: 300
+                Layout.fillHeight: true
+                contentHeight: rail.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ColumnLayout {
+                    id: rail
+                    width: parent.width
+                    spacing: 16
+                    RemotePanel { Layout.fillWidth: true }
+                    StatusCard { Layout.fillWidth: true; onOpenHistory: historyPopup.open() }
+                    UpNextCard { Layout.fillWidth: true; items: window.page === "nowplaying" ? [] : window.upNext }
+                }
+            }
+        }
+
+        PlayerBar {
+            Layout.fillWidth: true
+            visible: window.page !== "nowplaying"
+            onOpenNowPlaying: window.go("nowplaying")
+        }
+        NowPlayingDock {
+            Layout.fillWidth: true
+            visible: window.page === "nowplaying"
+        }
+    }
+
+    // Narrow window: the remote opens from a button instead of the side rail.
+    IconButton {
+        visible: window.narrow
+        z: 5
+        glyph: "remote"
+        tip: "Remote"
+        accent: remotePopup.opened
+        anchors.right: parent.right; anchors.rightMargin: 24
+        anchors.bottom: parent.bottom; anchors.bottomMargin: (window.page === "nowplaying" ? 250 : 100)
+        onClicked: remotePopup.opened ? remotePopup.close() : remotePopup.open()
+    }
+    Popup {
+        id: remotePopup
+        x: window.width - width - 24
+        y: window.height - height - (window.page === "nowplaying" ? 310 : 160)
+        padding: 0
+        background: Item {}
+        RemotePanel { width: 300 }
+    }
+
+    Popup {
+        id: historyPopup
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(560, window.width - 64)
+        height: Math.min(520, window.height - 120)
+        modal: true
+        padding: 20
+        background: Glass { strong: true; radius: 22 }
+        contentItem: ColumnLayout {
+            spacing: 12
+            RowLayout {
+                Text { text: "Status history"; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
+                Item { Layout.fillWidth: true }
+                PillButton { text: "Copy log"; pillHeight: 36; onClicked: statusFeed.copyLog() }
+                IconButton { glyph: "close"; tip: "Close"; flat: true; onClicked: historyPopup.close() }
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: statusFeed.events
+                delegate: RowLayout {
+                    required property var modelData
+                    width: ListView.view.width
+                    spacing: 10
+                    Icon { Layout.alignment: Qt.AlignTop; Layout.topMargin: 10; size: 16
+                           name: modelData.tone === "ok" ? "check" : modelData.tone === "info" ? "info" : modelData.tone
+                           color: Theme.tone(modelData.tone) }
+                    Text { Layout.fillWidth: true; Layout.topMargin: 9; Layout.bottomMargin: 9; text: modelData.text
+                           wrapMode: Text.WordWrap; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 13 }
+                    Text { Layout.alignment: Qt.AlignTop; Layout.topMargin: 10; text: modelData.time
+                           color: Theme.textFaint; font.family: Theme.font; font.pixelSize: 11 }
+                }
+                Text { anchors.centerIn: parent; visible: statusFeed.events.length === 0; text: "Nothing has happened yet."
+                       color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
+            }
+        }
+    }
+
+    // First run: the setup steps cover the window until done or skipped.
+    Loader {
+        anchors.fill: parent
+        z: 20
+        active: appState.firstRun
+        sourceComponent: FirstRun {
+            onFinished: { appState.finishFirstRun(); library.reload(); window.page = "home" }
+        }
+    }
+
+    // Brief confirmations in the corner.
+    Glass {
+        id: toast
+        property string text: ""
+        property string tone: "ok"
+        strong: true
+        radius: 14
+        z: 10
+        opacity: 0
+        visible: opacity > 0
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 88
+        implicitWidth: toastRow.implicitWidth + 32
+        implicitHeight: 46
+        RowLayout {
+            id: toastRow
+            anchors.centerIn: parent
+            spacing: 10
+            Icon { name: toast.tone === "ok" ? "check" : "info"; color: Theme.tone(toast.tone); size: 18 }
+            Text { text: toast.text; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
+        }
+        Behavior on opacity { NumberAnimation { duration: 180 } }
+        Timer { id: toastTimer; interval: 3500; onTriggered: toast.opacity = 0 }
+        Connections {
+            target: statusFeed
+            function onToast(tone, text) { toast.tone = tone; toast.text = text; toast.opacity = 1; toastTimer.restart() }
+        }
+    }
+}
