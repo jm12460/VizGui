@@ -226,9 +226,11 @@ def test_airplay_says_why_it_cant():
     assert "No AirPlay TVs" in run_sync(airplay_flow.add_airplay(calls=calls_))[0].text
     calls_, _ = airplay_calls(discover=lambda: {"devices": [dict(DEVICE, video_v1=False)]})
     assert "AirPlay 1" in run_sync(airplay_flow.add_airplay("1", calls_), [0])[0].text
-    calls_, _ = airplay_calls(start=lambda d, m: (_ for _ in ()).throw(TimeoutError("asleep")))
+    calls_, _ = airplay_calls(start=lambda d, m: (_ for _ in ()).throw(TimeoutError("asleep")),
+                              discover=lambda: {"devices": [dict(DEVICE, video_v1=False)]})
     assert run_sync(airplay_flow.add_airplay(calls=calls_), [0])[0].text == "starting: asleep"
-    calls_, closed = airplay_calls(start=lambda d, m: airplay_flow.Pairing("r", "s", False))
+    calls_, closed = airplay_calls(start=lambda d, m: airplay_flow.Pairing("r", "s", False),
+                                   discover=lambda: {"devices": [dict(DEVICE, video_v1=False)]})
     assert "doesn't support" in run_sync(airplay_flow.add_airplay(calls=calls_), [0])[0].text
 
 
@@ -237,3 +239,19 @@ def test_airplay_replaces_an_earlier_pairing_of_the_same_tv():
     cast = {"type": "cast", "addr": "x"}
     new = airplay_flow.target_for(DEVICE, "c")
     assert airplay_flow.with_target([cast, old], new) == [cast, new]
+
+
+def test_airplay_offers_airplay_1_for_the_same_tv_when_pairing_fails():
+    modes = []
+
+    def start(device, mode):
+        modes.append(mode)
+        if mode == "auto":
+            raise TimeoutError("no answer")
+        return airplay_flow.Pairing("r", "s", True)
+    calls_, _ = airplay_calls(start=start)
+    end, asked = run_sync(airplay_flow.add_airplay(calls=calls_), [0, 0, "1234"])
+    assert modes == ["auto", "1"] and end.result["airplay_protocol"] == "1"
+    assert asked[1].choices == ("Try AirPlay 1 instead",) and "no answer" in asked[1].text
+    end, _ = run_sync(airplay_flow.add_airplay(calls=airplay_calls(start=start)[0]), [0])
+    assert end is None                                  # declined: cancelled, nothing added

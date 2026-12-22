@@ -198,7 +198,7 @@ at the top of Settings searches all of them.
   Plays MP4, M4V and MOV the TV supports; H.264 MKVs up to 1 GiB are converted
   to a temporary MP4 first (needs FFmpeg and cache space). Pause, seeking,
   resume, subtitles and audio tracks aren't available, and some TVs can't
-  confirm that playback started. If pairing fails, try **AirPlay 1**. Still
+  confirm that playback started. If pairing fails, VizGui offers AirPlay 1. Still
   needs real-device testing.
 - **Phone / AirPlay:** in the phone remote's Browse tab choose **Phone /
   AirPlay**, play an MP4, M4V or MOV, and pick AirPlay in the iPhone's video

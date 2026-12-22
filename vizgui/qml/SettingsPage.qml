@@ -267,12 +267,9 @@ Item {
             Row_ {
                 title: "AirPlay TV (experimental)"
                 keywords: "apple ios mac"
-                detail: "Plays MP4, M4V and MOV the TV supports, without pause, seeking or subtitles. "
-                        + "If pairing fails, try AirPlay 1."
+                detail: "Plays MP4, M4V and MOV the TV supports, without pause, seeking or subtitles."
                 PillButton { text: "Add AirPlay"; pillHeight: 40; enabled: !flow.active
                              onClicked: setup.addAirplay("auto") }
-                PillButton { text: "AirPlay 1"; outlined: true; pillHeight: 40; enabled: !flow.active
-                             onClicked: setup.addAirplay("1") }
             }
         }
 

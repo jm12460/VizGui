@@ -18,8 +18,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   section list follows.
 - **Display backend in Settings** (Automatic, native Wayland, X11), with
   Restart now when it changes, instead of the classic Setup → Appearance.
-- **Add an AirPlay TV from Settings → TVs** (**Add AirPlay** or **AirPlay
-  1**), in the same step-by-step window, instead of the classic TV setup.
+- **Add an AirPlay TV from Settings → TVs** (**Add AirPlay**), in the same
+  step-by-step window, instead of the classic TV setup. If pairing fails and
+  the TV also speaks AirPlay 1, it offers to try that for the same TV.
 - **What the classic window had and the new one didn't**:
   - the remote's **Input, Exit, Info** and **Mute** keys;
   - **Stop** in the player bar;
