@@ -14,6 +14,7 @@ Item {
     // Read the TV list when Settings opens, not when the window starts.
     onVisibleChanged: {
         if (visible && !setup.loaded && !setup.busy) setup.load()
+        if (visible && settings.connected && !serverSources.busy) serverSources.load()
         if (!visible) { phone.stopWatching(); pairing.open = false }
     }
 
@@ -278,25 +279,18 @@ Item {
             glyph: "folder"
             title: "Media sources"
             keywords: "folders library nas smb share network add remove browse"
-            FolderList {
-                visible: !settings.connected && sources.full
+            Text {
+                visible: settings.connected && sources.full
                 Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: "These are on the server computer. Removing one doesn't delete any files."
+                color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13
+            }
+            FolderList {
+                visible: sources.full
+                Layout.fillWidth: true
+                store: settings.connected ? serverSources : setup
                 onBrowse: source => page.browse(source)
-            }
-            Repeater {
-                model: settings.connected ? files.sources : []
-                delegate: Row_ {
-                    required property var modelData
-                    title: modelData.name
-                    PillButton { text: "Browse"; pillHeight: 40; onClicked: page.browse(modelData.index) }
-                }
-            }
-            Divider { visible: settings.connected && sources.full }
-            Row_ {
-                shown: settings.connected
-                title: "The server's media folders"
-                detail: "Add, change or remove the folders the server plays from."
-                PillButton { text: "Manage sources"; pillHeight: 44; onClicked: settings.openSources() }
             }
         }
 

@@ -4,11 +4,11 @@ The headless server owns one Cast playback session. Configure a Cast target and
 turn on the phone remote in the desktop Setup window before starting it.
 
 "Setup" below is the Setup window. In the redesigned window (the default since
-0.8) it opens from Settings: **Server and phone → Server** (the Server tab),
-**Server and phone → Phone settings** (Phone Remote), and **Media sources →
-Manage sources** for a connected server's folders. TVs, their remote keys
-and AirPlay are set up in Settings → TVs itself. The classic window (Settings → Appearance → Switch to
-classic) has it as before.
+0.8) it opens from Settings: **Server and phone → Server** (the Server tab) and
+**Server and phone → Phone settings** (Phone Remote). TVs, their remote keys,
+AirPlay, and a connected server's folders and shares (Settings → Media
+sources) are set up in Settings itself. The classic window (Settings →
+Appearance → Switch to classic) has it all as before.
 
 ## Install from the app (recommended)
 

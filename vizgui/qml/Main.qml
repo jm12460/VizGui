@@ -19,10 +19,9 @@ ApplicationWindow {
     // Re-read when the open show changes too, not only when playback does.
     readonly property var upNext: (library.currentShow, library.upNextAfter(playback.fileName))
 
-    // Empty Shows / Movies → Settings, scrolled to Media sources (or the
-    // server's Sources window when connected).
+    // Empty Shows / Movies → Settings, scrolled to Media sources (this
+    // computer's, or the connected server's).
     function openMediaSources() {
-        if (settings.connected) { settings.openSources(); return }
         go("settings")
         Qt.callLater(() => settingsPage.scrollTo(1))
     }

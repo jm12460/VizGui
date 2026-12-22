@@ -135,8 +135,8 @@ media folders. No config files to edit by hand. Everything is in **Settings**
 
 VizGui 0.8 has a redesigned window. The previous one is still there: Settings
 → Appearance → **Switch to classic** (and back from its Setup → Appearance), or
-`viz-gui --ui=classic` for one start. A few settings (network shares, the
-phone remote's paired devices, the server, diagnostics) still open the
+`viz-gui --ui=classic` for one start. A few settings (the phone remote's
+paired devices, the server, diagnostics) still open the
 classic Setup window from Settings while they're rebuilt. **Find a setting**
 at the top of Settings searches all of them.
 

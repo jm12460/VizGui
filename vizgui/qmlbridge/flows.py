@@ -1,10 +1,12 @@
 """Runs a setup flow (vizgui.setupflows) for QML: one at a time, shown by
 FlowWindow.qml. The window reads the current step from these properties and
-answers with submit(text) / choose(index) / cancel()."""
+answers with submit(text) / choose(index) / submitForm(values) / cancel()."""
+from dataclasses import replace
+
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from ..qtasync import run_async
-from ..setupflows.flow import Ask, Done, Failed, Work, outcome
+from ..setupflows.flow import Ask, Done, Failed, Form, Work, blanks, outcome
 
 
 class FlowModel(QObject):
@@ -23,10 +25,22 @@ class FlowModel(QObject):
     # ── what the window shows ──────────────────────────────────────────────
 
     def _kind(self):
-        return {Ask: "ask", Work: "work", Done: "done", Failed: "failed"}.get(type(self._step), "")
+        return {Ask: "ask", Form: "form", Work: "work", Done: "done",
+                Failed: "failed"}.get(type(self._step), "")
 
     def _ask(self, name, default):
         return getattr(self._step, name, default) if isinstance(self._step, Ask) else default
+
+    def _fields(self):
+        if not isinstance(self._step, Form):
+            return []
+        return [{"key": f.key, "label": f.label, "kind": f.kind, "default": f.default,
+                 "placeholder": f.placeholder, "hint": f.hint, "optional": f.optional,
+                 "options": [{"index": i, "label": label} for i, label in enumerate(f.options)],
+                 "hints": list(f.hints),
+                 "showIfKey": f.show_if[0] if f.show_if else "",
+                 "showIfValue": f.show_if[1] if f.show_if else None}
+                for f in self._step.fields]
 
     active = Property(bool, lambda self: self._step is not None, notify=changed)
     stepId = Property(int, lambda self: self._steps, notify=changed)
@@ -34,13 +48,16 @@ class FlowModel(QObject):
     kind = Property(str, _kind, notify=changed)
     heading = Property(str, lambda self: getattr(self._step, "heading", ""), notify=changed)
     text = Property(str, lambda self: getattr(self._step, "text", ""), notify=changed)
-    error = Property(str, lambda self: self._ask("error", ""), notify=changed)
+    error = Property(str, lambda self: getattr(self._step, "error", "")
+                     if isinstance(self._step, (Ask, Form)) else "", notify=changed)
+    fields = Property("QVariantList", _fields, notify=changed)
     fieldLabel = Property(str, lambda self: self._ask("field", ""), notify=changed)
     fieldDefault = Property(str, lambda self: self._ask("default", ""), notify=changed)
     placeholder = Property(str, lambda self: self._ask("placeholder", ""), notify=changed)
     secret = Property(bool, lambda self: self._ask("secret", False), notify=changed)
     choices = Property("QVariantList", lambda self: list(self._ask("choices", ())), notify=changed)
-    action = Property(str, lambda self: self._ask("action", "Continue"), notify=changed)
+    action = Property(str, lambda self: getattr(self._step, "action", "Continue")
+                      if isinstance(self._step, (Ask, Form)) else "Continue", notify=changed)
 
     # ── driving ────────────────────────────────────────────────────────────
 
@@ -93,6 +110,22 @@ class FlowModel(QObject):
     def submit(self, text):
         if isinstance(self._step, Ask) and not self._step.choices:
             self._advance(text if self._step.field else None, None)
+
+    @Slot("QVariantMap")
+    def submitForm(self, values):
+        """The form's answers. A required field left blank asks again, naming it."""
+        if not isinstance(self._step, Form):
+            return
+        values = {f.key: values.get(f.key, f.default) for f in self._step.fields}
+        for f in self._step.fields:
+            if f.kind == "choice":
+                values[f.key] = int(values[f.key] or 0)
+        missing = blanks(self._step, values)
+        if missing:
+            self._step = replace(self._step, error=f"Fill in {', '.join(missing)}.")
+            self.changed.emit()
+            return
+        self._advance(values, None)
 
     @Slot(int)
     def choose(self, index):

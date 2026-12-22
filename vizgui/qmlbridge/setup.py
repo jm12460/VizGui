@@ -16,7 +16,7 @@ from .. import tvremote
 from ..helpers import discovery_plan
 from ..qtasync import run_async
 from ..setupflows import airplay as airplay_flow
-from ..setupflows import tvpairing
+from ..setupflows import shares, tvpairing
 
 KIND_LABELS = {"cast": "Cast", "vlc": "VLC", "dlna": "DLNA/UPnP", "airplay": "AirPlay"}
 
@@ -37,11 +37,13 @@ def target_row(target):
 def source_row(source):
     smb = source.get("smb") if isinstance(source.get("smb"), dict) else None
     if source.get("kind") == "smb" or smb:
-        where = "network share" + (f" · {smb.get('host')}/{smb.get('share')}" if smb else "")
+        host = smb.get("server") or smb.get("host") if smb else ""
+        where = "network share" + (f" · {host}/{smb.get('share')}" if smb else "")
     else:
         where = source.get("path", "")
+    network = bool(smb or source.get("kind") == "smb")
     return {"name": source.get("name") or source.get("path") or "?", "detail": where,
-            "network": bool(smb or source.get("kind") == "smb")}
+            "network": network, "editable": network}
 
 
 class SetupModel(QObject):
@@ -49,7 +51,8 @@ class SetupModel(QObject):
     saved = Signal()
 
     def __init__(self, backend, parent=None, run=run_async, discover=None,
-                 pair_calls=None, save_config=None, flows=None, airplay_calls=None):
+                 pair_calls=None, save_config=None, flows=None, airplay_calls=None,
+                 test_share=None):
         super().__init__(parent)
         self._backend = backend
         self._run = run
@@ -57,6 +60,7 @@ class SetupModel(QObject):
         self._pair_calls = pair_calls     # None: the real pairing calls (tvpairing.default_calls)
         self._flows = flows               # FlowModel that shows multi-step flows
         self._airplay_calls = airplay_calls   # None: the real ones (setupflows.airplay)
+        self._test_share = test_share         # None: mount it (sources.mount_smb_entry)
         self._save_config = save_config
         self._targets = []
         self._sources = []
@@ -309,6 +313,45 @@ class SetupModel(QObject):
             return
         name = os.path.basename(real.rstrip(os.sep)) or real
         self._commit(self._targets, f"Added {name}", sources=self._sources + [{"name": name, "path": real}])
+
+    # ── network shares on this computer (the flow window's share form) ──
+
+    def _share_test(self):
+        if self._test_share is not None:
+            return self._test_share
+        from ..sources import mount_smb_entry
+        return mount_smb_entry
+
+    @Slot()
+    def addShare(self):
+        if self._flows is None or self._backend.mode == "connected":
+            return
+
+        def added(result):
+            source = result["source"]
+            self._commit(self._targets, f"Added {source['name']}", sources=self._sources + [source])
+        self._flows.start("Add a network share", shares.share_flow(test=self._share_test()), added)
+
+    @Slot(int)
+    def editShare(self, index):
+        if self._flows is None or self._backend.mode == "connected" \
+                or not 0 <= index < len(self._sources) or self._sources[index].get("kind") != "smb":
+            return
+        from ..source_management import keep_smb_credentials
+        old = deepcopy(self._sources[index])
+
+        def edited(result):
+            at = next((n for n, s in enumerate(self._sources) if s == old), -1)
+            if at < 0:
+                self._say("The shares changed meanwhile; nothing was saved")
+                return
+            source = keep_smb_credentials(result["source"], old, result["keep_credentials"])
+            self._commit(self._targets, f"Saved {source['name']}",
+                         sources=self._sources[:at] + [source] + self._sources[at + 1:])
+        self._flows.start(f"Edit {old.get('name') or 'the share'}",
+                          shares.share_flow(old, test=self._share_test(),
+                                            merge=lambda s: keep_smb_credentials(s, old, True)),
+                          edited)
 
     @Slot(int)
     def removeFolder(self, index):

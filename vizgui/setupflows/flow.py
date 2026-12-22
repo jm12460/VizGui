@@ -6,6 +6,8 @@ back from ``yield``:
 * ``Ask``: a question for the person; the answer is the typed text (when
   the step has a field), the index of the chosen option (when it has
   choices), or ``None`` (just Continue).
+* ``Form``: several ``Field``s at once; the answer is a dict of field key
+  to value (text, or the chosen index for a choice field).
 * ``Work``: a slow call (network, pairing); the driver runs it away from
   the interface thread and sends back its return value, or throws its
   exception into the flow at the ``yield``.
@@ -35,6 +37,43 @@ class Ask:
 
 
 @dataclass(frozen=True)
+class Field:
+    key: str
+    label: str
+    kind: str = "text"              # text | password | choice
+    default: object = ""            # text, or the chosen index for a choice
+    placeholder: str = ""
+    hint: str = ""                  # a line under the field
+    options: tuple = ()             # choice: the labels
+    hints: tuple = ()               # choice: a line per option, under the field
+    show_if: tuple = ()             # (other field's key, value): shown only then
+    optional: bool = False          # may be left blank
+
+
+@dataclass(frozen=True)
+class Form:
+    heading: str
+    fields: tuple
+    text: str = ""
+    action: str = "Save"
+    error: str = ""
+
+
+def shown(field, values):
+    """Whether ``field`` is shown for these form ``values``."""
+    if not field.show_if:
+        return True
+    key, wanted = field.show_if
+    return values.get(key) == wanted
+
+
+def blanks(form, values):
+    """Labels of required, shown text fields left blank."""
+    return [f.label for f in form.fields if f.kind != "choice" and not f.optional
+            and shown(f, values) and not str(values.get(f.key, "")).strip()]
+
+
+@dataclass(frozen=True)
 class Work:
     text: str                       # what's happening, e.g. "Connecting to the TV…"
     call: Callable[[], Any] = field(repr=False)
@@ -59,7 +98,7 @@ def outcome(stop):
 
 
 def run_sync(flow, answers=()):
-    """Drive ``flow`` to the end with scripted ``answers`` (one per Ask),
+    """Drive ``flow`` to the end with scripted ``answers`` (one per Ask or Form),
     running Work calls inline. Returns ``(outcome, asked)``, where ``asked``
     lists the Ask steps seen. Runs out of answers -> the flow is cancelled
     and ``(None, asked)`` comes back."""
@@ -77,11 +116,11 @@ def run_sync(flow, answers=()):
                 send = step.call()
             except Exception as exc:          # noqa: BLE001 - handed to the flow
                 error = exc
-        elif isinstance(step, Ask):
+        elif isinstance(step, (Ask, Form)):
             asked.append(step)
             if not answers:
                 flow.close()
                 return None, asked
             send = answers.pop(0)
         else:
-            raise TypeError(f"a flow yielded {step!r}, not Ask or Work")
+            raise TypeError(f"a flow yielded {step!r}, not Ask, Form or Work")

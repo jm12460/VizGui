@@ -4,6 +4,6 @@ a share, setting up the server, and so on, with no interface code.
 ``flow`` defines the step types and a plain driver; each other module holds
 the flows and helpers for one area (``tvpairing`` for TV remote keys).
 """
-from .flow import Ask, Done, Failed, Work, outcome, run_sync
+from .flow import Ask, Done, Failed, Field, Form, Work, blanks, outcome, run_sync, shown
 
-__all__ = ["Ask", "Done", "Failed", "Work", "outcome", "run_sync"]
+__all__ = ["Ask", "Done", "Failed", "Field", "Form", "Work", "blanks", "outcome", "run_sync", "shown"]

@@ -14,6 +14,7 @@ from .notices import NoticesModel
 from .phone import PhoneModel, QrProvider
 from .playback import PlaybackModel
 from .recent import RecentModel
+from .server_sources import ServerSourcesModel
 from .settings import SettingsModel
 from .setup import SetupModel
 from .status import StatusFeed
@@ -72,6 +73,7 @@ class QmlInterface(QObject):
         self.settings = SettingsModel(backend, self)
         self.flows = FlowModel(self)
         self.setup = SetupModel(backend, self, flows=self.flows)
+        self.server_sources = ServerSourcesModel(backend, self.flows, self)
         self.phone = PhoneModel(backend, self)
         self.notices = NoticesModel(backend, self.playback, self)
         self.recent = RecentModel(backend, self)
@@ -108,6 +110,7 @@ class QmlInterface(QObject):
         ctx.setContextProperty("schema", self.schema)
         ctx.setContextProperty("setup", self.setup)
         ctx.setContextProperty("flow", self.flows)
+        ctx.setContextProperty("serverSources", self.server_sources)
         ctx.setContextProperty("phone", self.phone)
         ctx.setContextProperty("notices", self.notices)
         ctx.setContextProperty("recent", self.recent)
