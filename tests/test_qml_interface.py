@@ -233,3 +233,29 @@ def test_settings_section_list_scrolls_to_a_section(interface):
     call(page, "scrollTo", 0)
     settle(500)
     assert page.property("current") == 0 and warnings == []
+
+
+@pytest.mark.parametrize("height", [860, 1500])
+def test_settings_highlight_steps_through_every_section_in_order(interface, height):
+    """In a tall window there's little to scroll, and the highlight used to
+    jump from the first section to the last at once."""
+    from PySide6.QtCore import QObject
+    ui, root, warnings = interface
+    root.setHeight(height)
+    call(root, "go", "settings")
+    settle(100)
+    page = root.findChild(QObject, "settingsPage")
+    flick = root.findChild(QObject, "settingsFlick")
+    room = flick.property("contentHeight") - flick.property("height")
+    assert room > 0
+    seen = []
+    for step in range(41):
+        flick.setProperty("contentY", room * step / 40)
+        seen.append(page.property("current"))
+    assert seen == sorted(seen) and set(seen) == set(range(7)), seen
+    # a clicked section stays chosen until the page is scrolled by hand
+    call(page, "scrollTo", 1)
+    settle(500)
+    assert page.property("current") == 1
+    flick.setProperty("contentY", 0)
+    assert page.property("current") == 0 and warnings == []

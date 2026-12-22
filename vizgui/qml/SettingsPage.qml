@@ -15,15 +15,25 @@ Item {
     // there; the highlight follows the scroll position.
     readonly property bool showNav: width >= 640
     readonly property var sections: [tvs, sources, server, playbackSection, librarySection, appearance, about]
-    property int current: {
-        const y = flick.contentY + 24
+    // The section under a reading line that slides from the top of the view
+    // (scrolled to the top) to its bottom (scrolled to the end), so even a
+    // short scroll steps through every section in order. A clicked section
+    // stays chosen, even one too near the end to reach the top, until the
+    // page is scrolled by hand.
+    property int picked: -1
+    readonly property int current: {
+        if (picked >= 0) return picked
+        const room = flick.contentHeight - flick.height
+        const fraction = room > 0 ? Math.max(0, Math.min(1, flick.contentY / room)) : 0
+        const line = flick.contentY + fraction * flick.height + (1 - fraction) * 24
         let at = 0
         for (let i = 0; i < sections.length; i++)
-            if (sections[i].y <= y) at = i
-        return flick.atYEnd ? sections.length - 1 : at
+            if (sections[i].y <= line) at = i
+        return at
     }
     function scrollTo(i) {
         const target = Math.min(sections[i].y - column.y, Math.max(0, flick.contentHeight - flick.height))
+        picked = i
         scroll.to = Math.max(0, target)
         scroll.restart()
     }
@@ -83,6 +93,7 @@ Item {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
+    onContentYChanged: if (!scroll.running) page.picked = -1
 
     component Row_: RowLayout {
         id: r
