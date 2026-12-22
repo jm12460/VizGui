@@ -19,6 +19,13 @@ ApplicationWindow {
     // Re-read when the open show changes too, not only when playback does.
     readonly property var upNext: (library.currentShow, library.upNextAfter(playback.fileName))
 
+    // Empty Shows / Movies → Settings, scrolled to Media sources (or the
+    // server's Sources window when connected).
+    function openMediaSources() {
+        if (settings.connected) { settings.openSources(); return }
+        go("settings")
+        Qt.callLater(() => settingsPage.scrollTo(1))
+    }
     function go(next) {
         if (next === page) return
         trail.push(page)
@@ -87,8 +94,10 @@ ApplicationWindow {
                     heading: "Shows"; noun: "show"; items: library.shows
                     emptyText: "No shows yet. Add a TV folder in Settings."
                     onOpenShow: key => window.openShow(key)
+                    onAddFolder: window.openMediaSources()
                 }
-                LibraryGridPage { items: library.movies; onOpenMovie: key => window.openMovie(key) }
+                LibraryGridPage { items: library.movies; onOpenMovie: key => window.openMovie(key)
+                                  onAddFolder: window.openMediaSources() }
                 FilesPage { onBack: window.back(); onOpenNowPlaying: window.go("nowplaying") }
                 SearchPage {
                     onOpenShow: key => window.openShow(key)
@@ -96,7 +105,7 @@ ApplicationWindow {
                     onOpenFolder: (source, folder) => window.openFolder(source, folder)
                     onOpenNowPlaying: window.go("nowplaying")
                 }
-                SettingsPage { onBrowse: source => window.openFolder(source, "") }
+                SettingsPage { id: settingsPage; onBrowse: source => window.openFolder(source, "") }
                 NowPlayingPage { onBack: window.back(); upNext: window.upNext }
                 ShowPage {
                     onBack: window.back()

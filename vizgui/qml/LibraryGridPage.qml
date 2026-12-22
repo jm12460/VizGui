@@ -10,6 +10,7 @@ Flickable {
     signal openNowPlaying()
     signal openShow(string key)
     signal openMovie(string key)
+    signal addFolder()
     property string heading: "Movies"
     property string noun: "movie"
     property string emptyText: "No movies yet. Add a movies folder in Settings."
@@ -83,6 +84,11 @@ Flickable {
             text: library.sourceFilter >= 0 ? "Nothing here from " + library.sourceLabel + ". Pick All sources at the top left."
                                             : page.emptyText
             color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 15
+        }
+        PillButton {
+            visible: page.items.length === 0 && !library.loading && library.sourceFilter < 0
+            text: "Add a folder"; glyph: "folder"; primary: true; pillHeight: 44
+            onClicked: page.addFolder()
         }
         GridLayout {
             Layout.fillWidth: true

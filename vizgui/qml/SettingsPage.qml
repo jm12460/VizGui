@@ -191,9 +191,17 @@ Item {
             }
             Divider {}
             Row_ {
+                visible: !settings.connected
+                title: "Phone remote on this PC"
+                detail: "Serves the remote page that phones on your Wi-Fi open."
+                Toggle { checked: settings.phoneEnabled; label: "Phone remote"
+                         onToggled: { settings.setPhoneEnabled(checked); phone.refresh() } }
+            }
+            Row_ {
                 title: "Phone remote"
                 detail: phone.error || "Control VizGui from your phone's browser: scan the code, or open the address and type the PIN."
                 PillButton {
+                    enabled: settings.connected || settings.phoneEnabled
                     text: pairing.open ? "Hide" : "Pair a phone"; pillHeight: 40
                     onClicked: { pairing.open = !pairing.open; pairing.open ? phone.watch() : phone.stopWatching() }
                 }
@@ -299,9 +307,17 @@ Item {
                              onClicked: classicRow.confirm = false }
             }
             Row_ {
-                title: "Text size and display"
-                detail: "Scale and graphics settings, shared with the classic window."
-                PillButton { text: "Display"; pillHeight: 40; onClicked: settings.openSetup("appearance") }
+                title: "Text size"
+                detail: settings.scaleNeedsRestart ? "Restart VizGui to use the new size."
+                                                   : "Makes everything bigger or smaller, from the next start."
+                TrackMenu { label: settings.scaleLabel; tracks: settings.scaleOptions; onPicked: i => settings.setScale(i) }
+                PillButton { visible: settings.scaleNeedsRestart; text: "Restart now"; primary: true; pillHeight: 40
+                             onClicked: settings.restart() }
+            }
+            Row_ {
+                title: "Display backend"
+                detail: "Native Wayland or X11, for troubleshooting a window that won't draw right."
+                PillButton { text: "Display"; outlined: true; pillHeight: 40; onClicked: settings.openSetup("appearance") }
             }
         }
 
@@ -313,6 +329,11 @@ Item {
                 title: "VizGui " + settings.version
                 detail: "A troubleshooting report for bug reports is in Setup → Copy diagnostics."
                 PillButton { text: "Diagnostics"; pillHeight: 40; onClicked: settings.openSetup("") }
+            }
+            Row_ {
+                title: "Tell me when a new version is out"
+                detail: "Asks GitHub for the latest release once a day. Nothing about you or your setup is sent."
+                Toggle { checked: settings.updateCheck; label: "Update notices"; onToggled: settings.setUpdateCheck(checked) }
             }
         }
     }

@@ -104,7 +104,7 @@ class PhoneModel(QObject):
             from ..net import local_ip
             web = config.CFG.get("web", {})
             if not web.get("enabled", True):
-                self._set("", "", "The phone remote is turned off in Setup → Phone Remote")
+                self._set("", "", "The phone remote is turned off (Settings → Server and phone)")
                 return
             if getattr(self._backend, "phone_error", ""):
                 self._set("", "", self._backend.phone_error)

@@ -44,7 +44,7 @@ Rectangle {
                          pillHeight: 40; onClicked: playback.resetQuality() }
             Item { Layout.fillWidth: true }
             PillButton { text: "Stop"; glyph: "stop"; outlined: true; pillHeight: 40
-                         enabled: playback.hasMedia; onClicked: playback.transport("stop") }
+                         enabled: playback.hasMedia && playback.canStop; onClicked: playback.transport("stop") }
         }
     }
 }
