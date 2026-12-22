@@ -7,16 +7,14 @@ import "."
 // The window for a step-by-step setup flow (pairing a TV's remote keys, and
 // later shares, the server, diagnostics). It knows nothing about any one
 // flow: it shows whatever step `flow` (qmlbridge/flows.py) is on.
-Window {
+AppWindow {
     id: win
     title: flow.title || "VizGui"
     visible: flow.active
     modality: Qt.WindowModal
-    flags: Qt.Dialog
     width: 540
     height: Math.max(260, card.implicitHeight + 48)
     minimumWidth: 420
-    color: Theme.ground
     onClosing: flow.cancel()
 
     readonly property bool asking: flow.kind === "ask"

@@ -58,6 +58,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   for the next start.
 
 ### Fixed
+- **The pointer vanished in the new extra windows** (pairing, shares,
+  Diagnostics) on Hyprland, except over buttons. They now set an arrow
+  cursor everywhere, like the main window.
 - **A QML warning on Qt 6.11** (the Flatpak's runtime): the on/off switches
   redeclared their button's own `toggled` signal. They worked anyway; they
   now use the built-in signal.

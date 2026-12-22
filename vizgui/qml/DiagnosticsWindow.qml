@@ -6,16 +6,14 @@ import "."
 
 // Diagnostics, in its own window: Test connection (every TV and source, with
 // why one failed) and the redacted report to attach to a bug report.
-Window {
+AppWindow {
     id: win
     title: "Diagnostics"
     visible: diagnostics.open
-    flags: Qt.Dialog
     width: 720
     height: 760
     minimumWidth: 520
     minimumHeight: 480
-    color: Theme.ground
     onClosing: diagnostics.close()
 
     component Card: Rectangle {
