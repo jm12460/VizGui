@@ -14,6 +14,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   description tag stored in the video file. An `.nfo` title comes before
   TMDB's name, and TMDB lookups search by it. Release-group `.nfo` text files
   are ignored. Nothing is sent anywhere.
+- **Episode descriptions** on the show page and the phone's show page (from
+  an `.nfo` file or TMDB): two lines on each episode, and clicking the
+  episode on the desktop shows all of it.
 
 ### Fixed
 - **Messages still pointed at the classic Setup window**: the phone page's

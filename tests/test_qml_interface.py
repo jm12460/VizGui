@@ -583,3 +583,27 @@ def test_a_partly_watched_episode_can_be_played_from_the_start(interface, monkey
     QMetaObject.invokeMethod(start_over, "click")
     settle()
     assert ("cast", {"path": half["path"], "resume": 0}) in ui.backend.sent and warnings == []
+
+
+def test_episode_descriptions_show_two_lines_and_open_on_click(interface, monkeypatch):
+    from vizgui.qmlbridge.library import episode_row
+    ui, root, warnings = interface
+    long_text = "A long night at the garage. " * 20
+    told = dict(EP[0], overview=long_text)
+    show = dict(SHOW, seasons=[dict(SHOW["seasons"][0], episodes=[told, EP[1]])])
+    assert episode_row(told)["overview"] == long_text and episode_row(EP[1])["overview"] == ""
+    monkeypatch.setattr(ui.library._provider, "show", lambda key: show)
+    ui.library.openShow("k1")
+    root.setProperty("page", "show")
+    settle(200)
+    shown = [o for o in _items(root) if o.objectName() == "episodeOverview" and o.property("visible")]
+    assert len(shown) == 1 and shown[0].property("text") == long_text
+    text = shown[0]
+    assert text.property("maximumLineCount") == 2 and text.property("truncated")
+    card = text
+    while card is not None and card.property("hasText") is None:
+        card = card.parentItem()
+    card.setProperty("open", True)
+    settle()
+    assert text.property("maximumLineCount") > 2 and not text.property("truncated")
+    assert warnings == []

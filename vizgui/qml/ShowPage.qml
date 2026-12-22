@@ -166,16 +166,23 @@ Flickable {
                 delegate: Glass {
                     id: ep
                     required property var modelData
+                    // Click a card with a description to read all of it.
+                    property bool open: false
+                    readonly property bool hasText: !!ep.modelData.overview
                     Layout.fillWidth: true
-                    implicitHeight: 88
+                    Layout.fillHeight: true
+                    implicitHeight: Math.max(88, info.implicitHeight + 20)
                     radius: 16
                     border.color: epArea.containsMouse ? Qt.rgba(1, 1, 1, 0.3) : Theme.panelBorder
-                    MouseArea { id: epArea; anchors.fill: parent; hoverEnabled: true }
+                    MouseArea { id: epArea; anchors.fill: parent; hoverEnabled: true
+                                cursorShape: ep.hasText ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: if (ep.hasText) ep.open = !ep.open }
                     RowLayout {
                         anchors.fill: parent
                         anchors.margins: 10
                         spacing: 14
                         Rectangle {
+                            Layout.alignment: Qt.AlignTop
                             width: 120; height: 68; radius: 10; color: Theme.subtle; clip: true
                             Text { textFormat: Text.PlainText; anchors.centerIn: parent; visible: !frame.hasFrame; text: ep.modelData.number
                                    color: Theme.textFaint; font.family: Theme.font; font.pixelSize: 20; font.weight: Font.ExtraBold }
@@ -197,14 +204,24 @@ Flickable {
                                 Rectangle { height: 4; width: parent.width * ep.modelData.progress; color: Theme.accent } }
                         }
                         ColumnLayout {
+                            id: info
                             Layout.fillWidth: true
+                            Layout.alignment: ep.hasText ? Qt.AlignTop : Qt.AlignVCenter
                             spacing: 4
                             Text { textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideRight
                                    text: (ep.modelData.number ? ep.modelData.number + " · " : "") + ep.modelData.title
                                    color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Bold }
                             Text { textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideRight
+                                   visible: text !== ""
                                    text: [ep.modelData.length, ep.modelData.state].filter(s => s).join(" · ")
                                    color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
+                            Text { textFormat: Text.PlainText; objectName: "episodeOverview"; Layout.fillWidth: true
+                                   visible: ep.hasText
+                                   text: ep.modelData.overview || ""
+                                   wrapMode: Text.WordWrap
+                                   maximumLineCount: ep.open ? 40 : 2
+                                   elide: Text.ElideRight
+                                   color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 13; lineHeight: 1.2 }
                         }
                         // A partly watched episode: resume it, or play it from the start.
                         IconButton {

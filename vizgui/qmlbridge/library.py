@@ -101,6 +101,7 @@ def episode_row(ep):
             "number": str(number) if number is not None else "",
             "title": title if title and title != label else _short_label(label),
             "label": _short_label(label), "state": state, "finished": bool(ep.get("finished")),
+            "overview": str(ep.get("overview") or ""),
             "progress": 1.0 if ep.get("finished") else _pct(pos, dur),
             "resume": pos if not ep.get("finished") else 0,
             "length": f"{dur // 60} min" if dur else ""}
