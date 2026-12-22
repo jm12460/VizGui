@@ -22,6 +22,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   folder** and **Network share**, instead of the classic Sources window.
   Changes carry the list's revision, so an edit made elsewhere meanwhile is
   refused and the list reloaded.
+- **The phone remote's settings in Settings → Server and phone**: its
+  **port** (a new one applies at once, no restart), the **firewall**
+  command with **Copy command**, and the **paired phones and computers**
+  with Remove for each (this PC's, or the server's when connected),
+  instead of the classic Phone Remote tab.
 - **Find a setting**: a search box at the top of Settings narrows it to the
   rows and sections that match (try "wayland", "pin" or "pair"); the
   section list follows.

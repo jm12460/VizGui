@@ -526,15 +526,11 @@ class SetupDialog(QDialog):
             self.dev_list.addItem("Loading…")
         elif not entries:
             self.dev_list.addItem("No devices paired yet")
+        from ..setupflows.phone import device_row
         for entry in self._device_entries:
-            icon = "💻" if entry.get("kind") == "desktop" else "📱"
-            text = f"{icon}  {entry.get('name', 'Device')}"
-            added = devices.ago(entry.get("added"))
-            if added:
-                text += f"  ·  added {added}"
-            if entry.get("last_seen"):
-                text += f"  ·  used {devices.ago(entry['last_seen'])}"
-            self.dev_list.addItem(text)
+            row = device_row(entry, ago=devices.ago)
+            icon = "💻" if row["kind"] == "desktop" else "📱"
+            self.dev_list.addItem(f"{icon}  {row['name']}  ·  {row['detail']}")
         self._device_buttons()
 
     def _device_buttons(self, *_):
@@ -1025,24 +1021,12 @@ class SetupDialog(QDialog):
     def _upd_web(self):
         port = (self.web_port.text().strip() or "8950")
         self.web_url.setText(f"→  http://{local_ip()}:{port}")
-        try:
-            secure = int(port) + 1          # the server's encrypted port for desktops
-        except ValueError:
-            secure = None
-        cmd = platforms.firewall_allow_cmd(lan_cidr(), port, secure)
-        if cmd:
-            where = ("an Administrator terminal (right-click Terminal or Command "
-                     "Prompt → Run as administrator)" if sys.platform == "win32"
-                     else "a terminal")
-            self.fwhint.setText("Your firewall blocks this by default. Run this once in "
-                                f"{where} to allow only your home network (it also opens "
-                                f"port {secure}, which other computers use to reach a "
-                                "VizGui server; changes apply when you restart VizGui):")
-            self.web_cmd.setText(cmd); self.web_cmd.show()
+        from ..setupflows.phone import firewall_help
+        help_ = firewall_help(port, cidr=lan_cidr(), command=platforms.firewall_allow_cmd)
+        self.fwhint.setText(help_["text"])
+        if help_["command"]:
+            self.web_cmd.setText(help_["command"]); self.web_cmd.show()
         else:
-            self.fwhint.setText("No active firewall detected — your phone should reach this "
-                                f"already. If you set one up later, allow TCP port {port} "
-                                "from your home network.")
             self.web_cmd.clear(); self.web_cmd.hide()
 
     def _refresh_pin(self, reveal=False):

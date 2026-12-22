@@ -135,9 +135,9 @@ media folders. No config files to edit by hand. Everything is in **Settings**
 
 VizGui 0.8 has a redesigned window. The previous one is still there: Settings
 → Appearance → **Switch to classic** (and back from its Setup → Appearance), or
-`viz-gui --ui=classic` for one start. A few settings (the phone remote's
-paired devices, the server, diagnostics) still open the
-classic Setup window from Settings while they're rebuilt. **Find a setting**
+`viz-gui --ui=classic` for one start. A few settings (the server,
+diagnostics) still open the classic Setup window from Settings while they're
+rebuilt. **Find a setting**
 at the top of Settings searches all of them.
 
 ## Features
@@ -176,9 +176,9 @@ at the top of Settings searches all of them.
 - **Media keys:** on Linux, the keyboard's play/pause/next keys, `playerctl`
   and desktop media widgets control what's casting (MPRIS).
 - **Phone remote:** a mobile web page with Library, Browse, playback controls
-  and Continue watching. Each phone gets its own key, removable in Setup → Phone
-  Remote → Paired devices (Settings → Server and phone → **Phone
-  settings**).
+  and Continue watching. Each phone gets its own key, removable in Settings →
+  Server and phone → Paired phones and computers (classic window: Setup →
+  Phone Remote → Paired devices).
 - **Media sources:** local folders, mounted drives, or SMB shares mounted on
   demand (no root, no manual mounting).
 - **Next, Previous and auto-play** follow a show's episodes in Library order
@@ -212,9 +212,9 @@ at the top of Settings searches all of them.
 - The phone must be on the same Wi-Fi as the computer, not a guest network
   (those keep devices apart) and not a VPN, on either the phone or the
   computer.
-- The computer's firewall blocks the page by default. Setup → Phone Remote
-  (Settings → Server and phone → **Phone settings**) shows the one
-  command that allows only your home network.
+- The computer's firewall blocks the page by default. Settings → Server and
+  phone → **Firewall** shows the one command that allows only your home
+  network, with **Copy command** (classic window: Setup → Phone Remote).
 - If the page opened before and now says it can't reach VizGui, check that
   VizGui (or its background server) is still running. The page reconnects by
   itself.
