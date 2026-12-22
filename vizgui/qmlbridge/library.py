@@ -233,15 +233,37 @@ class LibraryModel(QObject):
         self._movie = {}
         self._movie_seq = 0
         self._error = ""
+        self._source = -1                  # the top bar's source menu; -1 = all
+
+    def _active_source(self):
+        """The chosen source, or -1 (all) when it's gone or there's only one."""
+        sources = self._data.get("sources", [])
+        if len(sources) > 1 and any(s["index"] == self._source for s in sources):
+            return self._source
+        return -1
 
     def _get(name):                      # noqa: N805 - property factory
-        return lambda self: self._data.get(name, [])
+        def get(self):
+            items, src = self._data.get(name, []), self._active_source()
+            return items if src < 0 else [i for i in items if i.get("src") == src]
+        return get
+
+    def _set_source(self, index):
+        if int(index) != self._source:
+            self._source = int(index)
+            self.changed.emit()
 
     continueItems = Property("QVariantList", _get("continue"), notify=changed)
     shows = Property("QVariantList", _get("shows"), notify=changed)
     movies = Property("QVariantList", _get("movies"), notify=changed)
-    sources = Property("QVariantList", _get("sources"), notify=changed)
     del _get
+    sources = Property("QVariantList", lambda self: self._data.get("sources", []), notify=changed)
+    # Narrows Home, Shows and Movies to one source (-1: every source).
+    sourceFilter = Property(int, _active_source, _set_source, notify=changed)
+    sourceLabel = Property(str, lambda self: next(
+        (s["name"] for s in self._data.get("sources", []) if s["index"] == self._active_source()),
+        self._data["sources"][0]["name"] if len(self._data.get("sources", [])) == 1 else "All sources"),
+        notify=changed)
     loading = Property(bool, lambda self: self._loading, notify=changed)
     error = Property(str, lambda self: self._error, notify=changed)
     greetingText = Property(str, lambda self: greeting(self._clock().hour), notify=changed)

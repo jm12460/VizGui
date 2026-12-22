@@ -7,6 +7,9 @@ import "."
 Item {
     id: bar
     property string current: "home"
+    // Below this width the source menu shows only its icon and the TV name
+    // gets shorter, so everything fits down to the narrow layout.
+    readonly property bool compact: width < 1180
     signal navigate(string page)
     implicitHeight: 48
 
@@ -15,13 +18,79 @@ Item {
         spacing: 12
 
         RowLayout {
-            Layout.preferredWidth: 160
             spacing: 10
             Rectangle {
                 width: 28; height: 28; radius: 8; color: Theme.accent
                 Icon { anchors.centerIn: parent; name: "play"; size: 13; color: Theme.accentInk }
             }
             Text { text: "VizGui"; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
+        }
+
+        // Which media source Home, Shows and Movies show (the classic
+        // Library's source menu). With one source it just names it.
+        AbstractButton {
+            id: sourceButton
+            objectName: "sourceMenu"
+            readonly property bool several: library.sources.length > 1
+            visible: library.sources.length > 0
+            Layout.leftMargin: 6
+            implicitHeight: 40
+            // Fixed, so the tabs don't shift when the source name changes.
+            Layout.preferredWidth: bar.compact ? 66 : 176
+            enabled: several
+            hoverEnabled: true
+            ToolTip.visible: bar.compact && hovered
+            ToolTip.text: "Showing: " + library.sourceLabel
+            ToolTip.delay: 400
+            Accessible.role: Accessible.ComboBox
+            Accessible.name: "Media source: " + library.sourceLabel
+            onClicked: sourcePicker.open()
+            background: Rectangle { radius: 20; color: sourceButton.hovered ? Theme.hover : Theme.panel
+                                    border.color: sourceButton.visualFocus ? Theme.accentSoft : Theme.panelBorder }
+            contentItem: RowLayout {
+                id: sourceRow
+                spacing: 8
+                Icon { Layout.leftMargin: 14; name: library.sourceFilter < 0 && sourceButton.several ? "layers" : "folder"; size: 15; color: Theme.textDim }
+                Text { visible: !bar.compact; text: library.sourceLabel; color: Theme.text; font.family: Theme.font
+                       font.pixelSize: 13; font.weight: Font.Bold; elide: Text.ElideRight
+                       Layout.fillWidth: true; Layout.rightMargin: sourceButton.several ? 0 : 14 }
+                Icon { Layout.rightMargin: 12; visible: sourceButton.several; name: "chevronDown"; size: 14 }
+            }
+            Popup {
+                id: sourcePicker
+                y: sourceButton.height + 8
+                width: 260
+                padding: 8
+                background: Glass { strong: true; radius: 16 }
+                contentItem: ColumnLayout {
+                    spacing: 2
+                    Text { Layout.margins: 10; text: "SHOW MEDIA FROM"; color: Theme.textDim; font.family: Theme.font
+                           font.pixelSize: 12; font.weight: Font.Bold; font.letterSpacing: 1 }
+                    Repeater {
+                        model: [{ index: -1, name: "All sources" }].concat(library.sources)
+                        delegate: AbstractButton {
+                            id: sourceChoice
+                            required property var modelData
+                            readonly property bool active: modelData.index === library.sourceFilter
+                            Layout.fillWidth: true
+                            implicitHeight: 44
+                            hoverEnabled: true
+                            Accessible.name: modelData.name
+                            onClicked: { library.sourceFilter = modelData.index; sourcePicker.close() }
+                            background: Rectangle { radius: 10; color: sourceChoice.active ? Theme.hover
+                                                                   : sourceChoice.hovered ? Theme.subtle : "transparent" }
+                            contentItem: RowLayout {
+                                spacing: 12
+                                Icon { Layout.leftMargin: 10; name: sourceChoice.modelData.index < 0 ? "layers" : "folder"; size: 16 }
+                                Text { Layout.fillWidth: true; text: sourceChoice.modelData.name; color: Theme.text
+                                       font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold; elide: Text.ElideRight }
+                                Icon { Layout.rightMargin: 10; visible: sourceChoice.active; name: "check"
+                                       color: Theme.accentSoft; size: 16 }
+                            }
+                        }
+                    }
+                }
+            }
         }
         Item { Layout.fillWidth: true }
 
@@ -80,7 +149,7 @@ Item {
                 StatusDot { Layout.leftMargin: 16; tone: playback.connected ? "ok" : "error" }
                 Text { text: playback.targetName || "Choose a TV"; color: Theme.text; font.family: Theme.font
                        font.pixelSize: 14; font.weight: Font.Bold; elide: Text.ElideRight
-                       Layout.maximumWidth: 200 }
+                       Layout.maximumWidth: bar.compact ? 130 : 200 }
                 Icon { Layout.rightMargin: 12; name: "chevronDown"; size: 16 }
             }
             Popup {

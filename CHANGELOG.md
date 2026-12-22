@@ -7,9 +7,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
-- **Pick a source in Shows and Movies**: with more than one media source,
-  buttons next to the sort orders show All sources or just one (like the
-  classic Library's source menu).
+- **A source menu at the top left**: with more than one media source, pick
+  All sources or one of them, and Home, Shows and Movies show only that
+  source (like the classic Library's source menu). With one source it just
+  names it; in a smaller window it shrinks to its icon.
 
 ### Fixed
 - **A QML warning on Qt 6.11** (the Flatpak's runtime): the on/off switches
