@@ -48,8 +48,19 @@ def test_desktop_secondary_text_passes_aa_on_cards_and_window():
 
 def test_white_text_on_accent_fills_passes_aa():
     for sel in ("QPushButton.accent", "QPushButton.accent:hover", "QPushButton.accent:pressed",
-                "QTreeView::item:selected, QListWidget::item:selected"):
+                "QTreeView::item:selected, QListWidget::item:selected",
+                "QComboBox QAbstractItemView::item:hover,\n"
+                "QComboBox QAbstractItemView::item:selected"):
         assert contrast("#ffffff", qss(sel, "background")) >= 4.5, sel   # was 3.83:1
+
+
+def test_drop_down_rows_are_readable():
+    # The rows are drawn by the stylesheet (not Kvantum's purple hover), so
+    # their colours must hold up against the list's own background.
+    popup = qss("QComboBox QAbstractItemView", "background")
+    assert contrast(qss("QComboBox QAbstractItemView::item", "color"), popup) >= 4.5
+    # Unavailable targets are disabled: dimmer, but still legible (3:1).
+    assert contrast(qss("QComboBox QAbstractItemView::item:disabled", "color"), popup) >= 3
 
 
 def test_desktop_focus_rings_are_visible_against_their_surroundings():

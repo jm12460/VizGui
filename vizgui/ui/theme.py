@@ -90,6 +90,13 @@ QComboBox:focus { border: 2px solid #3f7bff; padding: 4px 9px; }
 QComboBox::drop-down { border: 0; width: 18px; }
 QComboBox QAbstractItemView { background: #171a20; border: 1px solid #2d343f;
     border-radius: 8px; selection-background-color: #2d66e3; selection-color: #ffffff; outline: 0; padding: 4px; }
+/* Rows drawn here, not by the platform style: Kvantum and others paint their
+   own hover (e.g. a purple gradient) over selection-background-color. In a
+   drop-down the row under the mouse is the selected one. */
+QComboBox QAbstractItemView::item { padding: 6px 8px; border-radius: 6px; color: #d4d9e1; }
+QComboBox QAbstractItemView::item:hover,
+QComboBox QAbstractItemView::item:selected { background: #2d66e3; color: #ffffff; }
+QComboBox QAbstractItemView::item:disabled { color: #6b7380; }
 
 QLineEdit { background: #0f1217; border: 1px solid #2d343f; border-radius: 9px;
     padding: 7px 10px; color: #e9ebef; }

@@ -28,6 +28,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   "VLC (this". It now fits its names, up to a cap past which they're elided.
   Its list also opened on top of the box and, with little room above, shrank
   to one row behind scroll arrows; drop-down lists now open below their box.
+  Their rows use the app's blue highlight instead of the system style's
+  (Kvantum painted a purple gradient).
 
 ## [0.7.0] - 2026-12-13
 
