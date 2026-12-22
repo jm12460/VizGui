@@ -61,7 +61,7 @@ What each kind of evidence covers:
 - After each check, confirm the password is absent:
   - from the process command lines listed below;
   - from `viz-gui.log`;
-  - from Setup → Copy diagnostics;
+  - from the Diagnostics report (Settings → About → Diagnostics → Collect);
   - from every error message shown.
 
 ## Windows 11 (24H2 or later)
@@ -96,7 +96,7 @@ Before starting, enable process command-line auditing:
 | W11c | Server reachable on the network but its SMB service hung (e.g. a VM paused after connecting) | Even the "already connected?" check is bounded: VizGui reports the timeout at 30 s |
 | W14 | Close VizGui during W11 | It exits without waiting for the stuck call. No crash dialog or WER report. Run `net use` afterwards: no half-made connection is listed (or record one if it is) |
 | W15 | Sign out and back in, then run `net use` | No VizGui connection persists (`CONNECT_TEMPORARY`, no profile update). No new Credential Manager entry was created |
-| W16 | Phone remote's LAN address (Setup → Phone) | Correct prefix (from `Get-NetIPAddress` JSON). The PowerShell command line contains no address |
+| W16 | Phone remote's LAN address (Settings → Server and phone → Pair a phone) | Correct prefix (from `Get-NetIPAddress` JSON). The PowerShell command line contains no address |
 
 ## macOS 14, 15 and 26 (Apple Silicon; Intel if available)
 

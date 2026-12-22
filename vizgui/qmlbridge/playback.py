@@ -212,7 +212,6 @@ class PlaybackModel(QObject):
     audioTracks = Property("QVariantList", _get("audioTracks"), notify=changed)
     subtitleTracks = Property("QVariantList", _get("subtitleTracks"), notify=changed)
     chapters = Property("QVariantList", _get("chapters"), notify=changed)
-    requestId = Property(str, _get("requestId"), notify=changed)
     canRetry1080 = Property(bool, _get("canRetry1080"), notify=changed)
     canResetQuality = Property(bool, _get("canResetQuality"), notify=changed)
     resetQualityLabel = Property(str, _get("resetQualityLabel"), notify=changed)

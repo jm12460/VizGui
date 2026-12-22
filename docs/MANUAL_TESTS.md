@@ -33,8 +33,9 @@ model and browser version.
       and woken: VizGui says what happened and recovers or offers to.
 - [ ] Left open and connected for 8+ hours: memory use stays flat (Task
       Manager / System Monitor), the window still responds.
-- [ ] Copy diagnostics…: no password, token, PIN, user name, home path or
-      public IP in the text.
+- [ ] Settings → About → Diagnostics → Collect: no password, token, PIN,
+      user name, home path or public IP in the report; Copy and Save as a
+      file work.
 
 ## Every platform: the new interface (0.8)
 
@@ -57,6 +58,38 @@ model and browser version.
       back.
 - [ ] On a VM or a PC without a working GPU driver the window still opens
       (Qt falls back to software rendering; turn Glass effects off if slow).
+- [ ] Extra windows (Pair remote, Network share, Diagnostics): they open
+      over the main window, the pointer stays visible over empty areas
+      (Hyprland), Esc / Cancel / closing the window stops what they were
+      doing, and nothing is saved on Cancel.
+- [ ] Settings → **Find a setting**: "pair", "port", "tmdb" and "wayland"
+      each narrow Settings to the right rows; clearing it shows everything.
+
+## Every platform: setup in Settings (0.9)
+
+- [ ] **Pair remote** for each TV brand you have: Vizio (type the code),
+      Samsung / LG (choose Allow on the TV), Google TV (type the code). A
+      wrong code asks again; the remote keys then control the TV.
+- [ ] **Add AirPlay** (with the airplay extra): the TV is found, pairs with
+      its code; if it fails, **Try AirPlay 1 instead** is offered.
+- [ ] Media sources → **Network share**: a share with a login is tested and
+      saved; a wrong password says why and offers **Save it anyway**;
+      **Edit** shows no saved password and keeps it when left blank.
+- [ ] Connected to a server: Media sources lists the server's folders and
+      shares; **Add a server folder**, **Edit** and **Remove** change the
+      server (Browse still opens them).
+- [ ] Server and phone: the **port** change moves the phone page at once;
+      **Firewall → Copy command** copies the right command; **Remove** on a
+      paired phone signs only that one out.
+- [ ] Server and phone → **Background server**: Install and start, Stop,
+      Start, Restart and Remove each work and say so; Stop/Restart/Remove
+      ask first while it plays.
+- [ ] Starting VizGui with a server running shows the new question; **Remember
+      my choice** skips it next time, and Settings → **When a VizGui server
+      is running** changes it back.
+- [ ] Another computer: **Server on another computer → Connect** pairs with
+      the phone PIN; after restarting and connecting, **Manage this server →
+      Enter admin code** lets it change the server's TVs and folders.
 
 ## Windows 11
 
@@ -103,16 +136,18 @@ and the Flatpak, on Wayland and on X11.
       different scale. Now Playing is always reachable.
 - [ ] Breeze style: check boxes, radio buttons and the focus ring are
       visible; the app's dark theme reads well next to a light Plasma theme.
-- [ ] Save diagnostics… opens the KDE file dialog (the portal one in the
-      Flatpak) and the file is written where chosen.
+- [ ] Diagnostics → Save as a file opens the KDE file dialog (the portal one
+      in the Flatpak) and the file is written where chosen.
 - [ ] SMB source: KDE uses KIO, not gvfs. Check that the native install
       pulled in gvfs-smb and that adding and playing a share works; in the
       Flatpak too.
-- [ ] Setup → Server → Install and start: the background server starts, is
-      running after logging out and in, and the desktop app connects to it.
+- [ ] Settings → Server and phone → Background server → Install and start:
+      the server starts, is running after logging out and in, and the
+      desktop app connects to it.
 - [ ] With firewalld or ufw active, the phone can't connect until the rule
-      Setup shows is added; afterwards it can.
-- [ ] Orca reads the main controls and Setup's tabs and buttons.
+      Settings → Server and phone → Firewall shows is added; afterwards it can.
+- [ ] Orca reads the main controls, Settings' rows and buttons, and the extra
+      windows (pairing, Diagnostics).
 
 ## GNOME (Wayland)
 

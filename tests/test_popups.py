@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QFileDialog, QInputDialog, QListWidget, QMessageBox,
+    QApplication, QDialog, QFileDialog, QInputDialog, QMessageBox,
 )
 
 from vizgui import qtpopups as popups

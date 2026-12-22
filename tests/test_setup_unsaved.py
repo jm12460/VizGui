@@ -270,7 +270,8 @@ def test_real_popup_flow_close_then_discard(env, monkeypatch):
 def test_firewall_hint_says_where_to_run_the_command(env, monkeypatch, platform, phrase):
     # Windows' netsh rule only works from an elevated prompt (P1-12).
     monkeypatch.setattr(dialogs.platforms, "firewall_allow_cmd", lambda *a: "netsh ... rule")
-    monkeypatch.setattr(dialogs.sys, "platform", platform)
+    from vizgui.setupflows import phone as phone_setup
+    monkeypatch.setattr(phone_setup.sys, "platform", platform)
     setup = env[0]
     dialog = setup()
     dialog._upd_web()

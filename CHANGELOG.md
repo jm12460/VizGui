@@ -6,67 +6,69 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Every setting is now in the new interface's Settings, and nothing there opens
+the classic Setup window. Step-by-step setup (pairing, shares, connecting to
+another computer) opens a small window of its own, and **Find a setting**
+searches all of it.
+
 ### Added
-- **Pair any TV's remote keys in the new interface**: Settings → TVs →
-  **Pair remote** asks what kind of TV it is (Vizio SmartCast, Google TV /
-  Android TV, Samsung, LG) and walks through it in its own window: the
-  TV's address, Allow on the TV, or the code it shows. A wrong code asks
-  again; a Vizio that doesn't answer on the current SmartCast port is tried
-  on the older one. No more classic TV setup for Samsung, LG or Google TV.
-- **Network shares in Settings → Media sources**: **Network share** and
-  **Edit** open a form in the step-by-step window (server, share, sign-in,
-  login), test the connection and offer to save anyway if it can't connect;
-  an edit shows no saved password and keeps it unless a new one is typed.
-- **A connected server's folders and shares, natively**: Settings → Media
-  sources lists them with Browse, Edit and Remove, plus **Add a server
-  folder** and **Network share**, instead of the classic Sources window.
-  Changes carry the list's revision, so an edit made elsewhere meanwhile is
-  refused and the list reloaded.
-- **The phone remote's settings in Settings → Server and phone**: its
-  **port** (a new one applies at once, no restart), the **firewall**
-  command with **Copy command**, and the **paired phones and computers**
-  with Remove for each (this PC's, or the server's when connected),
-  instead of the classic Phone Remote tab.
-- **Diagnostics in its own window** (Settings → About → **Diagnostics**):
-  **Test connection** lists every TV and source with a check, warning or
-  failure and what to do about it; the redacted **report** for bug reports
-  can be read, copied or saved as a file; **Open logs folder**. Connected,
-  the server's TVs are checked from here and the window says its folders
-  are checked on the server.
-- **The server in Settings → Server and phone**: the **background server**
-  (Install and start, Start/Stop, Restart, Remove; anything that would stop
-  playback asks first), its **admin code** (Show, New code; only on the
-  server's computer), **Server on another computer** (Connect with its
-  phone PIN, Forget), **Manage this server** (enter a remote server's admin
-  code, once), **Play VLC on the server computer**, and the **TMDB key**
-  (this PC's or the server's). Nothing in the new interface opens the
-  classic Setup window any more.
-- **The "a server is running" question in the new style**, with **Remember
-  my choice**; change it later in Settings → Server and phone → **When a
-  VizGui server is running** (Ask each time, Connect, Run standalone).
-- **Find a setting**: a search box at the top of Settings narrows it to the
-  rows and sections that match (try "wayland", "pin" or "pair"); the
-  section list follows.
-- **Display backend in Settings** (Automatic, native Wayland, X11), with
-  Restart now when it changes, instead of the classic Setup → Appearance.
-- **Add an AirPlay TV from Settings → TVs** (**Add AirPlay**), in the same
-  step-by-step window, instead of the classic TV setup. If pairing fails and
-  the TV also speaks AirPlay 1, it offers to try that for the same TV.
-- **What the classic window had and the new one didn't**:
-  - the remote's **Input, Exit, Info** and **Mute** keys;
-  - **Stop** in the player bar;
-  - **Start over** on a show's page (the next-up episode from the beginning);
-  - an **Add a folder** button on an empty Shows or Movies page;
-  - buttons the TV can't use (pause and seeking on AirPlay, seeking a live
-    stream) are greyed out instead of answering "not supported";
-  - in Settings: **Text size**, **Phone remote on this PC** (on and off at
-    once) and **Tell me when a new version is out**, without the Setup
-    window.
-- **A source menu at the top left**: with more than one media source, pick
-  All sources or one of them, and Home, Shows and Movies show only that
-  source (like the classic Library's source menu). With one source it just
-  names it; in a smaller window it shrinks to its icon. The choice is kept
-  for the next start.
+- **TVs** (Settings → TVs):
+  - **Pair remote** for every brand: it asks what kind of TV it is (Vizio
+    SmartCast, Google TV / Android TV, Samsung, LG) and walks through it:
+    the TV's address, Allow on the TV, or the code it shows. A wrong code
+    asks again; a Vizio that doesn't answer on the current SmartCast port is
+    tried on the older one.
+  - **Add AirPlay**: find the TV, type its code; if pairing fails and the TV
+    also speaks AirPlay 1, it offers to try that for the same TV.
+  - The TV in use stands out: its row is tinted and carries a **✓ Playing
+    here** badge.
+- **Media sources**:
+  - **Network share** and **Edit**: a form (server, share, sign-in, login)
+    that tests the connection and offers to save anyway if it can't connect;
+    an edit shows no saved password and keeps it unless a new one is typed.
+  - Connected to a server, its **folders and shares** are listed natively
+    with Browse, Edit and Remove, plus **Add a server folder** and **Network
+    share**. Changes carry the list's revision, so one made elsewhere
+    meanwhile is refused and the list reloaded.
+  - A **source menu at the top left**: with more than one source, pick All
+    sources or one, and Home, Shows and Movies show only that source. The
+    choice is kept for the next start.
+- **Server and phone**:
+  - The phone remote: **on/off**, its **port** (a new one applies at once),
+    the **firewall** command with **Copy command**, and the **paired phones
+    and computers** with Remove for each (the server's, when connected).
+  - The **background server**: Install and start, Start/Stop, Restart,
+    Remove; anything that would stop playback asks first.
+  - Its **admin code** (Show, New code; only on the server's computer),
+    **Server on another computer** (Connect with its phone PIN, Forget),
+    **Manage this server** (a remote server's admin code, once), and **Play
+    VLC on the server computer**.
+  - The **"a server is running" question** at start is in the new style,
+    with **Remember my choice**; change it under **When a VizGui server is
+    running** (Ask each time, Connect, Run standalone).
+- **Library**: the **TMDB key** (this PC's or the server's).
+- **Appearance**: **Text size** and **Display backend** (Automatic, native
+  Wayland, X11), each with Restart now when it changes.
+- **About**: **Diagnostics** in its own window: **Test connection** lists
+  every TV and source with what to do about anything that fails (connected,
+  the server's TVs are checked from here, and it says the server's folders
+  aren't), and the redacted **report** can be read, copied or saved;
+  **Open logs folder**. Also **Tell me when a new version is out**.
+- **What the classic window had and the new one didn't**: the remote's
+  **Input, Exit, Info** and **Mute** keys, **Stop** in the player bar,
+  **Start over** on a show's page, an **Add a folder** button on an empty
+  Shows or Movies page, and buttons the TV can't use (pause and seeking on
+  AirPlay, seeking a live stream) greyed out instead of answering "not
+  supported".
+
+### Changed
+- **The remote's keys** are one even grid with a tall volume rocker (Back,
+  Home, Menu / + Input Exit / − Mute Info); collapsed, it keeps a
+  side-by-side volume rocker and Mute.
+- **Settings sections** are easier to tell apart: an icon and a larger
+  heading over a hairline, with their options indented beneath.
+- **Documentation** follows the new interface (README, beta-testing guide,
+  manual checks, server guide), with new screenshots.
 
 ### Fixed
 - **The pointer vanished in the new extra windows** (pairing, shares,
@@ -75,13 +77,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A QML warning on Qt 6.11** (the Flatpak's runtime): the on/off switches
   redeclared their button's own `toggled` signal. They worked anyway; they
   now use the built-in signal.
-
-### Changed
-- **Documentation follows the new interface**: the README, beta-testing
-  guide, manual checks and server guide say where things are in Settings
-  (and which still open the Setup window), with new screenshots. Settings →
-  Server and phone has a **Phone settings** row for paired phones and the
-  firewall command, also when connected to a server.
+- **A network share showed "None/media"** in the media list of a desktop
+  without a server.
 
 ## [0.8.1] - 2026-12-21
 

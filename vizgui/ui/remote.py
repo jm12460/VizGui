@@ -5,9 +5,6 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (QFrame, QLabel, QPushButton, QVBoxLayout,
                                QHBoxLayout, QGridLayout, QScrollArea, QWidget)
 
-from ..smartcast import sc_key, KEYS
-from ..paths import log
-from ..qtasync import run_async
 from .dpad import DPad
 
 

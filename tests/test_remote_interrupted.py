@@ -1,5 +1,4 @@
 """Exercise phone recovery using the real JavaScript and an isolated fake API."""
-import json
 from pathlib import Path
 import shutil
 import subprocess

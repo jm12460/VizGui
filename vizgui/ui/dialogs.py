@@ -1,7 +1,6 @@
 """Setup wizard and the Add-SMB-share dialog."""
 import json
 import os
-import sys
 from copy import deepcopy
 
 from PySide6.QtCore import Qt

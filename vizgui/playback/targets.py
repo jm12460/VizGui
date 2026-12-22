@@ -43,7 +43,6 @@ class CastTarget(PlaybackTarget):
         self.live = False
         self._prepared = None
         self._format_profile = None
-        self._source_profile = None
         self._format_pipeline = None
         self._format_request_id = None
         self._format_generation = None
@@ -153,7 +152,6 @@ class CastTarget(PlaybackTarget):
                              and (size[0] > 1920 or size[1] > 1080))
         self._can_fallback_1080 = bool(host and (can_fallback or sent_as_is_4k))
         self._fallback_host = host
-        self._source_profile = source_profile
         self._format_request_id = request_id
         self._format_generation = generation
         self._format_pipeline = media.cast_pipeline_context(

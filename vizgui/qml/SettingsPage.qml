@@ -4,8 +4,8 @@ import QtQuick.Layouts
 import "."
 
 // Settings. Simple settings are data (qmlbridge/settings_rows.py, drawn by
-// DataRow); rows with more to them are built here; multi-step flows open the
-// flow window; what isn't rebuilt yet opens the classic Setup window.
+// DataRow); rows with more to them are built here; multi-step setup opens the
+// flow window (FlowWindow.qml), Diagnostics its own window.
 // "Find a setting" filters every row and section by its words.
 Item {
     id: page

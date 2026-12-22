@@ -4,7 +4,6 @@ No real package manager, sudo, network client or service tool can run: apt
 answers from a fixed list of package names, and every call is logged.
 """
 
-import os
 import shutil
 import subprocess
 from pathlib import Path

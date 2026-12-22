@@ -4,7 +4,6 @@ import threading
 
 
 def test_webremote_has_no_qt_dependency():
-    import sys
     from vizgui import webremote
     assert not hasattr(webremote, "WebBridge")
     assert "PySide6" not in webremote.__dict__

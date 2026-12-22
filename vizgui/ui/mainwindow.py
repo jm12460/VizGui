@@ -4,8 +4,7 @@ import os
 from PySide6.QtCore import Qt, QTimer, QDir, QModelIndex, QObject, QSize, Signal
 from PySide6.QtGui import QPixmap, QImage, QPainter, QColor
 from PySide6.QtWidgets import (
-    QWidget, QMainWindow, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QGridLayout,
-    QFrame, QTreeView, QSplitter, QSizePolicy, QFileSystemModel, QProgressBar, QComboBox,
+    QWidget, QMainWindow, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QFrame, QTreeView, QSplitter, QFileSystemModel, QProgressBar, QComboBox,
     QDialog, QDialogButtonBox, QMessageBox, QCheckBox, QListWidget, QListWidgetItem, QMenu,
     QLineEdit, QStackedWidget, QApplication,
 )
@@ -29,7 +28,7 @@ from .remote import RemotePanel
 from .remote_tree import RemoteMediaTree
 from .library import LibraryView, LocalProvider, ServerProvider
 from .icons import ThemedIconProvider
-from .dialogs import SetupDialog, SmbDialog
+from .dialogs import SetupDialog
 
 
 def qr_pixmap(data, box=8, border=3):
@@ -1276,9 +1275,6 @@ class MainWindow(QMainWindow):
             self.source_box.addItem((s.get("name") or s.get("path", "?")) + tag, s)
         self.source_box.blockSignals(False)
         self._source_changed(self.source_box.currentIndex())
-
-    def _refresh_remote_enabled(self):
-        self._render()   # remote gating + TV pill are part of the full render
 
     def _fit_to_screen(self):
         """Open no larger than the screen: on a small or high-scale display the
