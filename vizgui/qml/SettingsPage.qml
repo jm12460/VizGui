@@ -114,26 +114,48 @@ Item {
             Layout.fillWidth: true
             spacing: 2
             Text { Layout.fillWidth: true; text: r.title; wrapMode: Text.WordWrap; color: Theme.text
-                   font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Bold }
+                   font.family: Theme.font; font.pixelSize: 15; font.weight: Font.DemiBold }
             Text { Layout.fillWidth: true; visible: r.detail !== ""; text: r.detail; wrapMode: Text.WordWrap
                    color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
         }
         // A layout, so hidden controls take no space (an Item's childrenRect counts them).
         RowLayout { id: holder; spacing: 8 }
     }
+    // A card per section: an icon and a large heading over a hairline, then
+    // its options, indented to line up with the heading text.
     component Section: Glass {
         id: s
         property string title
+        property string glyph: "settings"
         default property alias rows: body.data
         Layout.fillWidth: true
-        implicitHeight: body.implicitHeight + 40
+        implicitHeight: header.implicitHeight + body.implicitHeight + 58
+        RowLayout {
+            id: header
+            anchors.top: parent.top; anchors.topMargin: 20
+            anchors.left: parent.left; anchors.leftMargin: 22
+            anchors.right: parent.right; anchors.rightMargin: 22
+            spacing: 12
+            Rectangle {
+                width: 34; height: 34; radius: 10
+                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                Icon { anchors.centerIn: parent; name: s.glyph; size: 18; color: Theme.accentSoft }
+            }
+            Text { Layout.fillWidth: true; text: s.title; color: Theme.text; font.family: Theme.font
+                   font.pixelSize: 22; font.weight: Font.ExtraBold }
+        }
+        Rectangle {
+            id: rule
+            anchors.top: header.bottom; anchors.topMargin: 14
+            anchors.left: parent.left; anchors.right: parent.right
+            height: 1; color: Qt.rgba(1, 1, 1, 0.08)
+        }
         ColumnLayout {
             id: body
-            anchors.fill: parent
-            anchors.margins: 20
-            anchors.leftMargin: 22; anchors.rightMargin: 22
+            anchors.top: rule.bottom; anchors.topMargin: 16
+            anchors.left: parent.left; anchors.leftMargin: 22 + 34 + 12
+            anchors.right: parent.right; anchors.rightMargin: 22
             spacing: 14
-            Text { text: s.title; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
         }
     }
     component Divider: Rectangle { Layout.fillWidth: true; height: 1; color: Qt.rgba(1, 1, 1, 0.08) }
@@ -145,6 +167,7 @@ Item {
 
         Section {
             id: tvs
+            glyph: "tv"
             title: "TVs"
             TvList { Layout.fillWidth: true }
             Divider {}
@@ -157,6 +180,7 @@ Item {
 
         Section {
             id: sources
+            glyph: "folder"
             title: "Media sources"
             FolderList {
                 visible: !settings.connected
@@ -182,6 +206,7 @@ Item {
 
         Section {
             id: server
+            glyph: "remote"
             title: "Server and phone"
             Row_ {
                 title: settings.where
@@ -268,6 +293,7 @@ Item {
 
         Section {
             id: playbackSection
+            glyph: "play"
             title: "Playback"
             Row_ { title: "Play the next episode automatically"; detail: "Starts the next one when an episode ends"
                    Toggle { checked: playback.autoNext; label: "Autoplay next episode"; onToggled: playback.setAutoNext(checked) } }
@@ -275,6 +301,7 @@ Item {
 
         Section {
             id: librarySection
+            glyph: "layers"
             title: "Library"
             Row_ {
                 title: "Posters and show details from TMDB"
@@ -291,6 +318,7 @@ Item {
 
         Section {
             id: appearance
+            glyph: "sun"
             title: "Appearance"
             Row_ { title: "Glass effects"; detail: "Soft glow and see-through panels. Turn off on slower computers."
                    Toggle { checked: Theme.glass; label: "Glass effects"; onToggled: appState.setGlass(checked) } }
@@ -323,6 +351,7 @@ Item {
 
         Section {
             id: about
+            glyph: "info"
             Layout.bottomMargin: 24
             title: "About"
             Row_ {
