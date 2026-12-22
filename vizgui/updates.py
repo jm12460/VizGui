@@ -2,7 +2,7 @@
 
 One unauthenticated request for the latest release's public details, at most
 once a day; nothing about the user is sent beyond a "VizGui/<version>"
-User-Agent. Desktops can turn it off in Setup → Appearance; a headless server
+User-Agent. Desktops can turn it off in Settings → About; a headless server
 with "updates": {"check": false} in config.json. The last answer is kept in
 the cache folder so restarts don't ask again.
 """
@@ -229,7 +229,8 @@ def restart_server_if_idle():
             state = ""
         if str(state).upper() in ("PLAYING", "PAUSED", "BUFFERING"):
             return ("The background server is playing, so it keeps the old version "
-                    "until it restarts (Setup → Server → Restart).")
+                    "until it restarts (Settings → Server and phone → Background server → "
+                    "Restart).")
         ok, detail = service.control("restart")
         return "" if ok else f"Could not restart the background server: {detail}"
     except Exception as exc:

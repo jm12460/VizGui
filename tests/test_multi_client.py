@@ -612,7 +612,7 @@ def test_remote_administration_needs_the_admin_code(session, tls, tmp_path, monk
             remote.manage_sources(identity, "list")
         # No code exists until someone looks on the server machine.
         missing = remote.secure_pair("admin", "0000-0000")
-        assert missing["ok"] is False and "Setup → Server" in missing["error"]
+        assert missing["ok"] is False and "Admin code on the server machine" in missing["error"]
         local = source_admin.request("127.0.0.1", identity, "admin_code_get")
         code = local["code"]
         assert local["ok"] and len(code) == 9

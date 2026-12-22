@@ -158,7 +158,7 @@ nav .ico{display:block;width:56px;margin:0 auto 3px;padding:4px 0;border-radius:
 
 <div id="login" class="overlay"><div style="margin:auto;text-align:center">
  <h2>Pair this phone</h2>
- <p id="loginhelp">Scan the QR, or enter the pairing PIN — both are in ⚙ Setup → Phone remote in the VizGui app.</p>
+ <p id="loginhelp">Scan the QR, or enter the pairing PIN — both are in the VizGui app on the computer: ⚙ Settings → Server and phone → Pair a phone.</p>
  <input id="pinin" type="tel" inputmode="numeric" maxlength="6" placeholder="------" aria-label="Pairing PIN" autocomplete="one-time-code">
  <div><button id="pairbtn" class="ac" onclick="pair()">Connect</button></div><div id="pinmsg" role="alert"></div>
 </div></div>
@@ -312,8 +312,8 @@ function $(id){return document.getElementById(id);}
    the page is hidden, and back off while VizGui is unreachable. */
 const POLL_MS=1500, LOST_AFTER=3, BACKOFF_MS=[3000,5000,10000], REQUEST_MS=6000;
 const NET_MSG="Can't reach VizGui. Make sure its computer is on and this phone is on the same Wi\u2011Fi. Retrying\u2026";
-const LOGIN_FIRST='Scan the QR, or enter the pairing PIN \u2014 both are in \u2699 Setup \u2192 Phone remote in the VizGui app.';
-const LOGIN_EXPIRED="This phone isn't paired any more (its pairing was removed or replaced). Enter the current PIN from \u2699 Setup \u2192 Phone remote in the VizGui app, or scan its QR again.";
+const LOGIN_FIRST='Scan the QR, or enter the pairing PIN \u2014 both are in the VizGui app on the computer: \u2699 Settings \u2192 Server and phone \u2192 Pair a phone.';
+const LOGIN_EXPIRED="This phone isn't paired any more (its pairing was removed or replaced). Enter the current PIN from \u2699 Settings \u2192 Server and phone \u2192 Pair a phone in the VizGui app, or scan its QR again.";
 let fails=0, lost=false, authLost=false, loopGen=0, pollTimer=null, toastT=null;
 function showLogin(expired){$('loginhelp').textContent=expired?LOGIN_EXPIRED:LOGIN_FIRST;$('login').classList.add('on');}
 function hideLogin(){$('login').classList.remove('on');}
@@ -371,7 +371,7 @@ async function pairWith(pin){const msg=$('pinmsg'),btn=$('pairbtn');pin=String(p
  if(d.ok){TOKEN=d.token;try{localStorage.setItem('viztoken',TOKEN);}catch(e){}msg.textContent='';hideLogin();setLost(false);startPolling();return;}
  showLogin(authLost);
  msg.textContent=d.locked?'Too many tries \u2014 wait '+Math.max(1,Math.ceil((d.retry_after||60)/60))+' min, or tap New PIN & QR in the app.':
-  (d.used&&d.error)||(r.status>=500?"VizGui couldn't pair right now. Try again in a moment.":'Wrong PIN. Check \u2699 Setup \u2192 Phone remote in VizGui and try again.');}
+  (d.used&&d.error)||(r.status>=500?"VizGui couldn't pair right now. Try again in a moment.":'Wrong PIN. Check \u2699 Settings \u2192 Server and phone \u2192 Pair a phone in VizGui and try again.');}
 function key(c){cmd({kind:'key',cmd:c});}
 function tr(a){cmd({kind:'transport',action:a});}
 function setTarget(i){cmd({kind:'target',index:+i});}
@@ -562,7 +562,7 @@ function itemPct(it){const n=it.kind==='show'?it.next:it;return n&&n.dur&&n.pos?
 function section(title,cls,tiles){if(!tiles.length)return null;const f=document.createDocumentFragment();
  const h=document.createElement('div');h.className='lsec';h.textContent=title;f.appendChild(h);
  const g=document.createElement('div');g.className=cls;tiles.forEach(t=>g.appendChild(t));f.appendChild(g);return f;}
-const NO_FOLDERS='No media folders yet. Add one on the computer: VizGui \u2192 \u2699 Setup \u2192 Sources.';
+const NO_FOLDERS='No media folders yet. Add one on the computer: VizGui \u2192 \u2699 Settings \u2192 Media sources.';
 function renderLibrary(){const body=$('lbody');body.replaceChildren();if(!LIB)return;
  const q=$('lsearch').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
  const src=$('lsrc').value;
@@ -574,7 +574,7 @@ function renderLibrary(){const body=$('lbody');body.replaceChildren();if(!LIB)re
  for(const sec of [section('Continue watching','lrow',cont),section('Shows','lgrid',shows),section('Movies','lgrid',movies)])if(sec)body.appendChild(sec);
  if(!body.children.length&&LIB.scanning&&!q.length)return;   // first scan: titles appear as they're found
  if(!body.children.length)body.appendChild(msgDiv(q.length?'No matches.':(LIB.sources||[]).length?
-  'No videos found yet. Add a media folder on the computer (VizGui \u2192 \u2699 Setup \u2192 Sources), or copy videos in and tap \u27f3 to rescan.':NO_FOLDERS));}
+  'No videos found yet. Add a media folder on the computer (VizGui \u2192 \u2699 Settings \u2192 Media sources), or copy videos in and tap \u27f3 to rescan.':NO_FOLDERS));}
 function playItem(path,resume,name){closeDetail();
  if($('playmode').value==='phone'){tab('browse');castFile(path,name);return;}
  cmd({kind:'cast',path:path,resume:resume||0});setTimeout(poll,400);tab('remote');}
