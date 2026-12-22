@@ -51,6 +51,49 @@ Glass {
         opacity: enabled ? 1 : 0.5
     }
 
+    component RockerHalf: AbstractButton {
+        id: half
+        property string glyph
+        property string key
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        enabled: playback.volumeKeys
+        hoverEnabled: true
+        onClicked: playback.sendKey(key)
+        background: Rectangle { radius: 16; color: half.hovered ? Theme.hover : "transparent" }
+        contentItem: Item { Icon { anchors.centerIn: parent; name: half.glyph; size: 18 } }
+    }
+
+    // Volume − / + joined into one rocker, split by a hairline.
+    component Rocker: Rectangle {
+        id: rocker
+        property bool vertical: false
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.preferredWidth: 1
+        implicitHeight: 54
+        radius: 16
+        color: Theme.subtle
+        opacity: playback.volumeKeys ? 1 : 0.5
+        GridLayout {
+            anchors.fill: parent
+            columns: rocker.vertical ? 1 : 3
+            rowSpacing: 0; columnSpacing: 0
+            RockerHalf { glyph: rocker.vertical ? "plus" : "minus"; key: rocker.vertical ? "volup" : "voldown"
+                   Accessible.name: rocker.vertical ? "Volume up" : "Volume down" }
+            Item {
+                Layout.preferredWidth: rocker.vertical ? -1 : volText.implicitWidth + 8
+                Layout.preferredHeight: rocker.vertical ? 18 : -1
+                Layout.fillWidth: rocker.vertical
+                Rectangle { visible: rocker.vertical; anchors.centerIn: parent; width: parent.width - 20; height: 1; color: Theme.panelBorder }
+                Text { id: volText; visible: !rocker.vertical; anchors.centerIn: parent; text: "Volume"; color: Theme.textDim
+                       font.family: Theme.font; font.pixelSize: 12; font.weight: Font.DemiBold }
+            }
+            RockerHalf { glyph: rocker.vertical ? "minus" : "plus"; key: rocker.vertical ? "voldown" : "volup"
+                   Accessible.name: rocker.vertical ? "Volume down" : "Volume up" }
+        }
+    }
+
     ColumnLayout {
         id: column
         anchors.fill: parent
@@ -102,22 +145,31 @@ Glass {
             }
         }
 
-        // One even grid: every tile the same width, whatever its label.
+        // Open: an even grid with a tall volume rocker, like a TV remote.
         GridLayout {
+            visible: panel.open
             Layout.fillWidth: true
             columns: 3
             columnSpacing: 8
             rowSpacing: 8
-            Tile { visible: panel.open; text: "Back"; glyph: "undo"; key: "back" }
-            Tile { visible: panel.open; text: "Home"; glyph: "home"; key: "home" }
-            Tile { visible: panel.open; text: "Menu"; glyph: "menu"; key: "menu" }
-            Tile { visible: panel.open; text: "Input"; glyph: "input"; key: "input" }
-            Tile { visible: panel.open; text: "Exit"; glyph: "exit"; key: "exit" }
-            Tile { visible: panel.open; text: "Info"; glyph: "info"; key: "info" }
-            // Volume works through a Cast receiver too, without TV pairing.
-            Tile { text: "Vol −"; glyph: "minus"; key: "voldown"; enabled: playback.volumeKeys; Accessible.name: "Volume down" }
+            Tile { text: "Back"; glyph: "undo"; key: "back" }
+            Tile { text: "Home"; glyph: "home"; key: "home" }
+            Tile { text: "Menu"; glyph: "menu"; key: "menu" }
+            Rocker { vertical: true; Layout.rowSpan: 2 }
+            Tile { text: "Input"; glyph: "input"; key: "input" }
+            Tile { text: "Exit"; glyph: "exit"; key: "exit" }
             Tile { text: "Mute"; glyph: "mute"; key: "mute"; enabled: playback.volumeKeys }
-            Tile { text: "Vol +"; glyph: "plus"; key: "volup"; enabled: playback.volumeKeys; Accessible.name: "Volume up" }
+            Tile { text: "Info"; glyph: "info"; key: "info" }
+        }
+
+        // Collapsed: just volume, as a side-by-side rocker, and Mute.
+        // Volume works through a Cast receiver too, without TV pairing.
+        RowLayout {
+            visible: !panel.open
+            Layout.fillWidth: true
+            spacing: 8
+            Rocker { Layout.preferredWidth: 2 }
+            Tile { text: "Mute"; glyph: "mute"; key: "mute"; enabled: playback.volumeKeys }
         }
 
         Text {
