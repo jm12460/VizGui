@@ -506,3 +506,23 @@ def test_open_show_gets_its_tint():
     model = qlib.LibraryModel(provider, run=sync)
     model.openShow("k")
     assert 200 < QColor(model.currentShow["tint"]).hslHue() < 240
+
+
+def test_movie_page_shapes():
+    page = qlib.movie_page({"key": "m", "title": "Office Space", "year": 1999, "path": "/m/os.mkv",
+                            "pos": 1107, "dur": 0, "finished": False, "size": 3670016000,
+                            "media": {"duration": 5355, "codec": "h264", "width": 3840, "height": 2076,
+                                      "audio": ["eng (5.1)"], "subtitles": 0}})
+    assert page["chips"] == ["4K · H.264", "English 5.1", "3.4 GB"]
+    assert page["length"] == "1 h 29 min" and page["resume"] == 1107
+    done = qlib.movie_page({"key": "m", "title": "x", "pos": 5300, "finished": True, "media": {"duration": 5355}})
+    assert done["state"] == "Watched" and done["resume"] == 0 and done["progress"] == 1.0
+    nearly = qlib.movie_page({"key": "m", "title": "x", "pos": 5330, "media": {"duration": 5355}})
+    assert nearly["resume"] == 0                         # under a minute left: start over
+
+
+def test_audio_chip_drops_the_release_title():
+    assert qlib.audio_chip("eng  ·  GalaxyRG - Office.Space.1999.2160p.WEBRip-GalaxyRG (5.1)") == "English 5.1"
+    assert qlib.audio_chip("jpn (stereo)") == "Japanese stereo"
+    assert qlib.audio_chip("Audio 1") == "Audio 1"
+    assert qlib.audio_chip("") == "Audio"

@@ -6,6 +6,7 @@ import "."
 Flickable {
     id: page
     signal openShow(string key)
+    signal openMovie(string key)
     signal openNowPlaying()
     contentHeight: column.implicitHeight
     clip: true
@@ -51,8 +52,9 @@ Flickable {
                 spacing: 12
                 PillButton { text: "Resume"; glyph: "play"; primary: true; pillHeight: 52
                              onClicked: { playback.play(page.hero.path, page.hero.resume); page.openNowPlaying() } }
-                PillButton { visible: page.hero && page.hero.kind === "show"; text: "All episodes"; pillHeight: 52
-                             onClicked: page.openShow(page.hero.key) }
+                PillButton { visible: !!page.hero; pillHeight: 52
+                             text: page.hero && page.hero.kind === "show" ? "All episodes" : "Details"
+                             onClicked: page.hero.kind === "show" ? page.openShow(page.hero.key) : page.openMovie(page.hero.key) }
             }
         }
 
@@ -96,8 +98,7 @@ Flickable {
                 height: ListView.view.height
                 hoverEnabled: true
                 Accessible.name: modelData.title
-                onClicked: modelData.kind === "show" ? page.openShow(modelData.key)
-                                                     : (playback.play(modelData.path, modelData.resume), page.openNowPlaying())
+                onClicked: modelData.kind === "show" ? page.openShow(modelData.key) : page.openMovie(modelData.key)
                 contentItem: ColumnLayout {
                     spacing: 8
                     Poster {

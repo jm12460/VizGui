@@ -188,6 +188,9 @@ class _WebHandler(BaseHTTPRequestHandler):
         if u.path == "/api/library/show":
             q = urllib.parse.parse_qs(u.query)
             return self._json(web_library_show(q.get("key", [""])[0]))
+        if u.path == "/api/library/movie":
+            q = urllib.parse.parse_qs(u.query)
+            return self._json(web_library_movie(q.get("key", [""])[0]))
         if u.path == "/api/art":
             q = urllib.parse.parse_qs(u.query)
             return self._art(q.get("key", [""])[0])
@@ -596,6 +599,51 @@ def web_library_show(key):
         data["folder_rel"] = _folder_rel(src, item.get("folder"))
         _episode_names(key, data)
     return data
+
+
+def web_library_movie(key):
+    """A movie's page: title and description (TMDB, when known), progress,
+    where it is, and what the file is (length, picture, audio, subtitles),
+    read with one ffprobe of the file."""
+    if not artwork.valid_key(key):
+        return {"ok": False, "error": "Movie not found"}
+    data = LIBRARY.movie(key)
+    if not data.get("ok"):
+        return data
+    data["title"] = artwork.display_title(data)
+    data["overview"] = artwork.meta(key).get("overview", "")
+    names = _source_names()
+    src = data.get("src")
+    data["source"] = names[src]["name"] if isinstance(src, int) and 0 <= src < len(names) else ""
+    data["folder_rel"] = _folder_rel(src, data.pop("folder", None))
+    path = data.get("path") or ""
+    data["file"] = os.path.basename(path)
+    try:
+        data["size"] = os.path.getsize(path)
+    except OSError:
+        data["size"] = None
+    data["media"] = _media_facts(path)
+    return data
+
+
+def _media_facts(path):
+    """Length, picture and tracks of a file, for showing (not for playback
+    decisions). Empty when ffprobe can't read it."""
+    from .probe import probe_with_profile
+    try:
+        found = probe_with_profile(path)
+    except Exception:                          # noqa: BLE001 - details are optional
+        return {}
+    tracks, profile = found.get("tracks") or {}, found.get("profile")
+    facts = {"duration": tracks.get("duration") or 0,
+             "audio": [a.get("label") or a.get("lang") or "" for a in tracks.get("audio") or []
+                       if isinstance(a, dict)],
+             "subtitles": len(tracks.get("subs") or [])}
+    if profile is not None:
+        facts.update(codec=profile.video_codec or "", width=profile.width or 0,
+                     height=profile.height or 0, hdr=bool(profile.hdr),
+                     audio_codec=profile.audio_codec or "")
+    return facts
 
 
 def _episode_names(key, data):

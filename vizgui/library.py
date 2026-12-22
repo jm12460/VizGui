@@ -1067,6 +1067,16 @@ class Library:
         return {"ok": True, "continue": cont[:continue_limit], "shows": shows,
                 "movies": movies, "errors": errors, **self.status()}
 
+    def movie(self, key):
+        """Movie detail: the summary (progress included) plus where it is."""
+        it = self.item(key)
+        if not it or it["kind"] != "movie":
+            return {"ok": False, "error": "Movie not found"}
+        out = _movie_summary(it, self._load_history())
+        out["folder"] = it.get("folder")
+        out["ok"] = True
+        return out
+
     def show(self, key):
         """Show detail with seasons, per-episode progress and next-up."""
         it = self.item(key)

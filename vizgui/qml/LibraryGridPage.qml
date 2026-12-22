@@ -9,6 +9,7 @@ Flickable {
     id: page
     signal openNowPlaying()
     signal openShow(string key)
+    signal openMovie(string key)
     property string heading: "Movies"
     property string noun: "movie"
     property string emptyText: "No movies yet. Add a movies folder in Settings."
@@ -100,9 +101,8 @@ Flickable {
                     hoverEnabled: true
                     Accessible.name: modelData.title
                     onClicked: {
-                        if (modelData.kind === "show") { page.openShow(modelData.key); return }
-                        playback.play(modelData.path, modelData.resume)
-                        page.openNowPlaying()
+                        if (modelData.kind === "show") page.openShow(modelData.key)
+                        else page.openMovie(modelData.key)
                     }
                     contentItem: ColumnLayout {
                         spacing: 8

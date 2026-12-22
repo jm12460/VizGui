@@ -13,7 +13,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   page with seasons and episode frames, Now playing with its controls across
   the window, Files, Search (Ctrl+F) and Settings, with the TV remote, a
   status card and Up next always beside them and a full-width player bar.
-  Titles read "King of the Hill · S5 E5", never the file name. It works with
+  Titles read "King of the Hill · S5 E5", never the file name. A movie opens
+  its own page (description, length, picture and audio, Resume / Play from
+  the start / Open folder) like a show. It works with
   a VizGui server or on its own, and the classic window stays the default.
   - Settings finds and adds TVs, pairs a Vizio's remote keys, renames and
     removes TVs, adds and removes media folders, and shows the phone

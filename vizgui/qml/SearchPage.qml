@@ -8,6 +8,7 @@ import "."
 Flickable {
     id: page
     signal openShow(string key)
+    signal openMovie(string key)
     signal openFolder(int source, string folder)
     signal openNowPlaying()
     contentHeight: column.implicitHeight
@@ -129,7 +130,7 @@ Flickable {
                 delegate: Hit {
                     required property var modelData
                     title: modelData.title; detail: modelData.subtitle || ""
-                    onClicked: { playback.play(modelData.path, modelData.resume); page.openNowPlaying() }
+                    onClicked: page.openMovie(modelData.key)
                 }
             }
         }

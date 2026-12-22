@@ -830,3 +830,21 @@ def test_show_detail_says_where_its_folder_is(media):
         show = next(s for s in webremote.web_library()["shows"] if s["title"] == "Show A")
         detail = webremote.web_library_show(show["key"])
     assert detail["folder_rel"] == os.path.join("TV", "Show A 2010 Complete")
+
+
+def test_movie_detail_api(lib_server):
+    base, _ = lib_server
+    with get(base + "/api/library") as r:
+        movie = next(m for m in json.load(r)["movies"] if m["title"] == "Big Movie")
+    with mock.patch.object(webremote, "_media_facts", lambda path: {"duration": 6000}):
+        with get(base + "/api/library/movie?key=" + movie["key"]) as r:
+            detail = json.load(r)
+    assert detail["ok"] and detail["title"] == "Big Movie" and detail["year"] == 1999
+    assert detail["file"] == "Big.Movie.1999.1080p.mkv" and detail["size"] == 50
+    assert detail["media"] == {"duration": 6000}
+    for bad in ("../../etc", "ffffffffffffffff"):
+        with get(base + "/api/library/movie?key=" + bad) as r:
+            assert json.load(r)["ok"] is False
+    with pytest.raises(urllib.error.HTTPError) as err:
+        get(base + "/api/library/movie?key=" + movie["key"], token="wrong")
+    assert err.value.code == 401

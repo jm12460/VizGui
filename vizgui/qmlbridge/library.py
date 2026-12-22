@@ -152,6 +152,67 @@ def dominant_tint(image, fallback=""):
     return QColor.fromHslF(max(h, 0.0), min(0.68, max(s, 0.5)), 0.40).name()
 
 
+def _picture(media):
+    """'4K · H.264 · HDR' style summary of a file's picture."""
+    width, height = media.get("width") or 0, media.get("height") or 0
+    size = ("4K" if width >= 3200 or height >= 1800 else "1080p" if height >= 1000 or width >= 1800
+            else "720p" if height >= 700 or width >= 1200 else f"{height}p" if height else "")
+    codec = {"h264": "H.264", "hevc": "HEVC", "av1": "AV1", "vp9": "VP9",
+             "mpeg4": "MPEG-4", "mpeg2video": "MPEG-2"}.get(media.get("codec") or "",
+                                                           (media.get("codec") or "").upper())
+    return " · ".join(p for p in (size, codec, "HDR" if media.get("hdr") else "") if p)
+
+
+_LANGS = {"eng": "English", "en": "English", "spa": "Spanish", "es": "Spanish", "fre": "French",
+          "fra": "French", "fr": "French", "ger": "German", "deu": "German", "de": "German",
+          "ita": "Italian", "it": "Italian", "jpn": "Japanese", "ja": "Japanese", "por": "Portuguese",
+          "rus": "Russian", "kor": "Korean", "chi": "Chinese", "zho": "Chinese"}
+
+
+def audio_chip(label):
+    """'eng  ·  GalaxyRG - Office.Space…(5.1)' -> 'English 5.1': the language
+    and channel layout, without the release's own track title."""
+    import re
+    layout = re.search(r"\((mono|stereo|5\.1|7\.1)\)\s*$", label or "")
+    first = (label or "").split("  ·  ")[0].strip()
+    first = re.sub(r"\s*\((mono|stereo|5\.1|7\.1)\)\s*$", "", first)
+    name = _LANGS.get(first.lower(), first if len(first) <= 20 else "")
+    return " ".join(p for p in (name, layout.group(1) if layout else "") if p) or "Audio"
+
+
+def movie_page(data):
+    """A library movie detail, shaped for the movie page."""
+    from .files import size_text
+    media = data.get("media") or {}
+    duration = int(media.get("duration") or data.get("dur") or 0)
+    pos = int(data.get("pos") or 0)
+    finished = bool(data.get("finished"))
+    left = duration - pos if duration else 0
+    if finished:
+        state = "Watched"
+    elif pos and left > 60:
+        state = f"{fmt_time(left)} left"
+    else:
+        state = ""
+    audio = [a for a in media.get("audio") or [] if a]
+    chips = [c for c in (_picture(media),
+                         (audio_chip(audio[0]) if len(audio) == 1 else f"{len(audio)} audio tracks")
+                         if audio else "",
+                         f"{media['subtitles']} subtitle{'s' if media['subtitles'] != 1 else ''}"
+                         if media.get("subtitles") else "",
+                         size_text(data.get("size"))) if c]
+    return {"key": data.get("key", ""), "title": data.get("title", ""),
+            "year": data.get("year") or 0, "overview": data.get("overview", ""),
+            "source": data.get("source", ""), "art": _art(data.get("key")),
+            "path": data.get("path", ""), "file": data.get("file", ""),
+            "length": f"{duration // 3600} h {duration % 3600 // 60} min" if duration >= 3600
+            else f"{duration // 60} min" if duration else "",
+            "resume": pos if pos and not finished and left > 60 else 0,
+            "progress": 1.0 if finished else _pct(pos, duration), "state": state,
+            "chips": chips, "src": data.get("src") if isinstance(data.get("src"), int) else -1,
+            "folderRel": data.get("folder_rel")}
+
+
 class LibraryModel(QObject):
     changed = Signal()
     showChanged = Signal()
@@ -166,6 +227,8 @@ class LibraryModel(QObject):
         self._data = {"continue": [], "shows": [], "movies": [], "sources": []}
         self._show = {}
         self._show_seq = 0
+        self._movie = {}
+        self._movie_seq = 0
         self._error = ""
 
     def _get(name):                      # noqa: N805 - property factory
@@ -180,6 +243,8 @@ class LibraryModel(QObject):
     error = Property(str, lambda self: self._error, notify=changed)
     greetingText = Property(str, lambda self: greeting(self._clock().hour), notify=changed)
     currentShow = Property("QVariantMap", lambda self: self._show, notify=showChanged)
+    movieChanged = Signal()
+    currentMovie = Property("QVariantMap", lambda self: self._movie, notify=movieChanged)
 
     @Slot()
     def refresh(self):
@@ -245,6 +310,52 @@ class LibraryModel(QObject):
             if os.path.basename(ep["path"]) == name:
                 return episodes[i + 1:i + 1 + count]
         return []
+
+    @Slot(str)
+    def openMovie(self, key):
+        """Load a movie's page (its file is probed, so it's async). Until it
+        arrives the page shows what the grid already knew."""
+        self._movie_seq += 1
+        seq = self._movie_seq
+        known = next((m for m in self._data.get("movies", []) if m.get("key") == key), {})
+        self._movie = {"key": key, "title": known.get("title", ""), "year": known.get("year") or 0,
+                       "art": known.get("art", ""), "path": known.get("path", ""),
+                       "resume": known.get("resume", 0), "progress": known.get("progress", 0.0),
+                       "chips": [], "loading": True}
+        self.movieChanged.emit()
+        provider = self._provider
+
+        def done(result):
+            if seq != self._movie_seq:
+                return
+            if isinstance(result, dict) and result.get("ok"):
+                self._movie = movie_page(result)
+                self._tint_movie(seq, key)
+            else:
+                self._movie = dict(self._movie, loading=False)
+                self.problem.emit((result or {}).get("error", "Movie not found")
+                                  if isinstance(result, dict) else "Movie not found")
+            self.movieChanged.emit()
+        self._run(lambda: provider.movie(key), done)
+
+    def _tint_movie(self, seq, key):
+        provider = self._provider
+
+        def work():
+            try:
+                data = provider.art(key)
+            except Exception:                      # noqa: BLE001 - no tint is fine
+                return ""
+            image = QImage()
+            if data:
+                image.loadFromData(data)
+            return dominant_tint(image)
+
+        def done(tint):
+            if seq == self._movie_seq and isinstance(tint, str) and tint:
+                self._movie = dict(self._movie, tint=tint)
+                self.movieChanged.emit()
+        self._run(work, done)
 
     @Slot(str)
     def openShow(self, key):

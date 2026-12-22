@@ -13,7 +13,7 @@ from vizgui import app as vizapp
 from vizgui.qmlbridge.app import QmlInterface
 from vizgui.qmlbridge.backend import Backend
 
-PAGES = ["home", "shows", "show", "movies", "files", "search", "settings", "nowplaying"]
+PAGES = ["home", "shows", "show", "movies", "movie", "files", "search", "settings", "nowplaying"]
 
 
 def settle(ms=50):
@@ -40,6 +40,14 @@ class Provider:
 
     def show(self, key):
         return SHOW
+
+    def movie(self, key):
+        return {"ok": True, "key": "m1", "kind": "movie", "title": "Alien", "year": 1979,
+                "path": "/m/Alien.mkv", "pos": 600, "dur": 7000, "finished": False, "src": 0,
+                "source": "media", "overview": "In space, no one can hear you scream.",
+                "folder_rel": "Movies/Alien (1979)", "file": "Alien.mkv", "size": 8 << 30,
+                "media": {"duration": 7020, "codec": "hevc", "width": 3840, "height": 2160, "hdr": True,
+                          "audio": ["eng (5.1)", "eng · Commentary (stereo)"], "subtitles": 2}}
 
     def art(self, key):
         return None
@@ -291,3 +299,19 @@ def test_no_first_run_by_default(interface):
     from PySide6.QtCore import QObject
     ui, root, _ = interface
     assert ui.state.firstRun is False and root.findChild(QObject, "firstRun") is None
+
+
+def test_movie_opens_its_page_and_back_returns(interface):
+    """Clicking a movie used to start it; it now opens its page, like a show."""
+    ui, root, warnings = interface
+    call(root, "go", "movies")
+    call(root, "openMovie", "m1")
+    settle(200)
+    assert root.property("page") == "movie"
+    movie = ui.library.currentMovie
+    assert movie["title"] == "Alien" and movie["overview"].startswith("In space")
+    assert movie["chips"] == ["4K · HEVC · HDR", "2 audio tracks", "2 subtitles", "8.0 GB"]
+    assert movie["length"] == "1 h 57 min" and movie["resume"] == 600 and movie["state"] == "1:47:00 left"
+    assert ui.backend.sent == []                       # opening doesn't play
+    call(root, "back")
+    assert root.property("page") == "movies" and warnings == []

@@ -49,6 +49,10 @@ class LocalProvider:
         from ..webremote import web_library_show
         return web_library_show(key)
 
+    def movie(self, key):
+        from ..webremote import web_library_movie
+        return web_library_movie(key)
+
     def art(self, key):
         from .. import artwork
         from ..library import LIBRARY
@@ -102,6 +106,9 @@ class ServerProvider:
 
     def show(self, key):
         return self.client.library_show(key)
+
+    def movie(self, key):
+        return self.client.library_movie(key)
 
     def art(self, key):
         return self.client.art(key)
