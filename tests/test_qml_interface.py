@@ -168,9 +168,9 @@ def test_remote_has_every_classic_key_and_the_bar_has_stop(interface):
     from PySide6.QtCore import QObject
     ui, root, warnings = interface
     names = {o.property("text") for o in root.findChildren(QObject) if o.property("key")}
-    assert {"Back", "Home", "Menu", "Input", "Exit", "Info"} <= names
+    assert {"Back", "Home", "Menu", "Input", "Exit", "Info", "Vol −", "Mute", "Vol +"} <= names
     tips = {o.property("tip") for o in root.findChildren(QObject) if o.property("glyph")}
-    assert {"Mute", "Stop", "Volume up", "Volume down"} <= tips and warnings == []
+    assert "Stop" in tips and warnings == []
 
 
 def _toggle(root, label):

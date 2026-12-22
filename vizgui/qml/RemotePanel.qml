@@ -35,6 +35,7 @@ Glass {
         property string glyph
         property string key
         Layout.fillWidth: true
+        Layout.preferredWidth: 1          // equal shares of the row
         implicitHeight: 54
         enabled: playback.tvKeys
         hoverEnabled: true
@@ -101,35 +102,22 @@ Glass {
             }
         }
 
-        RowLayout {
-            visible: panel.open
+        // One even grid: every tile the same width, whatever its label.
+        GridLayout {
             Layout.fillWidth: true
-            spacing: 8
-            Tile { text: "Back"; glyph: "undo"; key: "back" }
-            Tile { text: "Home"; glyph: "home"; key: "home" }
-            Tile { text: "Menu"; glyph: "menu"; key: "menu" }
-        }
-        RowLayout {
-            visible: panel.open
-            Layout.fillWidth: true
-            spacing: 8
-            Tile { text: "Input"; glyph: "input"; key: "input" }
-            Tile { text: "Exit"; glyph: "exit"; key: "exit" }
-            Tile { text: "Info"; glyph: "info"; key: "info" }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 10
-            IconButton { glyph: "minus"; tip: "Volume down"; enabled: playback.volumeKeys; onClicked: playback.sendKey("voldown") }
-            Text {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: "Volume"
-                color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12
-            }
-            IconButton { glyph: "mute"; tip: "Mute"; flat: true; enabled: playback.volumeKeys; onClicked: playback.sendKey("mute") }
-            IconButton { glyph: "plus"; tip: "Volume up"; enabled: playback.volumeKeys; onClicked: playback.sendKey("volup") }
+            columns: 3
+            columnSpacing: 8
+            rowSpacing: 8
+            Tile { visible: panel.open; text: "Back"; glyph: "undo"; key: "back" }
+            Tile { visible: panel.open; text: "Home"; glyph: "home"; key: "home" }
+            Tile { visible: panel.open; text: "Menu"; glyph: "menu"; key: "menu" }
+            Tile { visible: panel.open; text: "Input"; glyph: "input"; key: "input" }
+            Tile { visible: panel.open; text: "Exit"; glyph: "exit"; key: "exit" }
+            Tile { visible: panel.open; text: "Info"; glyph: "info"; key: "info" }
+            // Volume works through a Cast receiver too, without TV pairing.
+            Tile { text: "Vol −"; glyph: "minus"; key: "voldown"; enabled: playback.volumeKeys; Accessible.name: "Volume down" }
+            Tile { text: "Mute"; glyph: "mute"; key: "mute"; enabled: playback.volumeKeys }
+            Tile { text: "Vol +"; glyph: "plus"; key: "volup"; enabled: playback.volumeKeys; Accessible.name: "Volume up" }
         }
 
         Text {
