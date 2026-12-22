@@ -601,3 +601,80 @@ def test_library_cards_carry_their_source_and_sources_their_index():
     assert model.sources == [{"index": 0, "name": "This PC"}, {"index": 1, "name": "NAS"}]
     assert model.movies[0]["src"] == 1
     assert model.shows[0]["src"] == -1          # unknown source: only under "All sources"
+
+
+def test_buttons_follow_what_the_target_can_do():
+    airplay = describe({"capabilities": {"pause": False, "seek": False, "stop": True},
+                        "now": {"title": "a.mp4", "pos": 5, "dur": 60, "state": "PLAYING"}})
+    assert (airplay["canPause"], airplay["canSeek"], airplay["canStop"]) == (False, False, True)
+    unknown = describe({"now": {"title": "a.mkv", "pos": 5, "dur": 60, "state": "PLAYING"}})
+    assert unknown["canPause"] and unknown["canSeek"] and unknown["canStop"]
+    live = describe({"now": {"title": "a.mkv", "pos": 5, "dur": 0, "state": "PLAYING", "live": True}})
+    assert not live["canSeek"]
+
+
+def test_the_source_menu_choice_is_remembered_by_name(tmp_path):
+    store = QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat)
+    overview = {"ok": True, "continue": [], "movies": [],
+                "shows": [{"key": "a", "kind": "show", "title": "Archer", "src": 0, "next": None},
+                          {"key": "b", "kind": "show", "title": "Bluey", "src": 1, "next": None}],
+                "sources": [{"i": 0, "name": "This PC"}, {"i": 1, "name": "NAS"}]}
+    first = qlib.LibraryModel(SyncProvider(overview=overview), run=sync, store=store)
+    first.reload()
+    first.sourceFilter = 1
+    assert [s["title"] for s in first.shows] == ["Bluey"]
+    # Next start, and the NAS is now listed first: still the NAS.
+    moved = dict(overview, sources=[{"i": 0, "name": "NAS"}, {"i": 1, "name": "This PC"}],
+                 shows=[dict(overview["shows"][0], src=1), dict(overview["shows"][1], src=0)])
+    second = qlib.LibraryModel(SyncProvider(overview=moved), run=sync, store=store)
+    second.reload()
+    assert second.sourceLabel == "NAS" and [s["title"] for s in second.shows] == ["Bluey"]
+    second.sourceFilter = -1
+    third = qlib.LibraryModel(SyncProvider(overview=moved), run=sync, store=store)
+    third.reload()
+    assert third.sourceFilter == -1 and len(third.shows) == 2
+
+
+def test_text_size_and_update_notices_are_set_from_settings():
+    from vizgui import appearance
+    from vizgui.qmlbridge.settings import SCALES, SettingsModel
+    appearance.save("system", "auto")
+    appearance.set_update_check(True)
+    model = SettingsModel(FakeBackend(), setup_factory=lambda t: None, sources_factory=lambda: None)
+    assert model.scaleLabel == "System default" and not model.scaleNeedsRestart
+    model.setScale([v for v, _ in SCALES].index("1.5"))
+    assert appearance.load() == ("1.5", "auto")          # the display backend is kept
+    assert model.scaleLabel.startswith("150%") and model.scaleNeedsRestart
+    model.setScale(0)
+    assert not model.scaleNeedsRestart
+    model.setUpdateCheck(False)
+    assert appearance.update_check_enabled() is False and model.updateCheck is False
+    model.setUpdateCheck(True)
+    assert appearance.update_check_enabled() is True
+
+
+def test_phone_remote_turns_on_and_off_now(monkeypatch):
+    from vizgui import config
+    from vizgui.qmlbridge.settings import SettingsModel
+    saved = []
+    monkeypatch.setattr(config, "CFG", {"web": {"enabled": True, "port": 8950, "pin": "123456"}})
+    monkeypatch.setattr(config, "save_config", lambda cfg: saved.append(cfg["web"]["enabled"]))
+
+    class Server:
+        httpd = object()
+        def start(self): self.httpd = object(); calls.append("start")
+        def stop(self): self.httpd = None; calls.append("stop")
+    calls = []
+    backend = FakeBackend()
+    backend.mode = "standalone"
+    backend.phone, backend.phone_error = Server(), "Phone remote off: port in use"
+    model = SettingsModel(backend, setup_factory=lambda t: None, sources_factory=lambda: None)
+    model.setPhoneEnabled(False)
+    assert calls == ["stop"] and saved == [False] and model.phoneEnabled is False
+    assert config.CFG["web"]["pin"] == "123456"           # the rest of the config is kept
+    model.setPhoneEnabled(True)
+    assert calls == ["stop", "start"] and saved == [False, True] and backend.phone_error == ""
+    # Connected: the server serves the phone page; nothing changes here.
+    backend.mode = "connected"
+    model.setPhoneEnabled(False)
+    assert saved == [False, True]

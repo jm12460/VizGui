@@ -164,6 +164,15 @@ def test_one_source_menu_narrows_home_shows_and_movies(interface):
     assert warnings == []
 
 
+def test_remote_has_every_classic_key_and_the_bar_has_stop(interface):
+    from PySide6.QtCore import QObject
+    ui, root, warnings = interface
+    names = {o.property("text") for o in root.findChildren(QObject) if o.property("key")}
+    assert {"Back", "Home", "Menu", "Input", "Exit", "Info"} <= names
+    tips = {o.property("tip") for o in root.findChildren(QObject) if o.property("glyph")}
+    assert {"Mute", "Stop", "Volume up", "Volume down"} <= tips and warnings == []
+
+
 def _toggle(root, label):
     from PySide6.QtCore import QObject
     for obj in root.findChildren(QObject):

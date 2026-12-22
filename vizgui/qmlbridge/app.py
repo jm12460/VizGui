@@ -60,9 +60,11 @@ class QmlInterface(QObject):
         # The engine first: children are deleted in creation order, so QML is
         # gone before the objects its bindings read.
         self.engine = QQmlApplicationEngine(self)
+        if settings is None:
+            settings = QSettings("vizgui", "vizgui-qml")
         self.status = StatusFeed(self)
         self.playback = PlaybackModel(backend, self)
-        self.library = LibraryModel(backend.provider(), self)
+        self.library = LibraryModel(backend.provider(), self, store=settings)
         self.files = FilesModel(backend, backend.provider(), self)
         self.search = SearchModel(backend.provider(), self.library, self.files, self)
         self.settings = SettingsModel(backend, self)

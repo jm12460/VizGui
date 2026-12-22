@@ -94,6 +94,10 @@ def describe(status):
         "tvKeys": bool(status.get("tv_keys", bool(status.get("tv")))),
         "volumeKeys": status.get("volume", bool(status.get("tv"))) is True,
         "autoNext": bool(status.get("auto_next")),
+        # What the target can do (AirPlay: no pause or seek); unknown = yes.
+        "canPause": caps.get("pause", True) is not False,
+        "canSeek": caps.get("seek", True) is not False and not live,
+        "canStop": caps.get("stop", True) is not False,
         "audioTracks": [{"index": i, "label": _track_label(t, i)} for i, t in enumerate(audio)]
         if caps.get("audio_selection", True) and len(audio) > 1 else [],
         "chapters": [{"start": int(c.get("start") or 0), "label": f"{fmt_time(int(c.get('start') or 0))}  {c.get('title') or ''}".strip()}
@@ -202,6 +206,9 @@ class PlaybackModel(QObject):
     tvKeys = Property(bool, _get("tvKeys"), notify=changed)
     volumeKeys = Property(bool, _get("volumeKeys"), notify=changed)
     autoNext = Property(bool, _get("autoNext"), notify=changed)
+    canPause = Property(bool, _get("canPause"), notify=changed)
+    canSeek = Property(bool, _get("canSeek"), notify=changed)
+    canStop = Property(bool, _get("canStop"), notify=changed)
     audioTracks = Property("QVariantList", _get("audioTracks"), notify=changed)
     subtitleTracks = Property("QVariantList", _get("subtitleTracks"), notify=changed)
     chapters = Property("QVariantList", _get("chapters"), notify=changed)

@@ -98,6 +98,8 @@ Flickable {
                         text: (page.show.nextResume ? "Resume " : "Play ") + (page.show.nextLabel || "")
                         onClicked: { playback.play(page.show.nextPath, page.show.nextResume); page.openNowPlaying() }
                     }
+                    PillButton { visible: (page.show.nextResume || 0) > 0; text: "Start over"; pillHeight: 52
+                                 onClicked: { playback.play(page.show.nextPath, 0); page.openNowPlaying() } }
                     PillButton { text: "Open folder"; glyph: "folder"; pillHeight: 52; onClicked: page.openFiles() }
                     PillButton { text: "Rename"; outlined: true; pillHeight: 52; visible: !renaming.visible
                                  onClicked: renaming.visible = true }

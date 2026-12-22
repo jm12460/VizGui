@@ -7,10 +7,21 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **What the classic window had and the new one didn't**:
+  - the remote's **Input, Exit, Info** and **Mute** keys;
+  - **Stop** in the player bar;
+  - **Start over** on a show's page (the next-up episode from the beginning);
+  - an **Add a folder** button on an empty Shows or Movies page;
+  - buttons the TV can't use (pause and seeking on AirPlay, seeking a live
+    stream) are greyed out instead of answering "not supported";
+  - in Settings: **Text size**, **Phone remote on this PC** (on and off at
+    once) and **Tell me when a new version is out**, without the Setup
+    window.
 - **A source menu at the top left**: with more than one media source, pick
   All sources or one of them, and Home, Shows and Movies show only that
   source (like the classic Library's source menu). With one source it just
-  names it; in a smaller window it shrinks to its icon.
+  names it; in a smaller window it shrinks to its icon. The choice is kept
+  for the next start.
 
 ### Fixed
 - **A QML warning on Qt 6.11** (the Flatpak's runtime): the on/off switches

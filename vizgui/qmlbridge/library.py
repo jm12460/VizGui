@@ -221,9 +221,11 @@ class LibraryModel(QObject):
     showChanged = Signal()
     problem = Signal(str)
 
-    def __init__(self, provider, parent=None, clock=datetime.datetime.now, run=run_async):
+    def __init__(self, provider, parent=None, clock=datetime.datetime.now, run=run_async,
+                 store=None):
         super().__init__(parent)
         self._provider = provider
+        self._store = store              # QSettings: the source menu's choice, by name
         self._clock = clock
         self._run = run
         self._loading = False
@@ -251,7 +253,19 @@ class LibraryModel(QObject):
     def _set_source(self, index):
         if int(index) != self._source:
             self._source = int(index)
+            if self._store is not None:
+                name = next((s["name"] for s in self._data.get("sources", [])
+                             if s["index"] == self._source), "")
+                self._store.setValue("library/source", name)
             self.changed.emit()
+
+    def _restore_source(self):
+        """The saved choice, by name (indexes shift when sources change)."""
+        if self._store is None:
+            return
+        name = str(self._store.value("library/source", "") or "")
+        self._source = next((s["index"] for s in self._data.get("sources", [])
+                             if name and s["name"] == name), -1)
 
     continueItems = Property("QVariantList", _get("continue"), notify=changed)
     shows = Property("QVariantList", _get("shows"), notify=changed)
@@ -300,6 +314,7 @@ class LibraryModel(QObject):
                 "sources": [{"index": s.get("i", n), "name": s.get("name", "")}
                             for n, s in enumerate(result.get("sources") or [])],
             }
+            self._restore_source()
             for err in result.get("errors") or []:
                 self.problem.emit(str(err))
         self.changed.emit()

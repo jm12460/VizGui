@@ -186,7 +186,7 @@ the classic Setup window from Settings.
 - **Update notice:** once a day VizGui checks GitHub for a newer release (no
   personal data sent) and shows a banner; **Update** updates a git clone or
   pipx install, then VizGui asks whether to restart now or later. Turn it off
-  in Setup → Appearance (Settings → Appearance → **Display**; headless server:
+  in Settings → About (classic window: Setup → Appearance; headless server:
   `"updates": {"check": false}` in `config.json`).
 
 ### Experimental: AirPlay
@@ -257,8 +257,9 @@ the classic Setup window from Settings.
 - Stutter over Wi-Fi is usually bandwidth. Try a wired connection for the
   computer or the TV.
 
-**The window is too big for the screen, or text is too small.** Setup →
-**Appearance** (Settings → Appearance → **Display**) sets the scale. In a
+**The window is too big for the screen, or text is too small.** Settings →
+Appearance → **Text size** (classic window: Setup → Appearance) sets the scale,
+from the next start. In a
 narrow window the remote moves to a button at the bottom right.
 
 **The window feels slow.** Settings → Appearance → **Glass effects** off turns

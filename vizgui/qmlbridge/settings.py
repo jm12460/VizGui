@@ -6,6 +6,10 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from .. import __version__
 
+# Interface sizes, as in the classic Setup → Appearance (appearance.SCALES).
+SCALES = (("system", "System default"), ("1", "100% · Normal"), ("1.25", "125% · Comfortable"),
+          ("1.5", "150% · Large"), ("1.75", "175% · Extra large"), ("2", "200% · Maximum"))
+
 # The classic Setup window's tab labels.
 TABS = {"tvs": "Playback targets", "sources": "Sources", "phone": "Phone Remote",
         "server": "Server", "library": "Library", "appearance": "Appearance"}
@@ -21,6 +25,8 @@ class SettingsModel(QObject):
         self._setup_factory = setup_factory or self._classic_setup
         self._sources_factory = sources_factory or self._classic_sources
         self._open = {}
+        from ..appearance import load
+        self._start_scale = load()[0]          # the size this window started with
         backend.connectionChanged.connect(lambda _: self.changed.emit())
 
     version = Property(str, lambda self: __version__, constant=True)
@@ -37,6 +43,78 @@ class SettingsModel(QObject):
     where = Property(str, _where, notify=changed)
 
     restartRequested = Signal()
+
+    @Slot()
+    def restart(self):
+        self.restartRequested.emit()
+
+    # ── text size (applies from the next start, like the classic window) ──
+    def _scale(self):
+        from ..appearance import load
+        return load()[0]
+
+    scaleOptions = Property("QVariantList", lambda self: [
+        {"index": i, "label": label} for i, (_, label) in enumerate(SCALES)], constant=True)
+    scaleLabel = Property(str, lambda self: dict(SCALES).get(self._scale(), SCALES[0][1]), notify=changed)
+    scaleNeedsRestart = Property(bool, lambda self: self._scale() != self._start_scale, notify=changed)
+
+    @Slot(int)
+    def setScale(self, index):
+        from ..appearance import load, save
+        if not 0 <= int(index) < len(SCALES):
+            return
+        try:
+            save(SCALES[int(index)][0], load()[1])
+        except (OSError, ValueError) as exc:
+            self._backend.message.emit("error", f"Couldn't save the text size: {exc}")
+            return
+        self.changed.emit()
+
+    # ── update notices ──
+    def _update_check(self):
+        from ..appearance import update_check_enabled
+        return update_check_enabled()
+
+    updateCheck = Property(bool, _update_check, notify=changed)
+
+    @Slot(bool)
+    def setUpdateCheck(self, on):
+        from ..appearance import set_update_check
+        set_update_check(bool(on))
+        self.changed.emit()
+
+    # ── the phone remote on this PC (standalone; a server serves its own) ──
+    def _phone_enabled(self):
+        from .. import config
+        return bool(config.CFG.get("web", {}).get("enabled", True))
+
+    phoneEnabled = Property(bool, _phone_enabled, notify=changed)
+
+    @Slot(bool)
+    def setPhoneEnabled(self, on):
+        """Turn the phone page on or off now (saved like Setup → Phone Remote)."""
+        if self._backend.mode == "connected" or bool(on) == self._phone_enabled():
+            return
+        from copy import deepcopy
+        from .. import config, devices
+        from ..config import save_config
+        try:
+            with devices.locked():
+                updated = deepcopy(config.CFG)
+                updated.setdefault("web", {})["enabled"] = bool(on)
+                save_config(updated)
+                config.CFG = updated
+        except Exception as exc:                          # noqa: BLE001 - shown to the user
+            self._backend.message.emit("error", f"Couldn't save the phone remote setting: {exc}")
+            return
+        server = getattr(self._backend, "phone", None)
+        self._backend.phone_error = ""
+        if server is not None:
+            if on and server.httpd is None:
+                server.start()
+            elif not on:
+                server.stop()
+        self.changed.emit()
 
     @Slot()
     def useClassic(self):

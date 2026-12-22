@@ -109,6 +109,14 @@ Glass {
             Tile { text: "Home"; glyph: "home"; key: "home" }
             Tile { text: "Menu"; glyph: "menu"; key: "menu" }
         }
+        RowLayout {
+            visible: panel.open
+            Layout.fillWidth: true
+            spacing: 8
+            Tile { text: "Input"; glyph: "input"; key: "input" }
+            Tile { text: "Exit"; glyph: "exit"; key: "exit" }
+            Tile { text: "Info"; glyph: "info"; key: "info" }
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -120,6 +128,7 @@ Glass {
                 text: "Volume"
                 color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12
             }
+            IconButton { glyph: "mute"; tip: "Mute"; flat: true; enabled: playback.volumeKeys; onClicked: playback.sendKey("mute") }
             IconButton { glyph: "plus"; tip: "Volume up"; enabled: playback.volumeKeys; onClicked: playback.sendKey("volup") }
         }
 

@@ -55,7 +55,7 @@ Rectangle {
             Layout.preferredWidth: 420
             Layout.maximumWidth: 640
             spacing: 6
-            Transport { Layout.alignment: Qt.AlignHCenter }
+            Transport { Layout.alignment: Qt.AlignHCenter; showStop: true }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
