@@ -293,8 +293,8 @@ class _WebHandler(BaseHTTPRequestHandler):
             found = pairing(kind)
             if found is None:
                 return self._json({"ok": False, "error": (
-                    "This server has no admin code yet. Open Setup → Server on the "
-                    "server machine to see it." if kind == "admin"
+                    "This server has no admin code yet. Open Settings → Server and phone → "
+                    "Admin code on the server machine to see it." if kind == "admin"
                     else "Phone pairing is not set up on this server.")})
             code, secret, limiter = found
             refused = limiter.begin()

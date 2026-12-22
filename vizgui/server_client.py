@@ -17,7 +17,8 @@ class ServerConnectionError(RuntimeError):
 
 
 IDENTITY_CHANGED = ("This server's identity changed (it was reinstalled, or another device "
-                    "is answering at its address). Forget it in Setup → Server and connect again.")
+                    "is answering at its address). Forget it in Settings → Server and phone → "
+                    "Server on another computer, and connect again.")
 
 
 class AdminPairingRequired(RuntimeError):

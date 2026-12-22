@@ -805,8 +805,7 @@ class Engine:
         if not config.HOST:
             remote = self._tv_remote()
             if remote is None:
-                self._status("TV remote keys need a paired TV (Setup → Playback targets → "
-                             "Pair TV remote).")
+                self._status("TV remote keys need a paired TV (Settings → TVs → Pair remote).")
                 return
 
             def press():
@@ -815,7 +814,7 @@ class Engine:
                     return {}
                 except tvremote.PairingNeeded as exc:
                     log.warning("key %s: %s", cmd, exc)
-                    return {"error": f"{exc}. Pair the TV again in Setup → Playback targets."}
+                    return {"error": f"{exc}. Pair the TV again in Settings → TVs."}
                 except (tvremote.Unreachable, tvremote.MissingLibrary, OSError) as exc:
                     log.warning("key %s FAILED: %s", cmd, exc)
                     return {"error": str(exc)}
@@ -1312,7 +1311,7 @@ class Engine:
             # A stale QR or PIN, not a guess: say so without counting a try.
             return {"ok": False, "used": True, "error": (
                 "That PIN was already used to pair a phone. Use the new PIN or QR "
-                "shown in Setup → Phone Remote.")}
+                "shown in Settings → Server and phone → Pair a phone.")}
         refused = self._pair_attempts.check(
             lambda: bool(pin and want and same_secret(pin, want)))
         if refused:

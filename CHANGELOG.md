@@ -6,6 +6,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **Messages still pointed at the classic Setup window**: the phone page's
+  pairing and empty-library hints, the "TV remote keys need a paired TV",
+  "PIN already used", "server identity changed", "no admin code yet" and
+  "the server keeps the old version until it restarts" messages now name
+  where it is in Settings.
+
 ## [0.9.0] - 2026-12-22
 
 Every setting is now in the new interface's Settings, and nothing there opens

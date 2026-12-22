@@ -248,7 +248,7 @@ h.server.routes['/api/library']=()=>({body:{ok:true,shows:[],movies:[],continue:
 await h.run("loadLibrary(true)");
 assert.match(h.$('lbody').textContent,/No media folders yet/);
 await h.run("loadSources()");
-assert.match(h.$('bmsg').textContent,/Setup \\u2192 Sources/);
+assert.match(h.$('bmsg').textContent,/Settings \\u2192 Media sources/);
 """)
 
 
