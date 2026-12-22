@@ -566,8 +566,8 @@ def _titled(entry):
 
 
 def web_library(refresh=False):
-    """Library home: continue-watching row, shows and movies, with TMDB names
-    where known. Filesystem + local history only; artwork is fetched separately."""
+    """Library home: continue-watching row, shows and movies, with .nfo or
+    TMDB names where known. Filesystem + local history only; artwork is fetched separately."""
     if refresh:
         artwork.forget_misses()
     data = LIBRARY.overview(refresh=refresh)
@@ -590,28 +590,34 @@ def web_library_show(key):
         return {"ok": False, "error": "Show not found"}
     data = LIBRARY.show(key)
     if data.get("ok"):
+        item = LIBRARY.item(key) or {}
         data["title"] = artwork.display_title(data)
-        data["overview"] = artwork.meta(key).get("overview", "")
+        data["overview"] = _overview(key, item)
         names = _source_names()
         src = data.get("src")
         data["source"] = names[src]["name"] if isinstance(src, int) and 0 <= src < len(names) else ""
-        item = LIBRARY.item(key) or {}
         data["folder_rel"] = _folder_rel(src, item.get("folder"))
         _episode_names(key, data)
     return data
 
 
+def _overview(key, item, embedded=""):
+    """An item's description: its .nfo's, else TMDB's, else the file's own
+    description tag."""
+    return ((item.get("nfo") or {}).get("plot") or artwork.meta(key).get("overview", "")
+            or embedded)
+
+
 def web_library_movie(key):
-    """A movie's page: title and description (TMDB, when known), progress,
-    where it is, and what the file is (length, picture, audio, subtitles),
-    read with one ffprobe of the file."""
+    """A movie's page: title and description (.nfo, TMDB or the file's own
+    tag, when known), progress, where it is, and what the file is (length,
+    picture, audio, subtitles), read with one ffprobe of the file."""
     if not artwork.valid_key(key):
         return {"ok": False, "error": "Movie not found"}
     data = LIBRARY.movie(key)
     if not data.get("ok"):
         return data
     data["title"] = artwork.display_title(data)
-    data["overview"] = artwork.meta(key).get("overview", "")
     names = _source_names()
     src = data.get("src")
     data["source"] = names[src]["name"] if isinstance(src, int) and 0 <= src < len(names) else ""
@@ -623,6 +629,8 @@ def web_library_movie(key):
     except OSError:
         data["size"] = None
     data["media"] = _media_facts(path)
+    data["overview"] = _overview(key, LIBRARY.item(key) or {},
+                                 data["media"].pop("plot", ""))
     return data
 
 
@@ -635,7 +643,7 @@ def _media_facts(path):
     except Exception:                          # noqa: BLE001 - details are optional
         return {}
     tracks, profile = found.get("tracks") or {}, found.get("profile")
-    facts = {"duration": tracks.get("duration") or 0,
+    facts = {"duration": tracks.get("duration") or 0, "plot": found.get("plot") or "",
              "audio": [a.get("label") or a.get("lang") or "" for a in tracks.get("audio") or []
                        if isinstance(a, dict)],
              "subtitles": len(tracks.get("subs") or [])}
@@ -647,8 +655,8 @@ def _media_facts(path):
 
 
 def _episode_names(key, data):
-    """Fill in TMDB episode names (and overviews) where the file name has
-    none, when a TMDB key is set. Arc seasons (One Pace) are VizGui's own
+    """Fill in TMDB episode names (and overviews) where neither the file name
+    nor an .nfo gave one, when a TMDB key is set. Arc seasons (One Pace) are VizGui's own
     numbering, so they're left alone."""
     if not artwork.tmdb_key():
         return
@@ -665,7 +673,7 @@ def _episode_names(key, data):
                 continue
             if info["name"] and (not ep.get("title") or ep.get("title") == ep.get("label")):
                 ep["title"] = info["name"]
-            if info["overview"]:
+            if info["overview"] and not ep.get("overview"):
                 ep["overview"] = info["overview"]
             by_path[ep.get("path")] = ep
     nxt = data.get("next")

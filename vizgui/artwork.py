@@ -1,12 +1,13 @@
 """Poster artwork for library items, cached on disk.
 
 Lookup order per item: cached file -> TMDB (only if a key is configured in
-Setup) -> an image in the item's folder (poster/folder/cover...) -> a frame
+Settings) -> an image in the item's folder (poster/folder/cover...) -> a frame
 grabbed from the video with ffmpeg. Misses are remembered so nothing is retried
 on every request.
 
 TMDB is only contacted when the user has entered an API key; the request carries
-the parsed show or movie title (and year), nothing else.
+the show or movie title (and year), nothing else: the one in its .nfo file
+when it has one, else the one parsed from the file name.
 """
 import hashlib
 import json
@@ -299,7 +300,7 @@ def poster_path(item, tmdb=None, download=None, frame=None, now=time.time):
         api_key = tmdb_key()
         if api_key and not entry.get("tmdb_checked"):
             try:
-                found = tmdb(item["kind"], item["title"], item.get("year"), api_key)
+                found = tmdb(item["kind"], search_title(item), item.get("year"), api_key)
             except Exception as e:
                 log.info("library: TMDB lookup failed for %s: %s", item["title"], e)
                 found = False                  # network error: don't mark checked
@@ -344,12 +345,21 @@ def forget_misses():
             _write_meta(d)
 
 
-def display_title(item):
-    """A user-chosen title, else TMDB's canonical name ('King of the Hill'),
+def search_title(item):
+    """The title to look an item up by: a user-chosen one, else its .nfo's,
     else the parsed one."""
     if item.get("custom"):
         return item["title"]
-    return _meta_snapshot().get(item["key"], {}).get("name") or item["title"]
+    return (item.get("nfo") or {}).get("title") or item.get("nfo_title") or item["title"]
+
+
+def display_title(item):
+    """A user-chosen title, else the one in its .nfo file, else TMDB's
+    canonical name ('King of the Hill'), else the parsed one."""
+    if item.get("custom"):
+        return item["title"]
+    return ((item.get("nfo") or {}).get("title") or item.get("nfo_title")
+            or _meta_snapshot().get(item["key"], {}).get("name") or item["title"])
 
 
 def forget(key):

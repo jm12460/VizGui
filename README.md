@@ -153,11 +153,15 @@ Appearance), or `viz-gui --ui=classic` for one start.
   progress, a frame from each episode, the **next-up** episode) and movie
   (description, length, picture and audio). Episodes are grouped from file and
   folder names (`S01E02`, `1x02`, `EP12`, `Season 2`); fan edits named by arc,
-  like One Pace, get a season per arc. Posters, descriptions and episode names
-  come from [TMDB](https://www.themoviedb.org/) if you add a free key in
-  Settings → Library → **TMDB key** (only titles and TMDB ids are sent),
-  otherwise from `poster.jpg` / `folder.jpg` / `cover.jpg` or a frame of the
-  video. Shows and movies whose names were read wrong can be renamed.
+  like One Pace, get a season per arc. Titles, descriptions and episode names
+  come from the `.nfo` files that Kodi, Jellyfin, Sonarr and Radarr write
+  (`tvshow.nfo`, `movie.nfo`, `<video name>.nfo`) and from a video's own
+  description tag, with nothing sent anywhere. If you add a free
+  [TMDB](https://www.themoviedb.org/) key in Settings → Library → **TMDB key**,
+  TMDB fills in what's missing and supplies posters (only titles and TMDB ids
+  are sent). Without one, posters come from `poster.jpg` / `folder.jpg` /
+  `cover.jpg` or a frame of the video. Shows and movies whose names were read
+  wrong can be renamed.
 - **Files and Search:** browse each source's folders, and search shows,
   movies, episodes and files at once (Ctrl+F).
 - **Plays almost anything on Cast:** H.264 MP4 is sent directly, H.264 MKV is
@@ -407,7 +411,7 @@ vizgui/
   transcode.py        live remux/transcode + subtitle burn-in
   chromecast.py       go-chromecast wrapper + device scan
   tvremote/           TV remotes: SmartCast, Android TV, Samsung, LG, Wake-on-LAN
-  library.py          Library scan; artwork.py posters
+  library.py          Library scan; artwork.py posters; localmeta.py .nfo files
   sources.py          local folders + on-demand SMB mounts
   history.py          continue-watching + active-cast restore
   config.py, paths.py settings, directories, logging

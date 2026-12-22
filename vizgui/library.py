@@ -23,7 +23,7 @@ import tempfile
 import threading
 import time
 
-from . import config, history
+from . import config, history, localmeta
 from .paths import LOG_DIR, VIDEO_GLOBS, log
 from .sources import source_path
 
@@ -151,15 +151,19 @@ def make_key(src, ident):
 
 # ── Scanning ───────────────────────────────────────────────────────────────
 
-def _videos_under(root, tick=None):
+def _videos_under(root, tick=None, nfos=None):
     """Video files under root, skipping hidden/extras folders and samples.
-    ``tick`` is called once per folder, so a long walk still shows progress."""
+    ``tick`` is called once per folder, so a long walk still shows progress.
+    ``nfos``, when given, is filled with the .nfo files seen (see
+    ``localmeta.nfo_index``)."""
     out = []
     for cur, dirs, names in os.walk(root):
         if tick is not None:
             tick()
         dirs[:] = [d for d in dirs
                    if not d.startswith(".") and d.lower() not in EXTRAS_DIRS]
+        if nfos is not None:
+            nfos.update(localmeta.nfo_index(cur, names))
         for nm in names:
             if nm.startswith(".") or not nm.lower().endswith(VIDEO_EXTS):
                 continue
@@ -169,7 +173,7 @@ def _videos_under(root, tick=None):
     return out
 
 
-def _episode(path, show_root):
+def _episode(path, show_root, nfos=None):
     name = os.path.basename(path)
     season, number, rest = parse_episode(name)
     if season is None:
@@ -183,8 +187,26 @@ def _episode(path, show_root):
     title = episode_title(rest) if number is not None else ""
     if not title:
         title = clean_title(name)[0] if number is None else ""
-    return {"path": path, "season": season, "episode": number, "title": title,
-            "rel": os.path.relpath(path, show_root), "mtime": _mtime(path)}
+    ep = {"path": path, "season": season, "episode": number, "title": title,
+          "rel": os.path.relpath(path, show_root), "mtime": _mtime(path)}
+    nfo = (nfos or {}).get(os.path.splitext(path)[0])
+    info = localmeta.read_nfo(nfo, "episodedetails") if nfo else {}
+    if info.get("title"):
+        ep["title"] = info["title"]
+    if info.get("plot"):
+        ep["overview"] = info["plot"]
+    return ep
+
+
+def _item_nfo(nfos, candidates, root):
+    """The first readable .nfo among ``candidates`` (paths without
+    extension), as {title, year, plot}; {} when there is none."""
+    for stem in candidates:
+        if stem in nfos:
+            info = localmeta.read_nfo(nfos[stem], root)
+            if info:
+                return info
+    return {}
 
 
 def _mtime(path):
@@ -210,6 +232,17 @@ def _largest(paths):
         except OSError:
             return 0
     return max(paths, key=size)
+
+
+def _with_nfo(item, nfo):
+    """Keep what an .nfo says beside the parsed name: ``title`` stays the
+    parsed one (it groups loose episodes), the .nfo's title is shown instead
+    (``artwork.display_title``), and its year fills a missing one."""
+    if nfo:
+        item["nfo"] = nfo
+        if item.get("year") is None and nfo.get("year"):
+            item["year"] = nfo["year"]
+    return item
 
 
 class SourceScan:
@@ -240,21 +273,21 @@ class SourceScan:
     def run(self, on_unit=None):
         self._visit(self.root, False, on_unit or (lambda: None))
 
-    def _add_movie(self, path, ident, title, year, folder):
+    def _add_movie(self, path, ident, title, year, folder, nfo=None):
         key = make_key(self.src, "m:" + ident)
-        self.movies[key] = {"key": key, "kind": "movie", "title": title, "year": year,
-                            "path": path, "folder": folder, "src": self.src,
-                            "added": _mtime(path),
-                            "oid": os.path.join(self.root, ident)}
+        self.movies[key] = _with_nfo({"key": key, "kind": "movie", "title": title, "year": year,
+                                      "path": path, "folder": folder, "src": self.src,
+                                      "added": _mtime(path),
+                                      "oid": os.path.join(self.root, ident)}, nfo)
         return key
 
-    def _add_show(self, folder, eps, title, year, ident, into=None):
+    def _add_show(self, folder, eps, title, year, ident, into=None, nfo=None):
         key = make_key(self.src, "s:" + ident)
-        (self.shows if into is None else into)[key] = {
+        (self.shows if into is None else into)[key] = _with_nfo({
             "key": key, "kind": "show", "title": title, "year": year,
             "folder": folder, "src": self.src,
             "oid": os.path.join(self.root, ident),
-            "episodes": _sort_episodes(eps)}
+            "episodes": _sort_episodes(eps)}, nfo)
         return key
 
     def _visit(self, folder, in_movies, on_unit):
@@ -263,6 +296,7 @@ class SourceScan:
         except OSError:
             return
         self._tick()
+        here = localmeta.nfo_index(folder, names)
         for nm in names:
             if nm.startswith("."):
                 continue
@@ -278,10 +312,12 @@ class SourceScan:
                 season, number, _ = parse_episode(nm)
                 title, year = clean_title(nm)
                 if in_movies or number is None:
-                    self.done[rel] = {"keys": [self._add_movie(full, rel, title, year, folder)]}
+                    nfo = _item_nfo(here, [os.path.splitext(full)[0]], "movie")
+                    self.done[rel] = {"keys": [self._add_movie(full, rel, title, year, folder,
+                                                               nfo)]}
                 else:
                     group = self.loose.setdefault(_norm(title), [title, year, []])
-                    group[2].append(dict(_episode(full, folder), unit=rel))
+                    group[2].append(dict(_episode(full, folder, here), unit=rel))
                     self.done[rel] = {"keys": [], "loose": _norm(title)}
                 on_unit()
                 continue
@@ -290,17 +326,23 @@ class SourceScan:
             if low in CATEGORY_DIRS:
                 self._visit(full, in_movies or low in MOVIE_DIRS, on_unit)
                 continue
-            vids = _videos_under(full, self._tick)
+            nfos = {}
+            vids = _videos_under(full, self._tick, nfos)
             keys = []
             if vids:
                 title, year = clean_title(nm)
                 marked = any(parse_episode(os.path.basename(v))[1] is not None
                              for v in vids)
                 if in_movies or (len(vids) == 1 and not marked):
-                    keys.append(self._add_movie(_largest(vids), rel, title, year, full))
+                    video = _largest(vids)
+                    nfo = _item_nfo(nfos, [os.path.splitext(video)[0],
+                                           os.path.join(os.path.dirname(video), "movie"),
+                                           os.path.join(full, "movie")], "movie")
+                    keys.append(self._add_movie(video, rel, title, year, full, nfo))
                 else:
-                    keys.append(self._add_show(full, [_episode(v, full) for v in vids],
-                                               title, year, rel))
+                    nfo = _item_nfo(nfos, [os.path.join(full, "tvshow")], "tvshow")
+                    keys.append(self._add_show(full, [_episode(v, full, nfos) for v in vids],
+                                               title, year, rel, nfo=nfo))
             self.done[rel] = {"keys": keys}
             on_unit()
 
@@ -595,8 +637,12 @@ def _seasons(eps):
 
 
 def _ident(item):
-    return {"members": item.get("members") or [item.get("oid")],
-            "custom": bool(item.get("custom"))}
+    out = {"members": item.get("members") or [item.get("oid")],
+           "custom": bool(item.get("custom"))}
+    name = (item.get("nfo") or {}).get("title")
+    if name:
+        out["nfo_title"] = name
+    return out
 
 
 def _summary(show, prog):

@@ -109,5 +109,6 @@ def probe_with_profile(path):
     data = _ffprobe_json(path)
     elapsed = time.monotonic() - started
     from .playback.media import profile_from_data
+    from .localmeta import embedded_plot
     return {"tracks": parse(data, path), "profile": profile_from_data(data),
-            "elapsed": elapsed}
+            "plot": embedded_plot(data, path), "elapsed": elapsed}
