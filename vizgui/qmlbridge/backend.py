@@ -107,6 +107,12 @@ class EngineBackend(Backend):
                                      playback_role=playback_role)
         self.connected = True
         self._timers = []
+        self.phone_error = ""
+        # The phone web server (webremote) talks to its "window" through these.
+        from ..ui.webbridge import WebBridge
+        self.web_bridge = WebBridge(self)
+        self.web_bridge.do.connect(self._phone_do)      # HTTP thread -> GUI thread
+        self.phone = None
 
     def _changed(self):
         self._set_status(self.engine.web_status())
@@ -127,6 +133,23 @@ class EngineBackend(Backend):
         self._changed()
         self.engine.poll_tv()
         self.engine.poll_cast()
+        from .phone import PhoneServer
+        self.phone = PhoneServer(self, self)
+        self.phone.start()
+
+    # ── the phone remote's view of this app (see webremote) ──
+    def web_status(self):
+        return self.engine.web_status()       # cached state only: HTTP-thread safe
+
+    def web_history(self):
+        return self.engine.web_history()
+
+    def web_pair(self, pin, name="Phone"):
+        return self.engine.web_pair(pin, name)
+
+    def _phone_do(self, kind, payload):
+        self.engine.web_do(kind, payload)
+        self._changed()
 
     def refresh(self):
         self._changed()
@@ -146,4 +169,6 @@ class EngineBackend(Backend):
     def close(self):
         for timer in self._timers:
             timer.stop()
+        if self.phone is not None:
+            self.phone.stop()
         self.engine.shutdown()

@@ -7,6 +7,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 
 from .files import FilesModel, SearchModel
 from .library import ArtProvider, LibraryModel, NoiseProvider, StillProvider
+from .phone import PhoneModel, QrProvider
 from .playback import PlaybackModel
 from .settings import SettingsModel
 from .setup import SetupModel
@@ -63,6 +64,7 @@ class QmlInterface(QObject):
         self.search = SearchModel(backend.provider(), self.library, self.files, self)
         self.settings = SettingsModel(backend, self)
         self.setup = SetupModel(backend, self)
+        self.phone = PhoneModel(backend, self)
         self.setup.saved.connect(self.library.reload)
         self.setup.saved.connect(self.files.reload)
         self.settings.saved.connect(self.setup.load)
@@ -70,6 +72,7 @@ class QmlInterface(QObject):
         self.settings.saved.connect(self.files.reload)
         self.engine.addImageProvider("art", ArtProvider(backend.provider()))
         self.engine.addImageProvider("noise", NoiseProvider())
+        self.engine.addImageProvider("qr", QrProvider())
         self.engine.addImageProvider("still", StillProvider(backend.provider()))
         self.state = AppState(settings, self, first_run=first_run)
 
@@ -88,6 +91,7 @@ class QmlInterface(QObject):
         ctx.setContextProperty("search", self.search)
         ctx.setContextProperty("settings", self.settings)
         ctx.setContextProperty("setup", self.setup)
+        ctx.setContextProperty("phone", self.phone)
         ctx.setContextProperty("statusFeed", self.status)
         ctx.setContextProperty("appState", self.state)
         self.qml_dir = Path(qml_dir)

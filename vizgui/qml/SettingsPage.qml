@@ -11,7 +11,10 @@ Item {
     objectName: "settingsPage"
     signal browse(int source)
     // Read the TV list when Settings opens, not when the window starts.
-    onVisibleChanged: if (visible && !setup.loaded && !setup.busy) setup.load()
+    onVisibleChanged: {
+        if (visible && !setup.loaded && !setup.busy) setup.load()
+        if (!visible) { phone.stopWatching(); pairing.open = false }
+    }
 
     // Section list on the left (hidden in a narrow window): click to scroll
     // there; the highlight follows the scroll position.
@@ -189,8 +192,59 @@ Item {
             Divider {}
             Row_ {
                 title: "Phone remote"
-                detail: "Control VizGui from your phone's browser by scanning a code."
-                PillButton { text: "Phone remote"; pillHeight: 40; onClicked: settings.openSetup("phone") }
+                detail: phone.error || "Control VizGui from your phone's browser: scan the code, or open the address and type the PIN."
+                PillButton {
+                    text: pairing.open ? "Hide" : "Pair a phone"; pillHeight: 40
+                    onClicked: { pairing.open = !pairing.open; pairing.open ? phone.watch() : phone.stopWatching() }
+                }
+            }
+            // Shown only on request: the QR and PIN let a phone control playback.
+            RowLayout {
+                id: pairing
+                property bool open: false
+                property bool reveal: false
+                property bool confirmNew: false
+                visible: open && phone.address !== ""
+                Layout.fillWidth: true
+                spacing: 24
+                onVisibleChanged: if (!visible) { reveal = false; confirmNew = false }
+                // Without the qrcode library there's no QR; the address and PIN still work.
+                Rectangle {
+                    visible: qrImage.status === Image.Ready && qrImage.implicitWidth > 1
+                    width: 196; height: 196; radius: 14; color: "white"
+                    Image { id: qrImage; anchors.centerIn: parent; width: 180; height: 180; source: phone.qr
+                            smooth: false; fillMode: Image.PreserveAspectFit; cache: false
+                            Accessible.name: "QR code to pair a phone" }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Text { text: "Scan with your phone's camera"; color: Theme.text; font.family: Theme.font
+                           font.pixelSize: 15; font.weight: Font.Bold }
+                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.textDim
+                           font.family: Theme.font; font.pixelSize: 13
+                           text: "Or open " + phone.address + " on the phone and type the PIN. The PIN changes after each phone pairs." }
+                    RowLayout {
+                        spacing: 10
+                        Text { text: "PIN  " + (pairing.reveal ? phone.pin : "••••••"); color: Theme.text
+                               font.family: Theme.mono; font.pixelSize: 18; font.weight: Font.Bold }
+                        PillButton { text: pairing.reveal ? "Hide PIN" : "Show PIN"; outlined: true; pillHeight: 36
+                                     onClicked: pairing.reveal = !pairing.reveal }
+                    }
+                    RowLayout {
+                        spacing: 10
+                        PillButton {
+                            text: pairing.confirmNew ? "Unpair every phone and make a new code?" : "New code"
+                            outlined: !pairing.confirmNew; pillHeight: 36
+                            onClicked: pairing.confirmNew ? (phone.newPairing(), pairing.confirmNew = false)
+                                                          : (pairing.confirmNew = true)
+                        }
+                        IconButton { visible: pairing.confirmNew; glyph: "close"; tip: "Cancel"; flat: true; size: 36
+                                     onClicked: pairing.confirmNew = false }
+                    }
+                    PillButton { text: "Paired phones and more"; outlined: true; pillHeight: 36
+                                 onClicked: settings.openSetup("phone") }
+                }
             }
             Row_ {
                 visible: !settings.connected
