@@ -2,8 +2,8 @@
 
 Checks the automated suite can't make: real desktops, real phones, real TVs.
 Run them on the exact build testers will get (for the install script, the
-commit on `main`; for Windows and Flatpak, the latest release, v0.8.1 as of
-2026-12-21), and write the result next to each box: ✅, ❌ with an issue
+commit on `main`; for Windows and Flatpak, the latest release, v0.9.0 as of
+2026-12-22), and write the result next to each box: ✅, ❌ with an issue
 link, or "n/a".
 
 Automated coverage (offscreen Qt, a fake DOM for the phone page, mocked

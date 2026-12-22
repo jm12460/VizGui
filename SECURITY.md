@@ -6,8 +6,8 @@ Please report security problems privately, not in a public issue:
 **[Report a vulnerability](https://github.com/jm12460/VizGui/security/advisories/new)**
 (GitHub's private reporting; only the maintainer sees it).
 
-Include what you found, how to reproduce it, and the VizGui version (Setup →
-Copy diagnostics… shows it). A proof of concept helps but isn't required.
+Include what you found, how to reproduce it, and the VizGui version (Settings →
+About shows it, as does the Diagnostics report). A proof of concept helps but isn't required.
 
 You'll get a reply as soon as possible. Fixes are released first and described
 in the [changelog](CHANGELOG.md) and the advisory afterwards; reporters are

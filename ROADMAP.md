@@ -4,13 +4,13 @@ Where vizgui is headed: from a working single-user Linux app to something
 **anyone can download and use, cross-platform, with ease-of-use and
 functionality out of the box.**
 
-Current release: **v0.8.1** · Linux daily-driven, with a redesigned interface
+Current release: **v0.9.0** · Linux daily-driven, with a redesigned interface
 (Qt Quick, now the default; the classic window stays available), a
 streaming-style Library, an optional headless server, connected GUI with full Setup, TV remote
 keys for Vizio, Samsung, LG and Google TV, an encrypted link for desktops on
 other computers, a Flatpak (signed repository on GitHub Pages), an
 experimental Windows installer, and experimental native SMB mounting on
-Windows and macOS (checked on GitHub's runners). `main` has **1557 passing
+Windows and macOS (checked on GitHub's runners). `main` has **1566 passing
 tests** (full isolated run: 2026-12-22), covering the Library scanner and API, reconnect,
 interrupted-playback recovery, playback-request feedback, HDR tone mapping,
 guarded 4K compatibility fallback, SPAKE2 pairing, and the TV remote protocols
@@ -175,7 +175,7 @@ makes manual testing untenable.
       and cuts a GitHub release (AUR & Flatpak can reference these tags).
 - [x] **`CHANGELOG.md`** (keep-a-changelog style).
 - [x] Cut tags **`v0.1.0`**, **`v0.2.0`**, **`v0.3.0`**,
-      **`v0.4.0`**, **`v0.4.1`**, **`v0.5.0`**, **`v0.6.0`**, **`v0.6.1`**, **`v0.7.0`**, **`v0.8.0`**, and **`v0.8.1`**. The release workflow builds
+      **`v0.4.0`**, **`v0.4.1`**, **`v0.5.0`**, **`v0.6.0`**, **`v0.6.1`**, **`v0.7.0`**, **`v0.8.0`**, **`v0.8.1`**, and **`v0.9.0`**. The release workflow builds
       sdist/wheel artifacts and creates GitHub Releases from version tags.
 - [x] Add a stable `vizgui` PKGBUILD targeting v0.5.0
       (`packaging/vizgui/`), alongside the rolling `vizgui-git`
@@ -292,7 +292,7 @@ to fill. Real-hardware testing is the remaining unknown.
 
 - [x] **Redesigned interface** (Qt Quick), the default since v0.8.0, with the
       classic window one switch away.
-- [x] **Every setting native** (unreleased, for 0.9.0): TV remote-key pairing
+- [x] **Every setting native** (v0.9.0): TV remote-key pairing
       for every brand, AirPlay, network shares, a connected server's folders,
       the phone remote's port / firewall / paired devices, Diagnostics, the
       background server, admin codes, servers on other computers, the TMDB

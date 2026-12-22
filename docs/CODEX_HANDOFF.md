@@ -13,8 +13,12 @@ subtitle/audio/chapter controls, and an optional persistent headless playback
 server with connected desktop clients. The server owns one playback session;
 standalone observer mode must not seize or stop server-owned Cast playback.
 
-The latest release is **v0.8.1** (2026-12-21), fixing the now-playing artwork
-placeholder in v0.8.0 (2026-12-21): the redesigned interface
+The latest release is **v0.9.0** (2026-12-22): every setting native in the new
+interface's Settings (see below), Find a setting, episode restart, the source
+menu, plain-text names (a TV advertising an HTML name could make the window
+fetch a URL), and the installer pulling in Qt Quick on Debian and Ubuntu.
+v0.8.1 (2026-12-21) fixed the now-playing artwork placeholder in v0.8.0
+(2026-12-21): the redesigned interface
 (`vizgui/qml`, bridged to the engine by `vizgui/qmlbridge`), now the default,
 with the classic window behind Settings → Appearance or `--ui=classic`;
 episode frames (`/api/still`), TMDB episode names, MPRIS media keys, movie
@@ -35,7 +39,7 @@ Copy diagnostics, a faster Library for big collections, a Flatpak build, and
 live transcoding without a bash script. v0.5.0 (2026-12-09) brought the
 Library and connected-mode Setup. Linux is the supported platform.
 
-Unreleased on `main` (for 0.9.0): every setting the classic Setup window had
+Since v0.9.0, every setting the classic Setup window had
 is native in the new interface's Settings, and nothing there opens the classic
 window any more. How it's built:
 
@@ -112,7 +116,7 @@ hasn't run on a Windows 11 PC, a Mac or a real NAS
 
 ## Verification and open checks
 
-The isolated clone's full test run of `main` passed 1557 tests on 2026-12-22;
+The isolated clone's full test run of `main` passed 1566 tests on 2026-12-22;
 the count is also recorded in
 [`ROADMAP.md`](../ROADMAP.md). Automated tests use mocks and temporary state;
 they do not validate TV firmware or codecs. See

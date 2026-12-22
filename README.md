@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/jm12460/VizGui/actions/workflows/ci.yml/badge.svg)](https://github.com/jm12460/VizGui/actions/workflows/ci.yml)
 
-Cast your own video files to a Chromecast or Vizio SmartCast TV, or play them
-in VLC, with a streaming-style Library, an on-screen TV remote and a phone
-remote. No account, no subscription: everything stays on your network except
+Cast your own video files to a Chromecast, a Google TV or a Vizio SmartCast TV,
+or play them in VLC, with a streaming-style Library, an on-screen TV remote
+and a phone remote. No account, no subscription: everything stays on your network except
 optional poster lookups and the daily update check.
 
 ![VizGui desktop app: Home with Keep watching, the TV remote and the player bar](docs/screenshots/library.png)
@@ -133,11 +133,17 @@ media folders. No config files to edit by hand. Everything is in **Settings**
   Diagnostics window collects a redacted report to attach to a bug report
   (**Copy** or **Save as a file**) and has **Open logs folder**.
 
-VizGui 0.8 has a redesigned window. The previous one is still there: Settings
-→ Appearance → **Switch to classic** (and back from its Setup → Appearance), or
-`viz-gui --ui=classic` for one start. Everything is in Settings itself (pairing
-and other step-by-step setups open their own small window), and **Find a
-setting** at the top searches all of it.
+![Settings: TVs with the one in use, Pair remote and AirPlay, Find a setting, and the section list](docs/screenshots/settings.png)
+
+Everything is in Settings itself: TVs and their remote keys, media folders and
+network shares, the phone remote, the background server, appearance and
+Diagnostics. Step-by-step setup (pairing a TV, adding a share, connecting to
+another computer's server) opens its own small window, and **Find a setting**
+at the top searches all of it.
+
+VizGui 0.8 brought a redesigned window. The previous one is still there:
+Settings → Appearance → **Switch to classic** (and back from its Setup →
+Appearance), or `viz-gui --ui=classic` for one start.
 
 ## Features
 
@@ -164,8 +170,9 @@ setting** at the top searches all of it.
 - **Subtitles, audio tracks and chapters** from the desktop or the phone
   (subtitles are burned in on Cast, native in VLC).
 - **Resume anywhere:** remembers where you stopped in each file (and asks
-  Resume or Start over), reconnects to an active cast if the app restarts, and
-  keeps Keep watching for resume or replay (Manage forgets items).
+  Resume or Start over; a partly watched episode also has a play-from-the-start
+  button), reconnects to an active cast if the app restarts, and keeps Keep
+  watching for resume or replay (Manage forgets items).
 - **TV remote:** power, input, volume, D-pad, menu/back/home and playback
   keys, always beside the library (it collapses, and the arrow keys work
   too). Settings → TVs → **Pair remote** asks what kind of TV it is and
