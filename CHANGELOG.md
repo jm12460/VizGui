@@ -34,6 +34,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     shows and movies; Keep watching → Manage to forget items.
   - A show's page glows in its poster's color; Glass effects can be turned
     off for slower computers.
+- **The phone remote matches the new look**: the same dark glow, glass
+  cards and orange accent, line icons instead of symbols, and Now playing
+  reads "King of the Hill · S5 E5" instead of the file name (the server's
+  status now carries that name).
 - **Episode frames.** Each episode can show a frame grabbed from its file
   (cached; the server serves them to the desktop, for files inside its
   sources only).
