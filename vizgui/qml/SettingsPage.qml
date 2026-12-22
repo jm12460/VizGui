@@ -283,6 +283,18 @@ Item {
             Row_ { title: "Glass effects"; detail: "Soft glow and see-through panels. Turn off on slower computers."
                    Toggle { checked: Theme.glass; label: "Glass effects"; onToggled: on => appState.setGlass(on) } }
             Row_ {
+                id: classicRow
+                property bool confirm: false
+                title: "Classic interface"
+                detail: confirm ? "VizGui restarts in the classic window. Switch back in its Setup → Appearance."
+                                : "The previous VizGui window, with every setting in one Setup dialog."
+                PillButton { text: classicRow.confirm ? "Restart in classic" : "Switch to classic"
+                             primary: classicRow.confirm; pillHeight: 40
+                             onClicked: classicRow.confirm ? settings.useClassic() : (classicRow.confirm = true) }
+                IconButton { visible: classicRow.confirm; glyph: "close"; tip: "Cancel"; flat: true; size: 40
+                             onClicked: classicRow.confirm = false }
+            }
+            Row_ {
                 title: "Text size and display"
                 detail: "Scale and graphics settings, shared with the classic window."
                 PillButton { text: "Display"; pillHeight: 40; onClicked: settings.openSetup("appearance") }

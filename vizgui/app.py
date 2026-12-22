@@ -8,14 +8,23 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from .qtpopups import show_dialog, message
 
 
-def wants_qml(argv=None, environ=None):
-    """The new QML interface is opt-in while it's being built:
-    ``vizgui --ui=qml`` or ``VIZGUI_UI=qml``."""
+def wants_qml(argv=None, environ=None, chosen=None):
+    """The new (QML) interface is the default. `vizgui --ui=classic`,
+    VIZGUI_UI=classic, or "Use the classic interface" in Settings picks the
+    classic window; `--ui=qml` / VIZGUI_UI=qml force the new one."""
     argv = sys.argv[1:] if argv is None else argv
     environ = os.environ if environ is None else environ
     if "--ui=classic" in argv:
         return False
-    return "--ui=qml" in argv or environ.get("VIZGUI_UI", "").lower() == "qml"
+    if "--ui=qml" in argv:
+        return True
+    env = environ.get("VIZGUI_UI", "").lower()
+    if env in ("classic", "qml"):
+        return env == "qml"
+    if chosen is None:
+        from .appearance import interface
+        chosen = interface()
+    return chosen != "classic"
 
 
 def _start_qml(app, backend, first_run=False):
@@ -101,6 +110,12 @@ def main():
                         return
                 window = MainWindow(remote_controller=controller)
             elif button is standalone_button:
+                if use_qml:
+                    # The server owns the TV; this app plays on this PC only
+                    # and shows what the TV is doing (as the classic window does).
+                    from .qmlbridge.backend import EngineBackend
+                    if _start_qml(app, EngineBackend(playback_role="observer")) is not None:
+                        return
                 window = MainWindow(playback_role="observer", observer_client=client)
             else:
                 app.quit()
@@ -180,12 +195,18 @@ def _smoke_test(app):
     from PySide6.QtWidgets import QApplication
 
     def report():
+        from PySide6.QtGui import QGuiApplication
         from . import __version__, platforms
         found = {name: platforms.find_tool(name) for name in ("ffmpeg", "ffprobe", "go-chromecast")}
         windows = [w.windowTitle() for w in QApplication.topLevelWidgets() if w.isVisible()]
+        # The QML interface is a QWindow, not a widget.
+        windows += [w.title() for w in QGuiApplication.topLevelWindows()
+                    if w.isVisible() and w.title() and w.title() not in windows]
         with open(target, "w", encoding="utf-8") as f:
             json.dump({"version": __version__, "frozen": bool(getattr(sys, "frozen", False)),
-                       "tools": found, "windows": windows}, f, indent=2)
+                       "tools": found, "windows": windows,
+                       "interface": "qml" if getattr(app, "_qml_interface", None) else "classic"},
+                      f, indent=2)
         app.quit()
     QTimer.singleShot(5000, report)
 

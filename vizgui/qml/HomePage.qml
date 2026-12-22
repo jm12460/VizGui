@@ -62,6 +62,7 @@ Flickable {
             title: "Keep watching"
             items: library.continueItems
             landscape: true
+            managed: true
         }
         Shelf {
             title: "Shows"
@@ -79,10 +80,22 @@ Flickable {
         property string title
         property var items: []
         property bool landscape: false
+        property bool managed: false
         visible: items.length > 0
         Layout.fillWidth: true
         spacing: 12
-        Text { text: shelf.title; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 16; font.weight: Font.Bold }
+        RowLayout {
+            spacing: 14
+            Text { text: shelf.title; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 16; font.weight: Font.Bold }
+            Text {
+                visible: shelf.managed
+                text: "Manage"
+                color: manageArea.containsMouse ? Theme.text : Theme.accentSoft
+                font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Bold
+                MouseArea { id: manageArea; anchors.fill: parent; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor; onClicked: { recent.load(); recentPopup.open() } }
+            }
+        }
         ListView {
             Layout.fillWidth: true
             implicitHeight: shelf.landscape ? 176 : 250
@@ -120,6 +133,59 @@ Flickable {
                            color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
                     Item { Layout.fillHeight: true }
                 }
+            }
+        }
+    }
+
+    Popup {
+        id: recentPopup
+        property bool confirmClear: false
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(620, parent ? parent.width - 64 : 620)
+        height: Math.min(560, parent ? parent.height - 120 : 560)
+        modal: true
+        padding: 20
+        onClosed: confirmClear = false
+        background: Glass { strong: true; radius: 22 }
+        contentItem: ColumnLayout {
+            spacing: 12
+            RowLayout {
+                Text { text: "Recently watched"; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
+                Item { Layout.fillWidth: true }
+                PillButton {
+                    visible: recent.items.length > 0
+                    text: recentPopup.confirmClear ? "Forget all of it?" : "Clear all"; outlined: !recentPopup.confirmClear
+                    pillHeight: 36
+                    onClicked: recentPopup.confirmClear ? (recent.clearAll(), recentPopup.confirmClear = false)
+                                                       : (recentPopup.confirmClear = true)
+                }
+                IconButton { glyph: "close"; tip: "Close"; flat: true; onClicked: recentPopup.close() }
+            }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13
+                   text: "Forgetting something removes its saved position, so it leaves Keep watching. The files stay." }
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 6
+                model: recent.items
+                delegate: RowLayout {
+                    required property var modelData
+                    width: ListView.view.width
+                    spacing: 12
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Text { Layout.fillWidth: true; text: modelData.title; elide: Text.ElideRight; color: Theme.text
+                               font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
+                        Text { Layout.fillWidth: true; text: modelData.detail; color: Theme.textDim
+                               font.family: Theme.font; font.pixelSize: 12 }
+                    }
+                    PillButton { text: "Forget"; outlined: true; pillHeight: 36; onClicked: recent.forget(modelData.path) }
+                }
+                Text { anchors.centerIn: parent; visible: recent.items.length === 0; text: "Nothing watched recently."
+                       color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
             }
         }
     }

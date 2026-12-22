@@ -64,6 +64,20 @@ def apply_startup():
         os.environ["QT_QPA_PLATFORM"] = selected
 
 
+def interface():
+    """'new' (the QML interface, the default) or 'classic', chosen in either
+    window's settings; `--ui=` and VIZGUI_UI override it for one start."""
+    value = str(settings().value("interface", "new")).lower()
+    return "classic" if value == "classic" else "new"
+
+
+def set_interface(name):
+    store = settings()
+    store.setValue("interface", "classic" if name == "classic" else "new")
+    store.sync()
+    return store.status() == QSettings.NoError
+
+
 def update_check_enabled():
     """Whether this desktop checks GitHub for new versions (default on)."""
     return str(settings().value("update_check", "true")).lower() != "false"

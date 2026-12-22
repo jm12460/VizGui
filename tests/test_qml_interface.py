@@ -136,14 +136,17 @@ def test_glass_switch_reaches_the_theme(interface):
     assert ui.state.glass is False and warnings == []
 
 
-@pytest.mark.parametrize("argv,env,expected", [
-    ([], {}, False),
-    (["--ui=qml"], {}, True),
-    ([], {"VIZGUI_UI": "QML"}, True),
-    (["--ui=classic"], {"VIZGUI_UI": "qml"}, False),
+@pytest.mark.parametrize("argv,env,chosen,expected", [
+    ([], {}, "new", True),                              # the default
+    ([], {}, "classic", False),                         # chosen in Settings
+    (["--ui=classic"], {}, "new", False),
+    (["--ui=qml"], {}, "classic", True),
+    ([], {"VIZGUI_UI": "CLASSIC"}, "new", False),
+    ([], {"VIZGUI_UI": "qml"}, "classic", True),
+    (["--ui=classic"], {"VIZGUI_UI": "qml"}, "new", False),
 ])
-def test_qml_is_opt_in(argv, env, expected):
-    assert vizapp.wants_qml(argv, env) is expected
+def test_new_interface_is_the_default(argv, env, chosen, expected):
+    assert vizapp.wants_qml(argv, env, chosen) is expected
 
 
 def call(root, name, *args):

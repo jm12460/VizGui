@@ -121,6 +121,7 @@ def show_page(data):
             "nextLabel": " · ".join(p for p in (_short_label(nxt.get("label", "")),
                                                 nxt.get("title") or "") if p),
             "nextSeason": nxt.get("season"),
+            "members": list(data.get("members") or []), "custom": bool(data.get("custom")),
             "src": data.get("src") if isinstance(data.get("src"), int) else -1,
             "folderRel": data.get("folder_rel")}
 
@@ -210,6 +211,7 @@ def movie_page(data):
             "resume": pos if pos and not finished and left > 60 else 0,
             "progress": 1.0 if finished else _pct(pos, duration), "state": state,
             "chips": chips, "src": data.get("src") if isinstance(data.get("src"), int) else -1,
+            "members": list(data.get("members") or []), "custom": bool(data.get("custom")),
             "folderRel": data.get("folder_rel")}
 
 
@@ -310,6 +312,37 @@ class LibraryModel(QObject):
             if os.path.basename(ep["path"]) == name:
                 return episodes[i + 1:i + 1 + count]
         return []
+
+    renamed = Signal(str)             # message for the status card
+
+    @Slot(str, str, str, str)
+    def rename(self, kind, key, title, year):
+        """Give a show or movie the right name (and year), or with an empty
+        title go back to the name read from its files. Saved as an override,
+        as the classic library's Rename does; the page reloads."""
+        page = self._show if kind == "show" else self._movie
+        members = page.get("members") or []
+        if not members:
+            return
+        title = " ".join((title or "").split()) or None
+        year_value = int(year) if (year or "").strip().isdigit() else None
+        provider = self._provider
+
+        def work():
+            try:
+                return provider.rename(members, title, year_value)
+            except Exception as exc:                 # noqa: BLE001 - shown to the user
+                return {"ok": False, "error": str(exc)}
+
+        def done(result):
+            if isinstance(result, dict) and result.get("ok"):
+                self.renamed.emit(f"Renamed to {title}" if title else "Back to the name from the files")
+                self.reload()
+                (self.openShow if kind == "show" else self.openMovie)(key)
+            else:
+                self.problem.emit("Couldn't rename: " + str((result or {}).get("error", "no answer")
+                                                           if isinstance(result, dict) else "no answer"))
+        self._run(work, done)
 
     @Slot(str)
     def openMovie(self, key):

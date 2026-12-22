@@ -120,7 +120,17 @@ Flickable {
                         visible: page.movie.folderRel !== undefined && page.movie.folderRel !== null
                         onClicked: page.openFolder(page.movie.src, page.movie.folderRel)
                     }
+                    PillButton { text: "Rename"; outlined: true; pillHeight: 52; visible: !renaming.visible
+                                 onClicked: renaming.visible = true }
                     BusyIndicator { running: !!page.movie.loading; visible: running; implicitWidth: 30; implicitHeight: 30 }
+                }
+                RenameRow {
+                    id: renaming
+                    visible: false
+                    Layout.fillWidth: true
+                    kind: "movie"; key: page.movie.key || ""; title: page.movie.title || ""
+                    year: page.movie.year || 0; custom: !!page.movie.custom
+                    onDone: visible = false
                 }
                 Text {
                     visible: !!page.movie.file

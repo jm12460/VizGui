@@ -11,6 +11,7 @@ from .library import ArtProvider, LibraryModel, NoiseProvider, StillProvider
 from .notices import NoticesModel
 from .phone import PhoneModel, QrProvider
 from .playback import PlaybackModel
+from .recent import RecentModel
 from .settings import SettingsModel
 from .setup import SetupModel
 from .status import StatusFeed
@@ -68,11 +69,14 @@ class QmlInterface(QObject):
         self.setup = SetupModel(backend, self)
         self.phone = PhoneModel(backend, self)
         self.notices = NoticesModel(backend, self.playback, self)
+        self.recent = RecentModel(backend, self)
+        self.recent.forgotten.connect(self.library.reload)
         self.notices.restartRequested.connect(self.restart)
         self.setup.saved.connect(self.library.reload)
         self.setup.saved.connect(self.files.reload)
         self.settings.saved.connect(self.setup.load)
         self.settings.saved.connect(self.library.reload)
+        self.settings.restartRequested.connect(lambda: self.restart())
         self.settings.saved.connect(self.files.reload)
         self.engine.addImageProvider("art", ArtProvider(backend.provider()))
         self.engine.addImageProvider("noise", NoiseProvider())
@@ -84,6 +88,7 @@ class QmlInterface(QObject):
         backend.connectionChanged.connect(self.status.set_server)
         backend.statusChanged.connect(lambda s: self.status.set_tv(tv_health(s)))
         self.library.problem.connect(lambda text: self.status.add("warn", text))
+        self.library.renamed.connect(lambda text: self.status.add("ok", text))
         self.files.problem.connect(lambda text: self.status.add("warn", text))
         self.library.changed.connect(lambda: self.status.set_media(bool(self.library.error)))
         backend.connectionChanged.connect(lambda ok: ok and self.library.reload())
@@ -97,6 +102,7 @@ class QmlInterface(QObject):
         ctx.setContextProperty("setup", self.setup)
         ctx.setContextProperty("phone", self.phone)
         ctx.setContextProperty("notices", self.notices)
+        ctx.setContextProperty("recent", self.recent)
         ctx.setContextProperty("statusFeed", self.status)
         ctx.setContextProperty("appState", self.state)
         self.qml_dir = Path(qml_dir)

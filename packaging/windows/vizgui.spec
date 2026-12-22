@@ -9,6 +9,9 @@ from PyInstaller.utils.hooks import collect_submodules
 ROOT = os.path.abspath(os.path.join(SPECPATH, "..", ".."))
 
 hidden = collect_submodules("vizgui")
+# The QML interface's icons are SVG (Qt's svg image plugin) and it loads
+# Qt Quick modules at run time, which a static import scan can't see.
+hidden += ["PySide6.QtSvg", "PySide6.QtQuick", "PySide6.QtQml", "PySide6.QtQuickControls2"]
 try:                                   # optional: Google TV / Android TV keys
     hidden += collect_submodules("androidtvremote2")
 except Exception:

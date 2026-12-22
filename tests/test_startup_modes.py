@@ -7,8 +7,15 @@ from PySide6.QtWidgets import QMessageBox
 from vizgui import app
 
 
-def _run_startup(monkeypatch, server_available, selected):
-    """Exercise startup without opening a real GUI or starting services."""
+def _run_startup(monkeypatch, server_available, selected, ui_choice="classic", started=None):
+    """Exercise startup without opening a real GUI or starting services.
+    ``ui_choice`` "classic" checks the classic window; "qml" records which
+    backend the new interface was started with in ``started``."""
+    monkeypatch.setenv("VIZGUI_UI", ui_choice)
+    if ui_choice == "qml":
+        monkeypatch.setattr(app, "_start_qml", lambda application, backend, first_run=False:
+                            started.append((type(backend).__name__,
+                                            getattr(backend, "_role", None), first_run)) or object())
     from vizgui import appearance
     monkeypatch.setattr(appearance, "apply_startup", lambda: None)
     monkeypatch.setattr(app, "QIcon", lambda path: object())
@@ -142,7 +149,47 @@ with patch('vizgui.appearance.apply_startup'), \\
     result = subprocess.run(
         [sys.executable, "-c", script], capture_output=True, text=True, timeout=15,
         env={**os.environ, "HOME": str(tmp_path), "QT_QPA_PLATFORM": "offscreen",
+             "VIZGUI_UI": "classic",
              "XDG_CONFIG_HOME": str(tmp_path / "config"),
              "XDG_CACHE_HOME": str(tmp_path / "cache")},
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+
+def _fake_backends(monkeypatch):
+    from vizgui.qmlbridge import backend
+    class Engine:
+        def __init__(self, playback_role="owner"):
+            self._role = playback_role
+    class Remote:
+        def __init__(self, controller):
+            self._role = "connected"
+    monkeypatch.setattr(backend, "EngineBackend", Engine)
+    monkeypatch.setattr(backend, "RemoteBackend", Remote)
+
+
+def test_new_interface_by_default_without_a_server(monkeypatch):
+    started = []
+    _fake_backends(monkeypatch)
+    window, application = _run_startup(monkeypatch, False, None, "qml", started)
+    assert started == [("Engine", "owner", False)]
+    window.show.assert_not_called()
+    application.exec.assert_called_once()
+
+
+def test_new_interface_connects(monkeypatch):
+    started = []
+    _fake_backends(monkeypatch)
+    window, _ = _run_startup(monkeypatch, True, "Connect to Server", "qml", started)
+    assert started == [("Remote", "connected", False)]
+    window.show.assert_not_called()
+
+
+def test_new_interface_runs_standalone_beside_a_server_as_observer(monkeypatch):
+    """"Run Standalone" with a server running used to open the classic window."""
+    started = []
+    _fake_backends(monkeypatch)
+    window, _ = _run_startup(monkeypatch, True, "Run Standalone", "qml", started)
+    assert started == [("Engine", "observer", False)]
+    window.show.assert_not_called()
