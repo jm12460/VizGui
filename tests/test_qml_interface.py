@@ -136,26 +136,32 @@ def test_glass_switch_reaches_the_theme(interface):
     assert ui.state.glass is False and warnings == []
 
 
-def test_shows_can_be_narrowed_to_one_source(interface):
+def test_one_source_menu_narrows_home_shows_and_movies(interface):
     from PySide6.QtCore import QObject
     ui, root, warnings = interface
-    show = lambda key, title, src: {"key": key, "kind": "show", "title": title, "src": src, "next": None}
-    ui.library._loaded({"ok": True, "continue": [], "movies": [],
-                        "shows": [show("a", "Archer", 0), show("b", "Bluey", 1), show("c", "Cheers", 1)],
+    item = lambda key, kind, title, src: {"key": key, "kind": kind, "title": title, "src": src, "next": None}
+    ui.library._loaded({"ok": True, "continue": [item("a", "show", "Archer", 0), item("b", "show", "Bluey", 1)],
+                        "shows": [item("a", "show", "Archer", 0), item("b", "show", "Bluey", 1)],
+                        "movies": [item("m", "movie", "Moon", 1)],
                         "sources": [{"i": 0, "name": "This PC"}, {"i": 1, "name": "NAS"}]})
-    root.setProperty("page", "shows")
-    settle(100)
-    grid = root.findChild(QObject, "showsGrid")
-    titles = lambda: [m["title"] for m in grid.property("sorted").toVariant()]
-    assert titles() == ["Archer", "Bluey", "Cheers"]
-    grid.setProperty("source", 1)                  # what the NAS button sets
     settle()
-    assert titles() == ["Bluey", "Cheers"]
-    # The source goes away (removed in Settings): everything shows again.
-    ui.library._loaded({"ok": True, "continue": [], "movies": [], "shows": [show("a", "Archer", 0)],
+    menu = root.findChild(QObject, "sourceMenu")
+    assert menu.property("visible") and menu.property("enabled")
+    assert ui.library.sourceLabel == "All sources"
+    ui.library.sourceFilter = 1                     # what picking NAS in the menu sets
+    settle()
+    titles = lambda rows: [r["title"] for r in rows]
+    assert ui.library.sourceLabel == "NAS"
+    assert titles(ui.library.continueItems) == ["Bluey"]
+    assert titles(ui.library.shows) == ["Bluey"] and titles(ui.library.movies) == ["Moon"]
+    # The source goes away (removed in Settings): everything shows again,
+    # and with one source the menu just names it.
+    ui.library._loaded({"ok": True, "continue": [], "movies": [], "shows": [item("a", "show", "Archer", 0)],
                         "sources": [{"i": 0, "name": "This PC"}]})
     settle()
-    assert titles() == ["Archer"] and warnings == []
+    assert titles(ui.library.shows) == ["Archer"] and ui.library.sourceFilter == -1
+    assert ui.library.sourceLabel == "This PC" and not menu.property("enabled")
+    assert warnings == []
 
 
 def _toggle(root, label):
