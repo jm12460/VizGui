@@ -112,7 +112,10 @@ hasn't run on a Windows 11 PC, a Mac or a real NAS
   scans sources with a 10-minute cache and derives progress from
   `history.json`. `/api/library`, `/api/library/show` and `/api/art` are
   token-authenticated. Posters are cached under `~/.cache/viz-gui/library/`;
-  TMDB is used only when a key is configured.
+  TMDB is used only when a key is configured. `localmeta.py` reads Kodi-style
+  `.nfo` files during the scan (stored on each item as `nfo` and on episodes
+  as `title`/`overview`) and a movie file's description tag on its page; an
+  `.nfo` title outranks TMDB's name.
 
 ## Verification and open checks
 

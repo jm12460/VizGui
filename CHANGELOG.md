@@ -6,6 +6,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Show and movie details from your own files, no TMDB key needed:** the
+  library reads the `.nfo` files Kodi, Jellyfin, Emby, Sonarr and Radarr write
+  (`tvshow.nfo`, `movie.nfo`, `<video name>.nfo`) for titles, years,
+  descriptions and episode names. A movie with no `.nfo` can use the
+  description tag stored in the video file. An `.nfo` title comes before
+  TMDB's name, and TMDB lookups search by it. Release-group `.nfo` text files
+  are ignored. Nothing is sent anywhere.
+
 ### Fixed
 - **Messages still pointed at the classic Setup window**: the phone page's
   pairing and empty-library hints, the "TV remote keys need a paired TV",

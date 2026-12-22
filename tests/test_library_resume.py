@@ -52,11 +52,11 @@ def walked(monkeypatch, fail_after=None):
     seen = []
     real = REAL_WALK
 
-    def spy(root, tick=None):
+    def spy(root, tick=None, nfos=None):
         if fail_after is not None and len(seen) >= fail_after:
             raise OSError("NAS went away")
         seen.append(os.path.basename(root))
-        return real(root, tick)
+        return real(root, tick, nfos)
     monkeypatch.setattr(L, "_videos_under", spy)
     return seen
 
@@ -176,10 +176,10 @@ def test_first_scan_in_background_shows_titles_as_found(media, tmp_path, monkeyp
     midway = []
     real = REAL_WALK
 
-    def peek(root, tick=None):
+    def peek(root, tick=None, nfos=None):
         if os.path.basename(root) == "Expanse":
             midway.append(lib.overview())
-        return real(root, tick)
+        return real(root, tick, nfos)
     monkeypatch.setattr(L, "_videos_under", peek)
     jobs.pop()()
     seen = midway[0]
