@@ -78,6 +78,24 @@ def set_interface(name):
     return store.status() == QSettings.NoError
 
 
+STARTUP_CHOICES = ("ask", "connect", "standalone")
+
+
+def startup_choice():
+    """When a VizGui server is running at start: "ask" (the default),
+    "connect" to it, or run "standalone"."""
+    value = str(settings().value("startup", "ask"))
+    return value if value in STARTUP_CHOICES else "ask"
+
+
+def set_startup_choice(value):
+    if value not in STARTUP_CHOICES:
+        raise ValueError("Invalid startup choice")
+    store = settings()
+    store.setValue("startup", value)
+    store.sync()
+
+
 def update_check_enabled():
     """Whether this desktop checks GitHub for new versions (default on)."""
     return str(settings().value("update_check", "true")).lower() != "false"

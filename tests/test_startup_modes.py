@@ -12,10 +12,15 @@ def _run_startup(monkeypatch, server_available, selected, ui_choice="classic", s
     ``ui_choice`` "classic" checks the classic window; "qml" records which
     backend the new interface was started with in ``started``."""
     monkeypatch.setenv("VIZGUI_UI", ui_choice)
+    pending = []
     if ui_choice == "qml":
         monkeypatch.setattr(app, "_start_qml", lambda application, backend, first_run=False:
                             started.append((type(backend).__name__,
                                             getattr(backend, "_role", None), first_run)) or object())
+        # The new-style question, answered inside the event loop like the box.
+        kinds = {"Connect to Server": "connect", "Run Standalone": "standalone"}
+        monkeypatch.setattr(app, "_ask_startup", lambda application, where, done:
+                            pending.append(lambda _: done(kinds.get(selected, "quit"))) or True)
     from vizgui import appearance
     monkeypatch.setattr(appearance, "apply_startup", lambda: None)
     monkeypatch.setattr(app, "QIcon", lambda path: object())
@@ -34,7 +39,6 @@ def _run_startup(monkeypatch, server_available, selected, ui_choice="classic", s
     monkeypatch.setattr(config, "FRESH_INSTALL", False)
 
     buttons = {}
-    pending = []
     monkeypatch.setattr(app, "show_dialog", lambda dialog, done: pending.append(done))
 
     def event_loop():
@@ -193,3 +197,31 @@ def test_new_interface_runs_standalone_beside_a_server_as_observer(monkeypatch):
     window, _ = _run_startup(monkeypatch, True, "Run Standalone", "qml", started)
     assert started == [("Engine", "observer", False)]
     window.show.assert_not_called()
+
+
+def test_a_remembered_choice_skips_the_question(monkeypatch):
+    from vizgui import appearance
+    started = []
+    _fake_backends(monkeypatch)
+    monkeypatch.setattr(appearance, "startup_choice", lambda: "connect")
+    monkeypatch.setattr(app, "_ask_startup", lambda *a: (_ for _ in ()).throw(AssertionError("asked")))
+    window, _ = _run_startup(monkeypatch, True, None, "qml", started)
+    assert started == [("Remote", "connected", False)]
+
+
+def test_the_startup_window_answers_and_can_remember(tmp_path):
+    from PySide6.QtWidgets import QApplication
+    from vizgui.qmlbridge.startup import StartupChoice, ask
+    application = QApplication.instance() or QApplication([])
+    answers = []
+    engine = ask(application, "The VizGui server at 192.0.2.5 is available.", answers.append)
+    assert engine is not None
+    window = engine.rootObjects()[0]
+    assert window.isVisible() and window.title() == "VizGui"
+    engine.rootContext().contextProperty("startup").choose("standalone", False)
+    assert answers == ["standalone"] and not window.isVisible()
+    saved = []
+    choice = StartupChoice("x", remember=saved.append)
+    choice.choose("connect", True)
+    choice.choose("quit", True)                     # quitting is never remembered
+    assert saved == ["connect"]

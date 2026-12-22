@@ -9,7 +9,10 @@ from ..setupflows.phone import port_problem
 from .schema import Button, SchemaModel, Setting
 
 
-def build(playback, state, settings, phone=None):
+STARTUP = (("ask", "Ask each time"), ("connect", "Connect to it"), ("standalone", "Run standalone"))
+
+
+def build(playback, state, settings, phone=None, setup=None, server=None):
     def restart(changed):
         return Button("Restart now", settings.restart, primary=True, when=changed)
     standalone = lambda: not settings.connected       # noqa: E731 - tiny predicate
@@ -24,9 +27,25 @@ def build(playback, state, settings, phone=None):
                 kind="text", keywords="number 8950 address url",
                 get=lambda: str(phone.port) if phone else "", set=lambda v: phone and phone.setPort(v),
                 problem=port_problem, placeholder="8950", when=lambda: standalone() and phone is not None),
+        Setting("server.vlc", "background", "Play VLC on the server computer",
+                "Adds a VLC target that opens on the computer running the server. From its next restart.",
+                keywords="vlc local tv", get=lambda: setup.serverVlc, set=lambda on: setup.setServerVlc(on),
+                when=lambda: setup is not None and (settings.connected or bool(server and server.installed))),
+        Setting("server.startup", "background", "When a VizGui server is running",
+                "What VizGui does when it starts and finds one.",
+                kind="choice", keywords="startup open start connect standalone ask prompt",
+                options=tuple(label for _, label in STARTUP),
+                get=lambda: [v for v, _ in STARTUP].index(_startup()),
+                set=lambda i: _set_startup(STARTUP[i][0])),
         Setting("playback.autonext", "playback", "Play the next episode automatically",
                 "Starts the next one when an episode ends.", keywords="autoplay auto-play binge",
                 get=lambda: playback.autoNext, set=playback.setAutoNext),
+        Setting("library.tmdb", "library", "TMDB key",
+                "Free at themoviedb.org (Settings → API). Shows and movies get their real posters, "
+                "names and descriptions; only titles are sent.",
+                kind="text", secret=True, wide=True, keywords="posters artwork api themoviedb names",
+                placeholder="your TMDB API key", get=lambda: setup.tmdbKey if setup else "",
+                set=lambda key: setup and setup.setTmdbKey(key), when=lambda: setup is not None),
         Setting("appearance.glass", "appearance", "Glass effects",
                 "Soft glow and see-through panels. Turn off on slower computers.",
                 keywords="blur transparency performance slow",
@@ -52,6 +71,18 @@ def build(playback, state, settings, phone=None):
     ]
 
 
-def model(playback, state, settings, phone=None, parent=None):
-    return SchemaModel(build(playback, state, settings, phone),
-                       watch=(playback.changed, state.changed, settings.changed), parent=parent)
+def _startup():
+    from ..appearance import startup_choice
+    return startup_choice()
+
+
+def _set_startup(value):
+    from ..appearance import set_startup_choice
+    set_startup_choice(value)
+
+
+def model(playback, state, settings, phone=None, setup=None, server=None, parent=None):
+    watch = [playback.changed, state.changed, settings.changed]
+    watch += [m.changed for m in (setup, server) if m is not None]
+    return SchemaModel(build(playback, state, settings, phone, setup, server),
+                       watch=tuple(watch), parent=parent)

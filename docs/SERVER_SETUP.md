@@ -1,18 +1,18 @@
 # Headless server setup and recovery
 
 The headless server owns one Cast playback session. Configure a Cast target and
-turn on the phone remote in the desktop Setup window before starting it.
+turn on the phone remote in the desktop app before starting it.
 
-"Setup" below is the Setup window. In the redesigned window (the default since
-0.8) it opens from Settings: **Server and phone → Server** (the Server tab).
-TVs, their remote keys, AirPlay, a connected server's folders and shares
-(Settings → Media sources), and the phone remote's port, firewall command and
-paired devices (Settings → Server and phone) are set up in Settings itself. The classic window (Settings →
-Appearance → Switch to classic) has it all as before.
+Everything below is in the desktop's Settings (the default window since 0.8):
+**Server and phone** has the background server, the admin code, servers on
+other computers, VLC on the server and the phone remote; **Media sources** has
+a connected server's folders and shares. In the classic window (Settings →
+Appearance → Switch to classic) the same things are in Setup, on its Server,
+Phone Remote and Sources tabs.
 
 ## Install from the app (recommended)
 
-Setup → **Server** → **Install and start** writes
+Settings → Server and phone → **Background server → Install and start** writes
 `~/.config/systemd/user/vizgui-server.service` for the Python and VizGui the app
 is running from, then enables and starts it with `systemctl --user` (no root).
 The tab shows whether it is running and starts at login, and offers Restart,
@@ -109,17 +109,18 @@ time you deliberately start or restart it.
 
 ## Using the server from another computer
 
-1. On the server machine, open Setup → **Phone Remote** for the PIN and
-   Setup → **Server** for the admin code (hold 👁 to reveal; created the first
-   time it is shown). The other computer must be able to reach the server on
+1. On the server machine, open Settings → Server and phone: **Pair a phone**
+   shows the PIN, and **Admin code** (Show) the admin code, created the first
+   time it's shown. The other computer must be able to reach the server on
    its port (8950 by default) **and the next one (8951)**, which is the
    encrypted port for desktops. Open both if the server has a firewall.
-2. On the other computer, Setup → **Server** → *Connect to a server on another
-   computer…*: enter the server's address and the phone PIN. The address,
+2. On the other computer, Settings → Server and phone → **Server on another
+   computer → Connect**: enter the server's address and the phone PIN. The address,
    playback token and the server's certificate fingerprint are saved in that
    computer's config.
-3. Reopen VizGui and choose **Connect to Server**. The first time you open
-   Setup, Sources or Rename, enter the admin code; the admin token is saved.
+3. Reopen VizGui and choose **Connect to the server**. Then Settings → Server
+   and phone → **Manage this server → Enter admin code**, once; the admin token
+   is saved.
 
 **Encryption.** A desktop on another computer talks to the server only over
 TLS on the encrypted port. The server makes its own certificate on first start
@@ -215,8 +216,8 @@ interface. A VPN that owns the default route (for example ProtonVPN's
 `proton0`) is no longer offered as the phone address.
 
 VLC plays on the server computer, so connected clients can select a VLC target
-only when **Play VLC on the server machine** is on (Setup → Server, saved with
-Setup; `"server": {"vlc": true}` in config.json) and the server has restarted.
+only when **Play VLC on the server computer** is on (Settings → Server and
+phone; `"server": {"vlc": true}` in config.json) and the server has restarted.
 The older `VIZGUI_DEV_SERVER_VLC=1` environment opt-in still works. The server must
 have access to the graphical session for VLC's window to appear. VLC launched
 this way is a child of the server and closes if the server restarts.

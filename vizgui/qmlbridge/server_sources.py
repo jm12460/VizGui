@@ -37,6 +37,7 @@ def folder_flow(existing=None):
 
 class ServerSourcesModel(QObject):
     changed = Signal()
+    saved = Signal()                      # the server's sources changed (library, Files reload)
 
     def __init__(self, backend, flows=None, parent=None, run=run_async):
         super().__init__(parent)
@@ -114,6 +115,7 @@ class ServerSourcesModel(QObject):
             if result.get("ok") is True:
                 self._backend.refresh()
                 self.load(done_text)
+                self.saved.emit()
             else:
                 prefix = ("Couldn't confirm the change" if result.get("outcome") == "uncertain"
                           else "The server didn't change it")
