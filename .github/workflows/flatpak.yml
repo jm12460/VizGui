@@ -89,6 +89,34 @@ jobs:
           gpgconf --kill gpg-agent || true
           rm -rf "$HOME/.gnupg"
 
+      # Start the built app offscreen (no network, no D-Bus) and check it opens
+      # the new interface and finds its bundled tools, before anything is
+      # published (after the signing key is gone). Same check as the Windows installer's smoke test.
+      - name: Smoke test the built app
+        run: |
+          mkdir -p build-dir/files/smoke/{cfg,cache,data,home}
+          set +e
+          timeout 120 flatpak build \
+            --env=QT_QPA_PLATFORM=offscreen --env=VIZGUI_NO_MPRIS=1 \
+            --env=VIZGUI_SMOKE_TEST=/app/smoke/report.json \
+            --env=XDG_CONFIG_HOME=/app/smoke/cfg --env=XDG_CACHE_HOME=/app/smoke/cache \
+            --env=XDG_DATA_HOME=/app/smoke/data --env=HOME=/app/smoke/home \
+            build-dir viz-gui > smoke.log 2>&1
+          code=$?
+          set -e
+          cat smoke.log
+          r=build-dir/files/smoke/report.json
+          test -f "$r" || { echo "::error::VizGui didn't start (exit $code)"; exit 1; }
+          cat "$r"
+          grep -q '"interface": "qml"' "$r" || { echo "::error::the new interface didn't open"; exit 1; }
+          for t in ffmpeg ffprobe go-chromecast; do
+            grep -q "\"$t\": \"/app/bin/$t\"" "$r" || { echo "::error::$t not found by the app"; exit 1; }
+          done
+          if grep -E "qt\.qml|QQmlApplicationEngine|Traceback|\.qml:[0-9]+" smoke.log; then
+            echo "::error::QML errors or warnings at startup"; exit 1
+          fi
+          rm -rf build-dir/files/smoke
+
       # A pre-release is attached to its GitHub pre-release only: the
       # repository on Pages is the stable channel every Flatpak install
       # updates from, so it isn't republished.
