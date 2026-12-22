@@ -84,7 +84,9 @@ def default_calls():
 
 
 def add_airplay(mode="auto", calls=None):
-    """The whole flow. Returns Done(result=<the AirPlay target>)."""
+    """The whole flow. Returns Done(result=<the AirPlay target>). If pairing
+    with ``mode`` "auto" fails and the TV also offers AirPlay 1, it offers
+    AirPlay 1 (compatibility) for the same TV."""
     calls = calls or default_calls()
     found = yield Work("Looking for AirPlay TVs…", calls["discover"])
     if not isinstance(found, dict) or found.get("error"):
@@ -95,8 +97,20 @@ def add_airplay(mode="auto", calls=None):
     chosen = yield Ask("Which TV?", "These TVs answered on your network.",
                        choices=tuple(f"{d['name']}  ({d['address']})" for d in devices))
     device = devices[int(chosen)]
+    while True:
+        end = yield from _pair(device, mode, calls)
+        if isinstance(end, Done) or mode != "auto" or device.get("video_v1") is False:
+            return end
+        retry = yield Ask("Try AirPlay 1?", end.text + " Some TVs only pair with the older "
+                          "AirPlay 1 (compatibility) protocol.", choices=("Try AirPlay 1 instead",))
+        if retry is None:
+            return end
+        mode = "1"
+
+
+def _pair(device, mode, calls):
     if mode == "1" and device.get("video_v1") is False:
-        return Failed("This TV doesn't offer AirPlay 1 video. Use AirPlay instead.")
+        return Failed("This TV doesn't offer AirPlay 1 video.")
     try:
         pairing = yield Work("Starting pairing with the TV…", lambda: calls["start"](device, mode))
     except Exception as exc:                  # noqa: BLE001 - explained to the person
@@ -111,7 +125,7 @@ def add_airplay(mode="auto", calls=None):
         except Exception as exc:              # noqa: BLE001 - explained to the person
             return Failed(calls["error"](exc, "finishing"))
         if not credentials:
-            return Failed("The TV didn't accept the pairing")
+            return Failed("The TV didn't accept the pairing.")
         return Done(f"Added {device['name']}. AirPlay is experimental: pause, seeking and "
                     "subtitles aren't available.", target_for(device, credentials, mode))
     finally:
