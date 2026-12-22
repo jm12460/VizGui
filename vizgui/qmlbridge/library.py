@@ -120,7 +120,9 @@ def show_page(data):
             "nextPath": nxt.get("path", ""), "nextResume": int(nxt.get("pos") or 0),
             "nextLabel": " · ".join(p for p in (_short_label(nxt.get("label", "")),
                                                 nxt.get("title") or "") if p),
-            "nextSeason": nxt.get("season")}
+            "nextSeason": nxt.get("season"),
+            "src": data.get("src") if isinstance(data.get("src"), int) else -1,
+            "folderRel": data.get("folder_rel")}
 
 
 class LibraryModel(QObject):

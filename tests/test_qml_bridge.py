@@ -286,3 +286,46 @@ def test_glass_setting_persists(tmp_path):
     assert state.glass is True
     state.setGlass(False)
     assert AppState(QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat)).glass is False
+
+
+# ── files and search ───────────────────────────────────────────────────────
+
+def test_size_text_and_crumbs():
+    from vizgui.qmlbridge.files import crumbs, size_text
+    assert size_text(340 << 20) == "340 MB" and size_text(int(1.5 * (1 << 30))) == "1.5 GB"
+    assert size_text(None) == "" and size_text(512) == "512 B"
+    assert crumbs("TV/1p") == [{"label": "TV", "sub": "TV"}, {"label": "1p", "sub": "TV/1p"}]
+    assert crumbs("") == []
+
+
+def test_entry_rows_read_episodes_and_movies():
+    from vizgui.qmlbridge.files import entry_row
+    ep = entry_row({"name": "KOTH 5x08 bill of sales.avi", "path": "/x", "size": 1})
+    assert ep["isEpisode"] and ep["match"] == "S5 E8 · Bill Of Sales"
+    movie = entry_row({"name": "Alien.1979.1080p.mkv", "path": "/y"})
+    assert not movie["isEpisode"] and movie["match"] == "Alien (1979)"
+    folder = entry_row({"name": "Season 05", "dir": True, "rel": "TV/KotH/Season 05"})
+    assert folder["dir"] and folder["match"] == ""
+
+
+def test_files_model_keeps_the_newest_folder_only():
+    from vizgui.qmlbridge.files import FilesModel
+    pending = []
+    backend = FakeBackend()
+    backend.status = {"sources": [{"i": 0, "name": "media"}]}
+    model = FilesModel(backend, object(), run=lambda fn, done: pending.append(done))
+    model.open(0, "Slow")
+    model.open(0, "Fast")
+    pending[1]({"ok": True, "up": "", "entries": [{"name": "a.mkv", "path": "/a.mkv"}]})
+    pending[0]({"ok": True, "up": "", "entries": [{"name": "stale.mkv", "path": "/s.mkv"}]})
+    assert [e["name"] for e in model.entries] == ["a.mkv"] and model.folder == "Fast"
+
+
+def test_files_model_reports_unreadable_folders():
+    from vizgui.qmlbridge.files import FilesModel
+    problems = []
+    backend = FakeBackend()
+    model = FilesModel(backend, object(), run=lambda fn, done: done({"ok": False, "error": "path outside source"}))
+    model.problem.connect(problems.append)
+    model.open(0, "../../etc")
+    assert model.error == "path outside source" and model.entries == [] and problems

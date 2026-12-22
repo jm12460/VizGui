@@ -28,10 +28,13 @@ ApplicationWindow {
     // Home); from Now playing, to the page before it.
     function back() { page = trail.length ? trail.pop() : "home" }
     function openShow(key) { library.openShow(key); go("show") }
+    function openFolder(source, folder) { files.open(source, folder || ""); go("files") }
 
     // An explicit arrow everywhere: on Hyprland the pointer vanished over
     // any part of the window that didn't set a cursor of its own.
     HoverHandler { cursorShape: Qt.ArrowCursor }
+
+    Shortcut { sequences: [StandardKey.Find]; onActivated: window.go("search") }
 
     Backdrop { anchors.fill: parent }
 
@@ -66,15 +69,21 @@ ApplicationWindow {
                     onOpenShow: key => window.openShow(key)
                 }
                 LibraryGridPage { items: library.movies; onOpenNowPlaying: window.go("nowplaying") }
-                NotYetPage { title: "Files"; detail: "Browsing folders and fixing matches hasn't moved to the new interface yet. Start VizGui without --ui=qml for the file browser." }
-                NotYetPage { title: "Search"; detail: "Search hasn't moved to the new interface yet. Start VizGui without --ui=qml to search your media." }
+                FilesPage { onBack: window.back(); onOpenNowPlaying: window.go("nowplaying") }
+                SearchPage {
+                    onOpenShow: key => window.openShow(key)
+                    onOpenFolder: (source, folder) => window.openFolder(source, folder)
+                    onOpenNowPlaying: window.go("nowplaying")
+                }
                 SettingsPage {}
                 NowPlayingPage { onBack: window.back(); upNext: window.upNext }
                 ShowPage {
                     onBack: window.back()
                     onOpenShows: window.go("shows")
                     onOpenNowPlaying: window.go("nowplaying")
-                    onOpenFiles: window.go("files")
+                    onOpenFiles: library.currentShow.folderRel !== undefined && library.currentShow.folderRel !== null
+                                 ? window.openFolder(library.currentShow.src, library.currentShow.folderRel)
+                                 : window.go("files")
                 }
             }
 

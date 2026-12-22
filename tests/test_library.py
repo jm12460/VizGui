@@ -820,3 +820,13 @@ def test_unnumbered_files_beside_seasons_are_specials():
     assert merged[1]["total"] == 2
     assert labels([e(None, None, "only.mkv")]) == ["Episodes"]
     assert labels([e(0, 1, "s"), e(None, None, "x")]) == ["Specials"]       # never two "Specials"
+
+
+def test_show_detail_says_where_its_folder_is(media):
+    lib = L.Library(sources=lambda: [{"path": media}], resolve=lambda s: s["path"], load_history=dict)
+    with mock.patch.object(config, "CFG", {"sources": [{"path": media}]}), \
+         mock.patch.object(webremote, "LIBRARY", lib), \
+         mock.patch.object(webremote, "source_path", lambda s: s["path"]):
+        show = next(s for s in webremote.web_library()["shows"] if s["title"] == "Show A")
+        detail = webremote.web_library_show(show["key"])
+    assert detail["folder_rel"] == os.path.join("TV", "Show A 2010 Complete")

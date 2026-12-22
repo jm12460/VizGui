@@ -44,6 +44,23 @@ class Provider:
     def art(self, key):
         return None
 
+    def still(self, path):
+        return None
+
+    def browse(self, source_index, sub=""):
+        if sub == "TV":
+            return {"ok": True, "src": source_index, "sub": "TV", "up": "", "entries": [
+                {"name": "King.of.the.Hill.S05E05.1080p.mkv", "dir": False, "rel": "TV/x.mkv",
+                 "path": "/media/TV/King.of.the.Hill.S05E05.1080p.mkv", "size": 340 << 20}]}
+        return {"ok": True, "src": source_index, "sub": "", "up": None, "entries": [
+            {"name": "TV", "dir": True, "rel": "TV", "path": "/media/TV"}]}
+
+    def search(self, source_index, query):
+        return {"ok": True, "entries": [
+            {"name": "King of the Hill", "dir": True, "rel": "TV/King of the Hill", "path": "/media/TV/KotH"},
+            {"name": "King.of.the.Hill.S05E05.mkv", "dir": False, "rel": "TV/KotH/x.mkv", "path": "/m/x.mkv"},
+            {"name": "Hank promo.mp4", "dir": False, "rel": "Extras/Hank promo.mp4", "path": "/m/promo.mp4"}]}
+
 
 class FakeBackend(Backend):
     mode = "connected"
@@ -58,6 +75,7 @@ class FakeBackend(Backend):
         self._set_status({
             "targets": [{"name": "Basement TV", "selectable": True}], "target_index": 0,
             "tv": "TV On · HDMI 2", "tv_keys": True, "volume": True, "auto_next": True,
+            "sources": [{"i": 0, "name": "media"}],
             "now": {"title": "King.of.the.Hill.S05E02.mkv", "pos": 60, "dur": 1300,
                     "state": "PLAYING"}})
 
@@ -163,3 +181,40 @@ def test_grid_sort_orders_differ(interface):
     assert order["unwatched"] == ["Archer", "Rick and Morty"]            # finished shows drop out
     assert order["year"] == ["Rick and Morty", "24", "Archer"]           # no year goes last
     assert warnings == []
+
+
+def test_files_page_browses_into_folders(interface):
+    ui, root, warnings = interface
+    call(root, "go", "files")
+    settle(200)
+    assert ui.files.sourceName == "media"
+    assert [e["name"] for e in ui.files.entries] == ["TV"] and not ui.files.canGoUp
+    ui.files.openFolder("TV")
+    settle(200)
+    row = ui.files.entries[0]
+    assert row["match"] == "S5 E5" and row["show"] == "King of the Hill" and row["size"] == "340 MB"
+    assert [c["label"] for c in ui.files.crumbs] == ["TV"] and ui.files.canGoUp
+    ui.files.goUp()
+    settle(200)
+    assert ui.files.folder == "" and warnings == []
+
+
+def test_search_groups_results(interface):
+    ui, root, warnings = interface
+    call(root, "go", "search")
+    ui.search.search("king")
+    settle(300)
+    assert [s["title"] for s in ui.search.shows] == ["King of the Hill"]
+    assert [f["name"] for f in ui.search.folders] == ["King of the Hill"]
+    assert [e["match"] for e in ui.search.episodes] == ["S5 E5"]
+    assert [f["name"] for f in ui.search.files] == ["Hank promo.mp4"]
+    ui.search.search("   ")
+    assert ui.search.query == "" and ui.search.episodes == [] and not ui.search.empty
+    assert warnings == []
+
+
+def test_show_open_folder_jumps_to_its_folder_in_files(interface):
+    ui, root, _ = interface
+    call(root, "openFolder", 0, "TV")
+    settle(200)
+    assert root.property("page") == "files" and ui.files.folder == "TV"

@@ -5,6 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import Property, QObject, QSettings, QUrl, Signal, Slot
 from PySide6.QtQml import QQmlApplicationEngine
 
+from .files import FilesModel, SearchModel
 from .library import ArtProvider, LibraryModel, NoiseProvider, StillProvider
 from .playback import PlaybackModel
 from .status import StatusFeed
@@ -48,6 +49,8 @@ class QmlInterface(QObject):
         self.status = StatusFeed(self)
         self.playback = PlaybackModel(backend, self)
         self.library = LibraryModel(backend.provider(), self)
+        self.files = FilesModel(backend, backend.provider(), self)
+        self.search = SearchModel(backend.provider(), self.library, self.files, self)
         self.engine.addImageProvider("art", ArtProvider(backend.provider()))
         self.engine.addImageProvider("noise", NoiseProvider())
         self.engine.addImageProvider("still", StillProvider(backend.provider()))
@@ -57,12 +60,15 @@ class QmlInterface(QObject):
         backend.connectionChanged.connect(self.status.set_server)
         backend.statusChanged.connect(lambda s: self.status.set_tv(tv_health(s)))
         self.library.problem.connect(lambda text: self.status.add("warn", text))
+        self.files.problem.connect(lambda text: self.status.add("warn", text))
         self.library.changed.connect(lambda: self.status.set_media(bool(self.library.error)))
         backend.connectionChanged.connect(lambda ok: ok and self.library.reload())
 
         ctx = self.engine.rootContext()
         ctx.setContextProperty("playback", self.playback)
         ctx.setContextProperty("library", self.library)
+        ctx.setContextProperty("files", self.files)
+        ctx.setContextProperty("search", self.search)
         ctx.setContextProperty("statusFeed", self.status)
         ctx.setContextProperty("appState", self.state)
         self.qml_dir = Path(qml_dir)

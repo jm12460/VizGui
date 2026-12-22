@@ -33,6 +33,14 @@ ART_QUEUE = 120        # pending poster fetches; older ones (scrolled past) drop
 class LocalProvider:
     """Standalone mode: read the library in this process."""
 
+    def browse(self, source_index, sub=""):
+        from ..webremote import web_browse
+        return web_browse(int(source_index), sub)
+
+    def search(self, source_index, query):
+        from ..webremote import web_search
+        return web_search(int(source_index), query)
+
     def overview(self, refresh=False):
         from ..webremote import web_library
         return web_library(refresh)
@@ -97,6 +105,12 @@ class ServerProvider:
 
     def art(self, key):
         return self.client.art(key)
+
+    def browse(self, source_index, sub=""):
+        return self.client.browse(source_index, sub)
+
+    def search(self, source_index, query):
+        return self.client.search(source_index, query)
 
     def still(self, path):
         return self.client.still(path)

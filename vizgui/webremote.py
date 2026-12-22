@@ -485,7 +485,11 @@ def web_browse(src_idx, sub):
         if os.path.isdir(full):
             entries.append({"name": nm, "dir": True, "rel": rel, "path": full})
         elif nm.lower().endswith(exts):
-            entries.append({"name": nm, "dir": False, "rel": rel, "path": full})
+            try:
+                size = os.path.getsize(full)
+            except OSError:
+                size = None
+            entries.append({"name": nm, "dir": False, "rel": rel, "path": full, "size": size})
     up = None if tgt == real_base else os.path.relpath(os.path.dirname(tgt), real_base)
     if up == ".":
         up = ""
@@ -588,7 +592,26 @@ def web_library_show(key):
         names = _source_names()
         src = data.get("src")
         data["source"] = names[src]["name"] if isinstance(src, int) and 0 <= src < len(names) else ""
+        item = LIBRARY.item(key) or {}
+        data["folder_rel"] = _folder_rel(src, item.get("folder"))
     return data
+
+
+def _folder_rel(src, folder):
+    """The show's folder relative to its source root, for browsing to it
+    (web_browse's ``sub``); None when it can't be placed inside the source."""
+    srcs = config.CFG.get("sources", [])
+    if not folder or not isinstance(src, int) or not 0 <= src < len(srcs):
+        return None
+    try:
+        root = os.path.realpath(source_path(srcs[src]))
+    except Exception:
+        return None
+    real = os.path.realpath(folder)
+    if not path_inside(real, root):
+        return None
+    rel = os.path.relpath(real, root)
+    return "" if rel == "." else rel
 
 
 def web_path_ok(path):
