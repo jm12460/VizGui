@@ -590,3 +590,14 @@ def test_art_for_what_is_playing_matches_the_library_title():
     assert model.artFor("family guy") == "image://art/s1"         # as read from a file name
     assert model.artFor("Office Space") == "image://art/m1"
     assert model.artFor("Unknown Show") == "" and model.artFor("") == ""
+
+
+def test_library_cards_carry_their_source_and_sources_their_index():
+    model = qlib.LibraryModel(SyncProvider(overview={"ok": True, "continue": [], "movies": [
+        {"key": "m1", "kind": "movie", "title": "Office Space", "path": "/m/os.mkv", "src": 1}],
+        "shows": [{"key": "s1", "kind": "show", "title": "Family Guy", "next": None}],
+        "sources": [{"i": 0, "name": "This PC"}, {"i": 1, "name": "NAS"}]}), run=sync)
+    model.reload()
+    assert model.sources == [{"index": 0, "name": "This PC"}, {"index": 1, "name": "NAS"}]
+    assert model.movies[0]["src"] == 1
+    assert model.shows[0]["src"] == -1          # unknown source: only under "All sources"
