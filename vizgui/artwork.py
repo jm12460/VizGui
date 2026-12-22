@@ -152,6 +152,49 @@ def tmdb_lookup(kind, title, year, key, opener=urllib.request.urlopen):
     return None
 
 
+SEASON_REFRESH = 30 * 86400      # re-read a season's episode names monthly
+
+
+def season_episodes(key, season, api_key=None, get=None, now=time.time):
+    """TMDB names and overviews for one season of a library show, as
+    {"5": {"name", "overview"}, ...} keyed by episode number. Needs a TMDB
+    key and the show's TMDB match (made when its poster was looked up);
+    otherwise {}. Cached in meta.json (a failed lookup is retried after
+    MISS_RETRY). Blocking: call from a worker or HTTP thread.
+
+    Sends only the show's TMDB id and the season number."""
+    api_key = tmdb_key() if api_key is None else api_key
+    if not api_key or not isinstance(season, int) or season < 0:
+        return {}
+    get = get or _tmdb_get
+    with _key_lock(key):
+        entry = meta(key)
+        tmdb_id = entry.get("tmdb_id")
+        if not tmdb_id:
+            return {}
+        cached = (entry.get("seasons") or {}).get(str(season)) or {}
+        age = now() - cached.get("ts", 0)
+        if cached and age < (MISS_RETRY if cached.get("miss") else SEASON_REFRESH):
+            return cached.get("episodes") or {}
+        try:
+            data = get(f"/tv/{int(tmdb_id)}/season/{season}", {}, api_key)
+            episodes = {str(e["episode_number"]): {"name": str(e.get("name") or ""),
+                                                   "overview": str(e.get("overview") or "")}
+                        for e in data.get("episodes") or []
+                        if isinstance(e, dict) and isinstance(e.get("episode_number"), int)}
+            record = {"ts": now(), "episodes": episodes} if episodes else {"ts": now(), "miss": True}
+        except Exception as e:                       # noqa: BLE001 - offline, 404, bad JSON
+            log.info("library: TMDB season %s lookup failed for %s: %s", season, key, e)
+            if cached.get("episodes"):
+                return cached["episodes"]            # keep showing last month's names
+            record = {"ts": now(), "miss": True}
+            episodes = {}
+        seasons = dict(entry.get("seasons") or {})
+        seasons[str(season)] = record
+        _save_meta_entry(key, {**entry, "seasons": seasons})
+        return episodes
+
+
 def _download(url, dest, opener=urllib.request.urlopen):
     tmp = dest + ".part"
     with opener(url, timeout=15) as r, open(tmp, "wb") as f:
