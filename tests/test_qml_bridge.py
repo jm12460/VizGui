@@ -744,3 +744,14 @@ def test_every_settings_row_reads_and_writes_through_its_model():
     assert model.rows["appearance.backend"]["buttons"][0]["label"] == "Restart now"
     assert model.rows["appearance.textsize"]["buttons"] == []      # only the changed one asks
     model.setValue("appearance.backend", 0)
+
+
+def test_a_text_setting_saves_only_what_passes_its_check():
+    from vizgui.qmlbridge.schema import SchemaModel, Setting
+    saved = []
+    model = SchemaModel([Setting("x.port", "x", "Port", kind="text", get=lambda: "8950",
+                                 set=saved.append, problem=lambda v: None if v.isdigit() else "A number")])
+    model.setValue("x.port", "abc")
+    assert saved == [] and model.rows["x.port"]["error"] == "A number"
+    model.setValue("x.port", "9000")
+    assert saved == ["9000"] and model.rows["x.port"]["error"] == ""

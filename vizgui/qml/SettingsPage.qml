@@ -15,6 +15,7 @@ Item {
     onVisibleChanged: {
         if (visible && !setup.loaded && !setup.busy) setup.load()
         if (visible && settings.connected && !serverSources.busy) serverSources.load()
+        if (visible) { phone.loadDevices(); phone.loadFirewall() }
         if (!visible) { phone.stopWatching(); pairing.open = false }
     }
 
@@ -145,6 +146,7 @@ Item {
         property string title
         property string detail
         property string keywords: ""          // more words for the Find box
+        property string error: ""             // shown instead of the detail, in red
         property bool shown: true             // the row's own condition (use this, not visible)
         readonly property bool matches: page.query === "" || page.hit(title + " " + detail + " " + keywords)
                                         || page.sectionMatch(r)
@@ -160,8 +162,8 @@ Item {
             spacing: 2
             Text { Layout.fillWidth: true; text: r.title; wrapMode: Text.WordWrap; color: Theme.text
                    font.family: Theme.font; font.pixelSize: 15; font.weight: Font.DemiBold }
-            Text { Layout.fillWidth: true; visible: r.detail !== ""; text: r.detail; wrapMode: Text.WordWrap
-                   color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
+            Text { Layout.fillWidth: true; visible: text !== ""; text: r.error || r.detail; wrapMode: Text.WordWrap
+                   color: r.error ? Theme.error : Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
         }
         // A layout, so hidden controls take no space (an Item's childrenRect counts them).
         RowLayout { id: holder; spacing: 8 }
@@ -227,6 +229,30 @@ Item {
         title: row.title || ""
         detail: row.detail || ""
         keywords: row.keywords || ""
+        error: row.error || ""
+        TextField {
+            id: textValue
+            visible: dataRow.row.kind === "text"
+            readonly property string saved: dataRow.row.kind === "text" ? String(dataRow.row.value) : ""
+            readonly property bool edited: text !== saved
+            Layout.preferredWidth: dataRow.row.wide ? 300 : 120
+            implicitHeight: 40
+            leftPadding: 12
+            text: saved
+            onSavedChanged: if (!activeFocus) text = saved
+            color: Theme.text
+            placeholderText: dataRow.row.placeholder || ""
+            placeholderTextColor: Theme.textFaint
+            echoMode: dataRow.row.secret ? TextInput.Password : TextInput.Normal
+            font.family: Theme.mono; font.pixelSize: 14
+            Accessible.name: dataRow.title
+            onAccepted: if (edited) schema.setValue(dataRow.modelData, text)
+            Keys.onEscapePressed: text = saved
+            background: Rectangle { radius: 12; color: Theme.subtle
+                                    border.color: dataRow.error ? Theme.error : textValue.activeFocus ? Theme.accentSoft : Theme.panelBorder }
+        }
+        PillButton { visible: dataRow.row.kind === "text" && textValue.edited; text: "Save"; primary: true; pillHeight: 40
+                     onClicked: schema.setValue(dataRow.modelData, textValue.text) }
         Toggle { visible: dataRow.row.kind === "toggle"; checked: dataRow.row.value === true
                  label: dataRow.title; onToggled: schema.setValue(dataRow.modelData, checked) }
         TrackMenu { visible: dataRow.row.kind === "choice"; label: dataRow.row.valueLabel || ""
@@ -365,10 +391,65 @@ Item {
                 }
             }
             Row_ {
-                title: "Paired phones"
-                keywords: "firewall port devices remove"
-                detail: "Remove a phone, or get the firewall command that lets phones reach VizGui."
-                PillButton { text: "Phone settings"; pillHeight: 40; onClicked: settings.openSetup("phone") }
+                id: firewallRow
+                shown: phone.local
+                title: "Firewall"
+                keywords: "ufw firewalld blocked can't reach phone page port command"
+                detail: phone.firewallText || "Checking for a firewall…"
+                PillButton { visible: phone.firewallCommand !== ""; text: "Copy command"; glyph: "copy"
+                             outlined: true; pillHeight: 40; onClicked: phone.copyFirewall() }
+            }
+            Rectangle {
+                visible: firewallRow.visible && phone.firewallCommand !== ""
+                Layout.fillWidth: true
+                implicitHeight: commandText.implicitHeight + 20
+                radius: 12
+                color: Qt.rgba(0, 0, 0, 0.35)
+                border.color: Theme.panelBorder
+                TextEdit {
+                    id: commandText
+                    anchors.fill: parent; anchors.margins: 10
+                    text: phone.firewallCommand
+                    readOnly: true; selectByMouse: true
+                    wrapMode: TextEdit.WrapAnywhere
+                    color: Theme.textSoft; font.family: Theme.mono; font.pixelSize: 12
+                }
+            }
+            Row_ {
+                id: devicesRow
+                title: "Paired phones and computers"
+                keywords: "devices remove sign out forget"
+                detail: phone.devicesError || (phone.devices.length
+                        ? "Each has its own key. Removing one signs it out; the others stay paired."
+                        : "Nothing is paired yet.")
+                PillButton { text: "Refresh"; outlined: true; pillHeight: 40; onClicked: phone.loadDevices() }
+            }
+            Repeater {
+                model: devicesRow.visible ? phone.devices : []
+                delegate: RowLayout {
+                    id: device
+                    required property var modelData
+                    property bool confirmRemove: false
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Icon { name: device.modelData.kind === "desktop" ? "monitor" : "phone"; size: 18; color: Theme.textDim }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Text { Layout.fillWidth: true; text: device.modelData.name; elide: Text.ElideRight
+                               color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
+                        Text { Layout.fillWidth: true; text: device.modelData.detail; elide: Text.ElideRight
+                               color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
+                    }
+                    PillButton {
+                        text: device.confirmRemove ? "Sign out " + device.modelData.name + "?" : "Remove"
+                        outlined: !device.confirmRemove; pillHeight: 36
+                        onClicked: device.confirmRemove ? phone.removeDevice(device.modelData.id)
+                                                        : (device.confirmRemove = true)
+                    }
+                    IconButton { visible: device.confirmRemove; glyph: "close"; tip: "Cancel"; flat: true; size: 36
+                                 onClicked: device.confirmRemove = false }
+                }
             }
             Row_ {
                 shown: !settings.connected

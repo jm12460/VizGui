@@ -8,6 +8,7 @@ from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtQuick import QQuickImageProvider
 
 from ..qtasync import run_async
+from ..setupflows import phone as phone_setup
 
 HANDOFF_POLL_MS = 3000
 
@@ -73,6 +74,10 @@ class PhoneModel(QObject):
         self._address = ""
         self._pin = ""
         self._error = ""
+        self._port = 0                    # the phone page's port (server's when connected)
+        self._devices = []                # setupflows.phone.device_row dicts
+        self._devices_error = ""
+        self._firewall = {"command": "", "text": ""}
         self._timer = QTimer(self)
         self._timer.setInterval(2000)
         self._timer.timeout.connect(self.refresh)
@@ -82,6 +87,23 @@ class PhoneModel(QObject):
     error = Property(str, lambda self: self._error, notify=changed)
     qr = Property(str, lambda self: qr_url(f"{self._address}/#p={self._pin}")
                   if self._address and self._pin else "", notify=changed)
+    port = Property(int, lambda self: self._port or self._config_port(), notify=changed)
+    devices = Property("QVariantList", lambda self: list(self._devices), notify=changed)
+    devicesError = Property(str, lambda self: self._devices_error, notify=changed)
+    firewallCommand = Property(str, lambda self: self._firewall["command"], notify=changed)
+    firewallText = Property(str, lambda self: self._firewall["text"], notify=changed)
+    # Port and firewall are this computer's: standalone, or a server on this computer.
+    local = Property(bool, lambda self: self._is_local(), notify=changed)
+
+    def _config_port(self):
+        from .. import config
+        return int(config.CFG.get("web", {}).get("port", phone_setup.DEFAULT_PORT) or 0)
+
+    def _is_local(self):
+        if self._backend.mode != "connected":
+            return True
+        client = getattr(getattr(self._backend, "controller", None), "client", None)
+        return str(getattr(client, "host", "") or "") in ("127.0.0.1", "localhost", "::1", "")
 
     def _set(self, address, pin, error=""):
         if (address, pin, error) != (self._address, self._pin, self._error):
@@ -124,6 +146,7 @@ class PhoneModel(QObject):
 
         def done(result):
             if isinstance(result, dict) and result.get("ok") and result.get("pin"):
+                self._port = int(result.get("port") or 0)
                 self._set(f"http://{result.get('host')}:{result.get('port')}", str(result["pin"]))
             else:
                 self._set("", "", "Couldn't get the phone code from the server: "
@@ -159,6 +182,97 @@ class PhoneModel(QObject):
                           + str((result or {}).get("error", "no answer")
                                 if isinstance(result, dict) else "no answer"))
         self._run(work, done)
+
+
+    # ── paired devices (this computer's, or the server's) ─────────────────
+
+    def _server(self, action, done, **payload):
+        controller = getattr(self._backend, "controller", None)
+        if controller is None:
+            done({"ok": False, "error": "Not connected to a VizGui server"})
+            return
+
+        def work():
+            server = (controller.snapshot or {}).get("server") or {}
+            try:
+                return controller.client.manage_sources(server, action, **payload)
+            except Exception as exc:                      # noqa: BLE001 - shown to the user
+                return {"ok": False, "error": str(exc) or "No answer from the server"}
+        self._run(work, done)
+
+    def _show_devices(self, result):
+        entries = result.get("devices") if isinstance(result, dict) and result.get("ok") is True else None
+        if entries is None:
+            self._devices_error = "Couldn't load the paired devices: " + str(
+                (result or {}).get("error", "no answer") if isinstance(result, dict) else "no answer")
+        else:
+            self._devices = [phone_setup.device_row(e) for e in entries if isinstance(e, dict)]
+            self._devices_error = ""
+        self.changed.emit()
+
+    @Slot()
+    def loadDevices(self):
+        if self._backend.mode == "connected":
+            self._server("devices_list", self._show_devices)
+        else:
+            from .. import devices
+            self._show_devices({"ok": True, "devices": devices.listing()})
+
+    @Slot(str)
+    def removeDevice(self, device_id):
+        """Sign one device out (its key stops working at once); the others stay paired."""
+        if self._backend.mode == "connected":
+            self._server("device_remove", self._show_devices, id=device_id)
+            return
+        from .. import devices
+        try:
+            devices.remove(device_id)
+        except OSError as exc:
+            self._show_devices({"ok": False, "error": f"couldn't save ({exc})"})
+            return
+        self._show_devices({"ok": True, "devices": devices.listing()})
+
+    # ── port and firewall (this computer only) ─────────────────────────────
+
+    @Slot()
+    def loadFirewall(self):
+        if not self._is_local():
+            self._firewall = {"command": "", "text": ""}
+            self.changed.emit()
+            return
+        port = self._port or self._config_port()
+
+        def done(result):
+            if isinstance(result, dict):
+                self._firewall = result
+                self.changed.emit()
+        self._run(lambda: phone_setup.firewall_help(port), done)
+
+    @Slot()
+    def copyFirewall(self):
+        from PySide6.QtGui import QGuiApplication
+        if self._firewall["command"]:
+            QGuiApplication.clipboard().setText(self._firewall["command"])
+            self._backend.message.emit("ok", "Copied the firewall command")
+
+    def setPort(self, port):
+        """Standalone: save the port and move the phone page there now."""
+        if self._backend.mode == "connected" or phone_setup.port_problem(port):
+            return
+        port = int(str(port).strip())
+        try:
+            phone_setup.save_port(port)
+        except Exception as exc:                          # noqa: BLE001 - shown to the user
+            self._backend.message.emit("error", f"Couldn't save the port: {exc}")
+            return
+        server = getattr(self._backend, "phone", None)
+        if server is not None:
+            server.stop()
+            self._backend.phone_error = ""
+            server.start()
+        self.refresh()
+        self.loadFirewall()
+        self.changed.emit()
 
 
 class PhoneServer(QObject):

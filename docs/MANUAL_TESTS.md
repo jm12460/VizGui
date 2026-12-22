@@ -72,8 +72,8 @@ Use a clean VM or PC with no Python, VLC or ffmpeg installed.
       works.
 - [ ] First phone-remote start: the Defender Firewall prompt appears; after
       **Allow** (private networks) a phone connects. After **Cancel**, the
-      Administrator command shown in Setup → Phone Remote (Settings → Server
-      and phone → **Phone settings**) fixes it.
+      Administrator command shown in Settings → Server and phone → **Firewall**
+      (classic window: Setup → Phone Remote) fixes it.
 - [ ] A user name with non-ASCII letters (e.g. `José`) and a Videos folder
       redirected to OneDrive both work as media sources.
 - [ ] An SMB share (`\\NAS\Media`) with a login can be added and played.

@@ -5,6 +5,7 @@ and writing through the bridge models that already own the value. Rows with
 more to them (the TV list, folders, phone pairing, switching to the classic
 window) stay hand-built in SettingsPage.qml.
 """
+from ..setupflows.phone import port_problem
 from .schema import Button, SchemaModel, Setting
 
 
@@ -18,6 +19,11 @@ def build(playback, state, settings, phone=None):
                 keywords="web page wifi off on",
                 get=lambda: settings.phoneEnabled, when=standalone,
                 set=lambda on: (settings.setPhoneEnabled(on), phone and phone.refresh())),
+        Setting("server.port", "server", "Phone remote port",
+                "Phones open this PC's address on this port. A new port applies at once.",
+                kind="text", keywords="number 8950 address url",
+                get=lambda: str(phone.port) if phone else "", set=lambda v: phone and phone.setPort(v),
+                problem=port_problem, placeholder="8950", when=lambda: standalone() and phone is not None),
         Setting("playback.autonext", "playback", "Play the next episode automatically",
                 "Starts the next one when an episode ends.", keywords="autoplay auto-play binge",
                 get=lambda: playback.autoNext, set=playback.setAutoNext),
