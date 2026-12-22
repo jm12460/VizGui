@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-22
+
 Every setting is now in the new interface's Settings, and nothing there opens
 the classic Setup window. Step-by-step setup (pairing, shares, connecting to
 another computer) opens a small window of its own, and **Find a setting**
@@ -70,7 +72,8 @@ searches all of it.
 - **Settings sections** are easier to tell apart: an icon and a larger
   heading over a hairline, with their options indented beneath.
 - **Documentation** follows the new interface (README, beta-testing guide,
-  manual checks, server guide), with new screenshots.
+  manual checks, server guide, security policy), with new screenshots,
+  including Settings; release pages show what changed, from this changelog.
 
 ### Security
 - **Names from the network can't inject markup into the window.** Every
@@ -882,7 +885,8 @@ First tagged release.
   are additive rather than rewrites.
 - Pure-logic test suite (85 tests, no GUI/network/hardware).
 
-[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/jm12460/VizGui/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/jm12460/VizGui/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/jm12460/VizGui/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/jm12460/VizGui/compare/v0.6.1...v0.7.0

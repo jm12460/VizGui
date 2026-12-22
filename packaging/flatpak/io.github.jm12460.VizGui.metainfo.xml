@@ -14,11 +14,12 @@
       a Google TV or a TV with Chromecast built in, or in VLC on this computer.
     </p>
     <ul>
-      <li>A Library with posters, Continue watching and next-up episodes</li>
+      <li>A streaming-style Library: posters, Keep watching, show and movie pages with episode frames and next-up episodes</li>
       <li>Live transcoding for files the TV can't play, using the graphics card when it can</li>
-      <li>A remote with the TV's own keys for Vizio, Samsung, LG and Google TV</li>
+      <li>A remote with the TV's own keys for Vizio, Samsung, LG and Google TV, paired step by step</li>
       <li>A phone remote in the browser, paired with a QR code</li>
-      <li>An optional headless server so phones work without the desktop open</li>
+      <li>Local folders and network shares, set up in the app with a connection test</li>
+      <li>An optional background server, so playback and the phone remote keep going with the window closed</li>
     </ul>
   </description>
   <screenshots>
@@ -29,6 +30,10 @@
     <screenshot>
       <caption>A show's page with seasons, episode frames and next-up</caption>
       <image>https://raw.githubusercontent.com/jm12460/VizGui/main/docs/screenshots/show.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Settings: TVs, remote-key pairing and Find a setting</caption>
+      <image>https://raw.githubusercontent.com/jm12460/VizGui/main/docs/screenshots/settings.png</image>
     </screenshot>
   </screenshots>
   <branding>
@@ -58,6 +63,17 @@
   <url type="bugtracker">https://github.com/jm12460/VizGui/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.9.0" date="2026-12-22">
+      <description>
+        <p>Every setting is in the new Settings, with a search box: pair any TV's
+        remote keys (Vizio, Samsung, LG, Google TV), AirPlay, network shares and a
+        connected server's folders, the phone remote's port, firewall command and
+        paired devices, the background server, Diagnostics, the TMDB key and the
+        startup question, which can be remembered. Episodes can be played from the
+        start, a source menu narrows the library, and names from the network are
+        shown as plain text.</p>
+      </description>
+    </release>
     <release version="0.8.1" date="2026-12-21">
       <description>
         <p>The player bar and Now playing show the poster of what's playing

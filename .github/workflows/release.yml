@@ -34,6 +34,18 @@ jobs:
           # "latest", so nobody is offered it as an update.
           if [[ "$v" =~ (a|b|rc)[0-9]+$ ]]; then pre=true; else pre=false; fi
           echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      # The release page shows this version's CHANGELOG.md section, then
+      # GitHub's comparison link with the previous release.
+      - name: Release notes
+        shell: bash
+        run: |
+          awk -v v="${{ steps.version.outputs.version }}" \
+            'index($0, "## [" v "]") == 1 {on=1; next} on && /^## \[/ {exit} on {print}' \
+            CHANGELOG.md > release-notes.md
+          test -s release-notes.md || echo "See [CHANGELOG.md](CHANGELOG.md)." > release-notes.md
+          wc -l release-notes.md
 
       - name: Build sdist + wheel
         run: |
@@ -43,6 +55,7 @@ jobs:
       - name: Create GitHub release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          body_path: release-notes.md
           generate_release_notes: true
           prerelease: ${{ steps.version.outputs.prerelease }}
           make_latest: ${{ steps.version.outputs.prerelease == 'true' && 'false' || 'true' }}

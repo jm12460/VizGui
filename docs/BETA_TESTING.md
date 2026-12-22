@@ -10,7 +10,7 @@ install, what to try and how to tell us what went wrong. It takes about
   with the install script: Arch, Debian 13, Ubuntu 25.10 or newer, or Fedora.
   The [Flatpak](../README.md#flatpak-any-distro) and the
   [Windows installer](../README.md#windows-experimental) from the latest
-  release (v0.8.1) work too, but are newer; Windows, and its NAS support in
+  release (v0.9.0) work too, but are newer; Windows, and its NAS support in
   particular, is experimental.
 - A Chromecast, a Google TV or a Vizio SmartCast TV. Without one you can still
   play to VLC on the computer.
