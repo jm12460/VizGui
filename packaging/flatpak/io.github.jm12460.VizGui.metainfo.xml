@@ -58,6 +58,16 @@
   <url type="bugtracker">https://github.com/jm12460/VizGui/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.8.0" date="2026-12-21">
+      <description>
+        <p>A redesigned interface, now the default: Home, Shows and Movies with
+        posters, show and movie pages, Files, Search and Settings, with the TV
+        remote, status and Up next always beside them and a player bar across
+        the window. Episode frames, episode names from TMDB, media keys, and
+        updates that ask before restarting. The classic window is one switch
+        away. 4K files that only buffer now fall back to 1080p.</p>
+      </description>
+    </release>
     <release version="0.7.0" date="2026-12-13">
       <description>
         <p>Next and Previous follow a show's episodes across folders, SMB passwords
