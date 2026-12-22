@@ -567,12 +567,27 @@ def _seasons(eps):
     groups = {}
     for e in eps:
         groups.setdefault(e["season"], []).append(e)
+    loose = groups.get(None)
+    if loose and 0 in groups and all(e["episode"] is None for e in loose):
+        # Unnumbered one-offs join the show's own Specials (display only:
+        # their season stays None, so next-up and Next don't change).
+        groups[0] = groups[0] + groups.pop(None)
     out = []
     for s in sorted(groups, key=lambda s: (s is None, s == 0, s or 0)):
         items = groups[s]
         arc = items[0].get("arc")
-        label = arc if arc else ("Specials" if s == 0 else f"Season {s}") if s is not None else (
-            "Episodes" if len(groups) == 1 else "Other")
+        if arc:
+            label = arc
+        elif s is not None:
+            label = "Specials" if s == 0 else f"Season {s}"
+        elif len(groups) == 1:
+            label = "Episodes"
+        elif all(e["episode"] is None for e in items):
+            # Unnumbered files beside real seasons are the one-offs: movies,
+            # specials, live shows (Family Guy's Star Wars parodies).
+            label = "Specials"
+        else:
+            label = "Other"
         out.append({"season": s, "label": label, "episodes": items,
                     "watched": sum(1 for e in items if e["finished"]),
                     "total": len(items)})

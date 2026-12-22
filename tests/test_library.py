@@ -804,3 +804,19 @@ def test_library_show_and_next_episode_use_arcs(tmp_path):
     names = [os.path.basename(p) for p in order]
     i = names.index(ARC_FILES[1])
     assert names[i + 1] == ARC_FILES[5]                          # Next: Gaimon 01, the next arc
+
+
+def test_unnumbered_files_beside_seasons_are_specials():
+    def e(season, episode, name):
+        return {"path": f"/tv/fg/{name}", "season": season, "episode": episode, "finished": False}
+    labels = lambda eps: [s["label"] for s in L._seasons(eps)]
+    assert labels([e(1, 1, "a"), e(None, None, "Blue Harvest.mkv")]) == ["Season 1", "Specials"]
+    # numbered but seasonless (One Piece EP1167 merged into One Pace): not a special
+    assert labels([e(1, 1, "a"), e(None, 1167, "One.Piece.EP1167.mkv")]) == ["Season 1", "Other"]
+    # a real Specials season already exists: the one-offs join it, after its episodes
+    merged = L._seasons([e(0, 1, "s"), e(1, 1, "a"), e(None, None, "x")])
+    assert [g["label"] for g in merged] == ["Season 1", "Specials"]
+    assert [x["path"] for x in merged[1]["episodes"]] == ["/tv/fg/s", "/tv/fg/x"]
+    assert merged[1]["total"] == 2
+    assert labels([e(None, None, "only.mkv")]) == ["Episodes"]
+    assert labels([e(0, 1, "s"), e(None, None, "x")]) == ["Specials"]       # never two "Specials"
