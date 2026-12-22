@@ -18,10 +18,10 @@ def wants_qml(argv=None, environ=None):
     return "--ui=qml" in argv or environ.get("VIZGUI_UI", "").lower() == "qml"
 
 
-def _start_qml(app, backend):
+def _start_qml(app, backend, first_run=False):
     """Show the QML interface; None if it couldn't load (caller falls back)."""
     from .qmlbridge.app import QmlInterface
-    interface = QmlInterface(backend)
+    interface = QmlInterface(backend, first_run=first_run)
     try:
         interface.load()
     except RuntimeError as exc:
@@ -110,10 +110,9 @@ def main():
 
         show_dialog(choice, selected)
     else:
-        # A fresh install needs Setup, which is still in the classic window.
-        if use_qml and not config.FRESH_INSTALL:
+        if use_qml:
             from .qmlbridge.backend import EngineBackend
-            if _start_qml(app, EngineBackend()) is not None:
+            if _start_qml(app, EngineBackend(), first_run=config.FRESH_INSTALL) is not None:
                 app.exec()
                 return
         app._main_window = MainWindow()

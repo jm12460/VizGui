@@ -177,6 +177,16 @@ ApplicationWindow {
         }
     }
 
+    // First run: the setup steps cover the window until done or skipped.
+    Loader {
+        anchors.fill: parent
+        z: 20
+        active: appState.firstRun
+        sourceComponent: FirstRun {
+            onFinished: { appState.finishFirstRun(); library.reload(); window.page = "home" }
+        }
+    }
+
     // Brief confirmations in the corner.
     Glass {
         id: toast

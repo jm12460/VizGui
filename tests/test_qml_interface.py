@@ -259,3 +259,35 @@ def test_settings_highlight_steps_through_every_section_in_order(interface, heig
     assert page.property("current") == 1
     flick.setProperty("contentY", 0)
     assert page.property("current") == 0 and warnings == []
+
+
+def test_first_run_steps_and_finish(tmp_path):
+    from PySide6.QtCore import QObject
+    QApplication.instance() or QApplication([])
+    ui = QmlInterface(FakeBackend(), settings=QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat),
+                      first_run=True)
+    ui.setup._discover = lambda: {"devices": [{"name": "Basement TV", "addr": "192.0.2.10"}]}
+    warnings = []
+    ui.engine.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
+    root = ui.load()
+    settle(200)
+    wizard = root.findChild(QObject, "firstRun")
+    assert wizard is not None and wizard.property("step") == 0
+    wizard.setProperty("step", 1)                    # Pick your TV: scans by itself
+    settle(400)
+    assert [d["name"] for d in ui.setup.found] == ["Basement TV"]
+    wizard.setProperty("step", 2)
+    settle()
+    call(wizard, "finished")
+    settle(100)
+    assert ui.state.firstRun is False and root.findChild(QObject, "firstRun") is None
+    assert warnings == []
+    root.close()
+    ui.deleteLater()
+    settle()
+
+
+def test_no_first_run_by_default(interface):
+    from PySide6.QtCore import QObject
+    ui, root, _ = interface
+    assert ui.state.firstRun is False and root.findChild(QObject, "firstRun") is None

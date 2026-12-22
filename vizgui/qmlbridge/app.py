@@ -27,11 +27,19 @@ class AppState(QObject):
     """Interface preferences that live with this desktop, not the server."""
     changed = Signal()
 
-    def __init__(self, settings=None, parent=None):
+    def __init__(self, settings=None, parent=None, first_run=False):
         super().__init__(parent)
         self._settings = settings if settings is not None else QSettings("vizgui", "vizgui-qml")
+        self._first_run = bool(first_run)
 
     glass = Property(bool, lambda self: self._settings.value("glass", True, type=bool), notify=changed)
+
+    firstRun = Property(bool, lambda self: self._first_run, notify=changed)
+
+    @Slot()
+    def finishFirstRun(self):
+        self._first_run = False
+        self.changed.emit()
 
     @Slot(bool)
     def setGlass(self, on):
@@ -42,7 +50,7 @@ class AppState(QObject):
 class QmlInterface(QObject):
     """Owns the bridge objects and the QML engine for one window."""
 
-    def __init__(self, backend, qml_dir=QML_DIR, settings=None, parent=None):
+    def __init__(self, backend, qml_dir=QML_DIR, settings=None, parent=None, first_run=False):
         super().__init__(parent)
         self.backend = backend
         # The engine first: children are deleted in creation order, so QML is
@@ -63,7 +71,7 @@ class QmlInterface(QObject):
         self.engine.addImageProvider("art", ArtProvider(backend.provider()))
         self.engine.addImageProvider("noise", NoiseProvider())
         self.engine.addImageProvider("still", StillProvider(backend.provider()))
-        self.state = AppState(settings, self)
+        self.state = AppState(settings, self, first_run=first_run)
 
         backend.message.connect(self.status.add)
         backend.connectionChanged.connect(self.status.set_server)
