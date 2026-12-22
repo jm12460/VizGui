@@ -14,8 +14,8 @@ some of the SMB checks already pass on GitHub's runners
 ([SMB_NATIVE_VALIDATION.md](SMB_NATIVE_VALIDATION.md#covered-on-the-github-runners-2026-12-13-vizgui-070));
 the boxes here are for a real PC, a real NAS and a real TV.
 
-**Record for every run:** VizGui version (Settings → About, or Setup → Copy
-diagnostics…), OS and
+**Record for every run:** VizGui version (Settings → About, or the
+Diagnostics report), OS and
 version, desktop and session (Wayland/X11), display scale, TV model, phone
 model and browser version.
 

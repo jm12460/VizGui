@@ -7,6 +7,7 @@ from PySide6.QtCore import Property, QObject, QSettings, QUrl, Signal, Slot
 from PySide6.QtQml import QQmlApplicationEngine
 
 from . import settings_rows
+from .diagnostics import DiagnosticsModel
 from .files import FilesModel, SearchModel
 from .flows import FlowModel
 from .library import ArtProvider, LibraryModel, NoiseProvider, StillProvider
@@ -74,6 +75,7 @@ class QmlInterface(QObject):
         self.flows = FlowModel(self)
         self.setup = SetupModel(backend, self, flows=self.flows)
         self.server_sources = ServerSourcesModel(backend, self.flows, self)
+        self.diagnostics = DiagnosticsModel(backend, self)
         self.phone = PhoneModel(backend, self)
         self.notices = NoticesModel(backend, self.playback, self)
         self.recent = RecentModel(backend, self)
@@ -111,6 +113,7 @@ class QmlInterface(QObject):
         ctx.setContextProperty("setup", self.setup)
         ctx.setContextProperty("flow", self.flows)
         ctx.setContextProperty("serverSources", self.server_sources)
+        ctx.setContextProperty("diagnostics", self.diagnostics)
         ctx.setContextProperty("phone", self.phone)
         ctx.setContextProperty("notices", self.notices)
         ctx.setContextProperty("recent", self.recent)

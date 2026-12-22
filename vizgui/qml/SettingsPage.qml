@@ -514,8 +514,8 @@ Item {
             Row_ {
                 title: "VizGui " + settings.version
                 keywords: "version diagnostics logs report bug test connection"
-                detail: "A troubleshooting report for bug reports is in Setup → Copy diagnostics."
-                PillButton { text: "Diagnostics"; pillHeight: 40; onClicked: settings.openSetup("") }
+                detail: "Test connection checks every TV and folder; the report is for bug reports."
+                PillButton { text: "Diagnostics"; pillHeight: 40; onClicked: diagnostics.show() }
             }
             DataRows { section: "about" }
         }

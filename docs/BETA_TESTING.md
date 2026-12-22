@@ -54,7 +54,7 @@ connecting from another computer, unless you want to try them.
 
 ## Reporting a problem
 
-1. In VizGui: Settings → About → **Diagnostics**, then **Copy diagnostics…**. Passwords, tokens, PINs, your
+1. In VizGui: Settings → About → **Diagnostics**, then **Collect** and **Copy**. Passwords, tokens, PINs, your
    user name, home folder, computer name and public IP addresses are removed.
    **Read it before posting:** file and show names from the log stay in.
 2. Open a [bug report](https://github.com/jm12460/VizGui/issues/new/choose),
