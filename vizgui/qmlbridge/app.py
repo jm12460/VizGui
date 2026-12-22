@@ -1,5 +1,6 @@
 """Start the QML interface (``vizgui --ui=qml``) on top of a playback backend."""
 import logging
+import os
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QSettings, QUrl, Signal, Slot
@@ -102,10 +103,34 @@ class QmlInterface(QObject):
         self.engine.load(QUrl.fromLocalFile(str(self.qml_dir / "Main.qml")))
         if not self.engine.rootObjects():
             raise RuntimeError("The QML interface failed to load (see the log)")
+        root = self.engine.rootObjects()[0]
+        self._start_media_keys(root)
         self.backend.start()
         if self.backend.mode == "standalone":
             self.library.reload()
-        return self.engine.rootObjects()[0]
+        return root
+
+    def _start_media_keys(self, root):
+        """MPRIS on Linux: media keys and desktop media controls.
+        VIZGUI_NO_MPRIS=1 turns it off (the tests set it, so they never put
+        a player on the desktop's session bus)."""
+        self.mpris = None
+        if os.environ.get("VIZGUI_NO_MPRIS"):
+            return
+        try:
+            from .mpris import Mpris
+        except ImportError:                        # no QtDBus in this Qt build
+            return
+
+        def raise_window():
+            root.show()
+            root.raise_()
+            root.requestActivate()
+        self.mpris = Mpris(self.playback, raise_window, self)
+        if not self.mpris.register():
+            log.info("media keys: no MPRIS (no session bus, or not Linux)")
 
     def close(self):
+        if getattr(self, "mpris", None) is not None:
+            self.mpris.unregister()
         self.backend.close()
