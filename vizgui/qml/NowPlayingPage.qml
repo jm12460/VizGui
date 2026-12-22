@@ -58,7 +58,7 @@ Flickable {
                 Text { text: "Up next"; color: Theme.text; font.family: Theme.font; font.pixelSize: 16; font.weight: Font.ExtraBold }
                 Item { Layout.fillWidth: true }
                 Text { text: "Autoplay"; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Bold }
-                Toggle { checked: playback.autoNext; label: "Autoplay next episode"; onToggled: on => playback.setAutoNext(on) }
+                Toggle { checked: playback.autoNext; label: "Autoplay next episode"; onToggled: playback.setAutoNext(checked) }
             }
             Repeater {
                 model: page.upNext

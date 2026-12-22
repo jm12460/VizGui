@@ -6,6 +6,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **A QML warning on Qt 6.11** (the Flatpak's runtime): the on/off switches
+  redeclared their button's own `toggled` signal. They worked anyway; they
+  now use the built-in signal.
+
 ### Changed
 - **Documentation follows the new interface**: the README, beta-testing
   guide, manual checks and server guide say where things are in Settings

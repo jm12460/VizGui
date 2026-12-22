@@ -262,7 +262,7 @@ Item {
             id: playbackSection
             title: "Playback"
             Row_ { title: "Play the next episode automatically"; detail: "Starts the next one when an episode ends"
-                   Toggle { checked: playback.autoNext; label: "Autoplay next episode"; onToggled: on => playback.setAutoNext(on) } }
+                   Toggle { checked: playback.autoNext; label: "Autoplay next episode"; onToggled: playback.setAutoNext(checked) } }
         }
 
         Section {
@@ -285,7 +285,7 @@ Item {
             id: appearance
             title: "Appearance"
             Row_ { title: "Glass effects"; detail: "Soft glow and see-through panels. Turn off on slower computers."
-                   Toggle { checked: Theme.glass; label: "Glass effects"; onToggled: on => appState.setGlass(on) } }
+                   Toggle { checked: Theme.glass; label: "Glass effects"; onToggled: appState.setGlass(checked) } }
             Row_ {
                 id: classicRow
                 property bool confirm: false
