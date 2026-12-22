@@ -355,3 +355,60 @@ def test_1080p_commands_carry_the_request_id():
                                                        "compatibility_available": True}))
     model.retry1080()
     assert backend.sent == [("compatibility_retry", {"request_id": "r9"})]
+
+
+# ── settings ───────────────────────────────────────────────────────────────
+
+class FakeDialog:
+    def __init__(self):
+        self.tabs, self.raised, self.visible = [], 0, True
+
+    def isVisible(self):
+        return self.visible
+
+    def raise_(self):
+        self.raised += 1
+
+    def activateWindow(self):
+        pass
+
+    def select_tab(self, name):
+        self.tabs.append(name)
+
+
+def test_settings_open_the_classic_setup_once_on_the_right_tab():
+    from vizgui.qmlbridge.settings import SettingsModel
+    opened = []
+
+    def setup(tab):
+        opened.append(tab)
+        return FakeDialog()
+    model = SettingsModel(FakeBackend(), setup_factory=setup, sources_factory=lambda: None)
+    model.openSetup("tvs")
+    model.openSetup("phone")                           # already open: raised, switched tab
+    assert opened == ["Playback targets"]
+    dialog = model._open["setup"]
+    assert dialog.raised == 1 and dialog.tabs == ["Phone Remote"]
+    dialog.visible = False
+    model.openSetup("bogus")                           # unknown tab: plain Setup
+    assert opened == ["Playback targets", None]
+
+
+def test_sources_are_setup_standalone_and_the_server_window_connected():
+    from vizgui.qmlbridge.settings import SettingsModel
+    standalone = FakeBackend()
+    standalone.mode = "standalone"
+    tabs, server_windows, messages = [], [], []
+    SettingsModel(standalone, setup_factory=lambda t: tabs.append(t) or FakeDialog(),
+                  sources_factory=lambda: server_windows.append(1)).openSources()
+    assert tabs == ["Sources"] and server_windows == []
+    connected = FakeBackend()
+    connected.message.connect(lambda tone, text: messages.append(text))
+    model = SettingsModel(connected, setup_factory=lambda t: None,
+                          sources_factory=lambda: server_windows.append(1))
+    model.openSources()                                 # not connected yet
+    assert server_windows == [] and "Connect to the server" in messages[0]
+    connected.connected = True
+    model.openSources()
+    assert server_windows == [1]
+    assert model.where == "VizGui server on this PC · encrypted"

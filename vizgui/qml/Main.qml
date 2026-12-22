@@ -75,7 +75,7 @@ ApplicationWindow {
                     onOpenFolder: (source, folder) => window.openFolder(source, folder)
                     onOpenNowPlaying: window.go("nowplaying")
                 }
-                SettingsPage {}
+                SettingsPage { onBrowse: source => window.openFolder(source, "") }
                 NowPlayingPage { onBack: window.back(); upNext: window.upNext }
                 ShowPage {
                     onBack: window.back()

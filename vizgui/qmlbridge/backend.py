@@ -76,6 +76,9 @@ class RemoteBackend(Backend):
     def command(self, kind, **payload):
         self.controller.command(kind, **payload)
 
+    def refresh(self):
+        self.controller.refresh()
+
     def provider(self):
         from ..ui.library import ServerProvider
         controller = self.controller
@@ -124,6 +127,9 @@ class EngineBackend(Backend):
         self._changed()
         self.engine.poll_tv()
         self.engine.poll_cast()
+
+    def refresh(self):
+        self._changed()
 
     def command(self, kind, **payload):
         result = self.engine.web_do(kind, payload)
