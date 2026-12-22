@@ -6,6 +6,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **A colored square instead of artwork** next to what's playing (player bar
+  and Now playing). It now shows the show's or movie's poster, or a TV icon
+  when the file doesn't match anything in the library.
+
 ## [0.8.0] - 2026-12-21
 
 The new interface is the default; the classic window stays available

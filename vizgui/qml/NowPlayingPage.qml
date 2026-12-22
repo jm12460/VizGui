@@ -21,12 +21,7 @@ Flickable {
         RowLayout {
             Layout.fillWidth: true
             spacing: 24
-            Rectangle {
-                width: 300; height: 169; radius: 18
-                color: Theme.subtle
-                border.color: Qt.rgba(1, 1, 1, 0.12)
-                Icon { anchors.centerIn: parent; name: "tv"; size: 40; color: Theme.textFaint }
-            }
+            NowArt { width: 300; height: 169; radius: 18; iconSize: 40 }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 10
