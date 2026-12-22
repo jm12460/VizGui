@@ -172,8 +172,8 @@ Item {
             TvList { Layout.fillWidth: true }
             Divider {}
             Row_ {
-                title: "Samsung, LG or Google TV remote keys"
-                detail: "Those pair in the classic TV setup, as does anything not covered here."
+                title: "AirPlay"
+                detail: "Adding an AirPlay TV is still in the classic TV setup (experimental)."
                 PillButton { text: "Open TV setup"; pillHeight: 40; onClicked: settings.openSetup("tvs") }
             }
         }

@@ -1400,18 +1400,13 @@ class SetupDialog(QDialog):
 
     def _pair_brand(self, target, brand):
         """Google TV / Samsung / LG: ask the TV's address, then pair."""
+        from ..setupflows import tvpairing
         if brand == "androidtv":
             from ..tvremote import androidtv
             if not androidtv.available():
                 message(self, "Pair TV remote", androidtv.INSTALL_HINT, QMessageBox.Warning)
                 return
-            hint = ("Address of the Google TV / Android TV. For a TV with Google TV built "
-                    "in, that's the Cast address below.")
-        else:
-            hint = (f"Address of the {tvremote.BRANDS[brand]} TV itself. If you cast to a "
-                    "Chromecast plugged into it, this is the TV's address, not the "
-                    "Chromecast's (see the TV's network settings).")
-        text_input(self, "Pair TV remote", hint,
+        text_input(self, "Pair TV remote", tvpairing.address_hint(brand),
                    lambda host: host.strip() and self._pair_brand_at(target, brand, host.strip()),
                    text=target.get("tv_host") or target.get("addr", ""))
 
@@ -1419,9 +1414,8 @@ class SetupDialog(QDialog):
         def save(fields):
             if not any(t is target for t in self.targets):
                 return
-            clean = tvremote.without_tv(target)
-            clean.update(fields)
-            self.targets[self.targets.index(target)] = clean
+            from ..setupflows.tvpairing import with_pairing
+            self.targets[self.targets.index(target)] = with_pairing(target, fields)
             self.tgt_status.setText(f"Paired — the remote keys now control the "
                                     f"{tvremote.BRANDS[brand]} TV. Save to keep it.")
             self._refresh()

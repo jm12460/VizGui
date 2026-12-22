@@ -7,6 +7,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Pair any TV's remote keys in the new interface**: Settings → TVs →
+  **Pair remote** asks what kind of TV it is (Vizio SmartCast, Google TV /
+  Android TV, Samsung, LG) and walks through it in its own window: the
+  TV's address, Allow on the TV, or the code it shows. A wrong code asks
+  again; a Vizio that doesn't answer on the current SmartCast port is tried
+  on the older one. No more classic TV setup for Samsung, LG or Google TV.
 - **What the classic window had and the new one didn't**:
   - the remote's **Input, Exit, Info** and **Mute** keys;
   - **Stop** in the player bar;

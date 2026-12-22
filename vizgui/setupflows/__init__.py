@@ -1,0 +1,9 @@
+"""Setup work shared by every interface: the steps of pairing a TV, adding
+a share, setting up the server, and so on, with no interface code.
+
+``flow`` defines the step types and a plain driver; each other module holds
+the flows and helpers for one area (``tvpairing`` for TV remote keys).
+"""
+from .flow import Ask, Done, Failed, Work, outcome, run_sync
+
+__all__ = ["Ask", "Done", "Failed", "Work", "outcome", "run_sync"]

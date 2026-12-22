@@ -1,11 +1,12 @@
-"""Native TV and media-folder setup for QML: find and add TVs, pair a Vizio's
-remote keys, rename and remove TVs, add and remove local media folders.
+"""Native TV and media-folder setup for QML: find and add TVs, pair their
+remote keys (any brand, in the flow window: vizgui.setupflows.tvpairing),
+rename and remove TVs, add and remove local media folders.
 
 Every change is saved at once (no separate Save step): to config.json in
 standalone mode, to the server's settings (setup_save, the same action the
-classic Setup window uses) when connected. The rarer flows (Samsung / LG /
-Google TV pairing, network shares, the server's folders) stay in the classic
-windows, opened from Settings."""
+classic Setup window uses) when connected. The flows not rebuilt yet
+(AirPlay, network shares, the server's folders) stay in the classic windows,
+opened from Settings."""
 import os
 from copy import deepcopy
 
@@ -14,9 +15,9 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 from .. import tvremote
 from ..helpers import discovery_plan
 from ..qtasync import run_async
+from ..setupflows import tvpairing
 
 KIND_LABELS = {"cast": "Cast", "vlc": "VLC", "dlna": "DLNA/UPnP", "airplay": "AirPlay"}
-VIZIO_PORT = "7345"
 
 
 def target_row(target):
@@ -47,13 +48,13 @@ class SetupModel(QObject):
     saved = Signal()
 
     def __init__(self, backend, parent=None, run=run_async, discover=None,
-                 pair_start=None, pair_finish=None, save_config=None):
+                 pair_calls=None, save_config=None, flows=None):
         super().__init__(parent)
         self._backend = backend
         self._run = run
         self._discover = discover
-        self._pair_start = pair_start
-        self._pair_finish = pair_finish
+        self._pair_calls = pair_calls     # None: the real pairing calls (tvpairing.default_calls)
+        self._flows = flows               # FlowModel that shows multi-step flows
         self._save_config = save_config
         self._targets = []
         self._sources = []
@@ -63,7 +64,6 @@ class SetupModel(QObject):
         self._status = ""
         self._found = []
         self._scanning = False
-        self._pairing = None             # {"index", "addr", "port", "token", "challenge"}
 
     # ── state for QML ──────────────────────────────────────────────────────
 
@@ -79,8 +79,6 @@ class SetupModel(QObject):
     found = Property("QVariantList", lambda self: list(self._found), notify=changed)
     hasVlc = Property(bool, lambda self: any(t.get("type") == "vlc" for t in self._targets),
                       notify=changed)
-    pairingIndex = Property(int, lambda self: self._pairing["index"] if self._pairing else -1,
-                            notify=changed)
 
     def _say(self, text):
         self._status = text
@@ -250,76 +248,29 @@ class SetupModel(QObject):
             targets[index] = tvremote.without_tv(targets[index])
             self._commit(targets, "Remote keys unpaired")
 
-    # ── Vizio remote-key pairing: the TV shows a code, you type it here ──
+    # ── remote keys: any brand, step by step in the flow window ──────────
 
     @Slot(int)
-    def startPairing(self, index, port=VIZIO_PORT):
-        if not 0 <= index < len(self._targets) or not self._targets[index].get("addr"):
+    def pairRemote(self, index):
+        if self._flows is None or not 0 <= index < len(self._targets) \
+                or not self._targets[index].get("addr"):
             return
-        addr = self._targets[index]["addr"]
-        start = self._pair_start
-        if start is None:
-            from ..smartcast import sc_pair_start as start
-        self._pairing = None
-        self._say("Asking the TV for a code…")
+        target = deepcopy(self._targets[index])
+        addr, name = target["addr"], target.get("name") or "the TV"
 
-        def work():
-            try:
-                return start(addr, port)
-            except Exception as exc:                 # noqa: BLE001 - shown to the user
-                return exc
-
-        def done(result):
-            if isinstance(result, Exception) or not isinstance(result, tuple):
-                self._say("Couldn't start pairing. Is it a Vizio SmartCast TV, and is it on? "
-                          f"({result})")
-                return
-            token, challenge = result
-            self._pairing = {"index": index, "addr": addr, "port": port,
-                             "token": token, "challenge": challenge}
-            self._say("Type the code showing on the TV")
-        self._run(work, done)
-
-    @Slot(str)
-    def finishPairing(self, code):
-        pairing = self._pairing
-        code = (code or "").strip()
-        if not pairing or not code:
-            return
-        finish = self._pair_finish
-        if finish is None:
-            from ..smartcast import sc_pair_finish as finish
-        self._say("Pairing…")
-
-        def work():
-            try:
-                return finish(pairing["addr"], pairing["port"], pairing["token"], code,
-                              pairing["challenge"])
-            except Exception as exc:                 # noqa: BLE001 - shown to the user
-                return exc
-
-        def done(result):
-            if isinstance(result, Exception) or not result:
-                self._say(f"That didn't work: {result}. Check the code and try again.")
-                return
-            index = pairing["index"]
-            if not 0 <= index < len(self._targets) or self._targets[index].get("addr") != pairing["addr"]:
-                self._pairing = None
-                self._say("The TV list changed; start pairing again")
+        def paired(result):
+            # Find it again (the list may have changed) and add only the
+            # pairing, so a rename meanwhile isn't undone.
+            at = next((n for n, t in enumerate(self._targets)
+                       if t.get("type") == "cast" and t.get("addr") == addr), -1)
+            if at < 0:
+                self._say(f"{name} was removed meanwhile; nothing was saved")
                 return
             targets = deepcopy(self._targets)
-            target = tvremote.without_tv(targets[index])      # replaces another brand's pairing
-            target["smartcast_host"] = f"{pairing['addr']}:{pairing['port']}"
-            target["auth_token"] = result
-            targets[index] = target
-            self._pairing = None
-            self._commit(targets, "Paired: the remote keys now control this TV")
-        self._run(work, done)
-
-    @Slot()
-    def cancelPairing(self):
-        self._pairing = None
-        self._say("")
+            targets[at] = tvpairing.with_pairing(targets[at], tvpairing.pairing_fields(result))
+            self._commit(targets, f"Paired: the remote keys now control {name}")
+        self._flows.start(f"Pair {name}'s remote keys",
+                          tvpairing.pair_tv(target, calls=self._pair_calls), paired)
 
     # ── media folders (standalone; the server's are managed in its window) ──
 
