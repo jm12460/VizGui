@@ -7,12 +7,14 @@ in VLC, with a streaming-style Library, an on-screen TV remote and a phone
 remote. No account, no subscription: everything stays on your network except
 optional poster lookups and the daily update check.
 
-![VizGui desktop app: the Library with Continue watching, and the TV remote](docs/screenshots/library.png)
+![VizGui desktop app: Home with Keep watching, the TV remote and the player bar](docs/screenshots/library.png)
 
 <p align="center">
-  <img src="docs/screenshots/phone-library.png" width="31%" alt="Phone remote: the Library">
+  <img src="docs/screenshots/show.png" width="62%" alt="VizGui desktop app: a show's page with seasons and episode frames">
   &nbsp;
-  <img src="docs/screenshots/phone-remote.png" width="31%" alt="Phone remote: playback and TV keys">
+  <img src="docs/screenshots/phone-library.png" width="17%" alt="Phone remote: the Library">
+  &nbsp;
+  <img src="docs/screenshots/phone-remote.png" width="17%" alt="Phone remote: playback and TV keys">
 </p>
 
 ## Install
@@ -117,59 +119,81 @@ in the app.
 
 ## Getting started
 
-Launch **VizGui** from your app menu (or run `viz-gui`). The first run finds
-your media folders and opens the setup wizard, which discovers your TV and shows
-the firewall command for your system. No config files to edit by hand.
+Launch **VizGui** from your app menu (or run `viz-gui`). The first run walks
+you through it: pick your TV (VizGui looks for it on your network) and add your
+media folders. No config files to edit by hand. Everything is in **Settings**
+(the gear at the top right) afterwards.
 
-- **Test connection** (Setup) checks that each TV answers and each folder or
-  NAS share opens, with a plain-English fix for anything that fails.
-- **Phone remote:** scan the QR code in Setup → Phone Remote.
+- **Phone remote:** Settings → Server and phone → **Pair a phone** shows the
+  QR code to scan.
+- **Test connection** checks that each TV answers and each folder or NAS
+  share opens, with a plain-English fix for anything that fails (Settings →
+  About → **Diagnostics** opens it, in the Setup window).
 - **Something wrong?** See [Troubleshooting](#troubleshooting). Setup → **Copy
   diagnostics…** makes a redacted report to attach to a bug report; the window
   it opens also has **Open logs folder**.
 
+VizGui 0.8 has a redesigned window. The previous one is still there: Settings
+→ Appearance → **Switch to classic** (and back from its Setup → Appearance), or
+`viz-gui --ui=classic` for one start. Some settings (pairing a Samsung, LG or
+Google TV, network shares, the phone remote's paired devices, the server) open
+the classic Setup window from Settings.
+
 ## Features
 
-- **Library:** Continue watching, poster grids of Shows and Movies, and show
-  pages with per-episode progress and the **next-up** episode. Episodes are
-  grouped from file and folder names (`S01E02`, `1x02`, `EP12`, `Season 2`).
-  Posters come from [TMDB](https://www.themoviedb.org/) if you add a free key in
-  Setup → Library (only titles are sent), otherwise from `poster.jpg` /
-  `folder.jpg` / `cover.jpg` or a frame of the video.
+- **Library:** Home with Keep watching and what's new, poster grids of Shows
+  and Movies with sorting, and pages for each show (seasons, per-episode
+  progress, a frame from each episode, the **next-up** episode) and movie
+  (description, length, picture and audio). Episodes are grouped from file and
+  folder names (`S01E02`, `1x02`, `EP12`, `Season 2`); fan edits named by arc,
+  like One Pace, get a season per arc. Posters, descriptions and episode names
+  come from [TMDB](https://www.themoviedb.org/) if you add a free key in
+  Settings → Library → **TMDB key** (only titles and TMDB ids are sent),
+  otherwise from `poster.jpg` / `folder.jpg` / `cover.jpg` or a frame of the
+  video. Shows and movies whose names were read wrong can be renamed.
+- **Files and Search:** browse each source's folders, and search shows,
+  movies, episodes and files at once (Ctrl+F).
 - **Plays almost anything on Cast:** H.264 MP4 is sent directly, H.264 MKV is
   remuxed on the fly, and HEVC/x265 (including 10-bit) is transcoded live,
   using a hardware encoder when one works. HDR10 and HLG are tone-mapped to SDR.
-  If a 4K transcode keeps buffering, VizGui can drop to 1080p and remember that
+  If a 4K stream keeps buffering, VizGui drops to 1080p and can remember that
   for the file and TV.
 - **Two ways to watch:** cast to a Chromecast / SmartCast TV, or play on this PC
   in VLC.
 - **Subtitles, audio tracks and chapters** from the desktop or the phone
   (subtitles are burned in on Cast, native in VLC).
-- **Resume anywhere:** remembers where you stopped in each file, reconnects to
-  an active cast if the app restarts, and keeps a Recent list for resume or
-  replay.
-- **TV remote:** power, input, volume, D-pad, menu/back/home and playback keys.
-  Pair the TV in Setup → Playback targets → **Pair TV remote…**: Vizio
-  SmartCast, Google TV / Android TV (needs the optional `androidtvremote2`
-  package, `python-androidtvremote2` on the AUR), Samsung or LG. Volume and mute
-  work without pairing too.
+- **Resume anywhere:** remembers where you stopped in each file (and asks
+  Resume or Start over), reconnects to an active cast if the app restarts, and
+  keeps Keep watching for resume or replay (Manage forgets items).
+- **TV remote:** power, input, volume, D-pad, menu/back/home and playback
+  keys, always beside the library (it collapses, and the arrow keys work
+  too). Pair a Vizio SmartCast in Settings → TVs → **Pair remote** (type the
+  code the TV shows); Google TV / Android TV (needs the optional
+  `androidtvremote2` package, `python-androidtvremote2` on the AUR), Samsung
+  and LG pair in Settings → TVs → **Open TV setup**. Volume and mute work
+  without pairing too.
+- **Media keys:** on Linux, the keyboard's play/pause/next keys, `playerctl`
+  and desktop media widgets control what's casting (MPRIS).
 - **Phone remote:** a mobile web page with Library, Browse, playback controls
   and Continue watching. Each phone gets its own key, removable in Setup → Phone
-  Remote → Paired devices.
+  Remote → Paired devices (Settings → Server and phone → **Phone
+  settings**).
 - **Media sources:** local folders, mounted drives, or SMB shares mounted on
   demand (no root, no manual mounting).
 - **Next, Previous and auto-play** follow a show's episodes in Library order
   (season, then episode), across folders, so one folder per episode works;
   anything outside the Library plays in folder order.
 - **Update notice:** once a day VizGui checks GitHub for a newer release (no
-  personal data sent); **Update and restart** updates a git clone or pipx
-  install. Turn it off in Setup → Appearance (headless server:
+  personal data sent) and shows a banner; **Update** updates a git clone or
+  pipx install, then VizGui asks whether to restart now or later. Turn it off
+  in Setup → Appearance (Settings → Appearance → **Display**; headless server:
   `"updates": {"check": false}` in `config.json`).
 
 ### Experimental: AirPlay
 
 - **Desktop AirPlay:** `python -m pip install '.[airplay]'` in the Python
-  environment that runs VizGui, then Setup → Playback targets → **Add AirPlay**.
+  environment that runs VizGui, then Setup → Playback targets → **Add AirPlay**
+  (Settings → TVs → **Open TV setup**).
   Plays MP4, M4V and MOV the TV supports; H.264 MKVs up to 1 GiB are converted
   to a temporary MP4 first (needs FFmpeg and cache space). Pause, seeking,
   resume, subtitles and audio tracks aren't available, and some TVs can't
@@ -188,24 +212,26 @@ the firewall command for your system. No config files to edit by hand.
   (those keep devices apart) and not a VPN, on either the phone or the
   computer.
 - The computer's firewall blocks the page by default. Setup → Phone Remote
-  shows the one command that allows only your home network.
+  (Settings → Server and phone → **Phone settings**) shows the one
+  command that allows only your home network.
 - If the page opened before and now says it can't reach VizGui, check that
   VizGui (or its background server) is still running. The page reconnects by
   itself.
 
 **No TV found.**
-- A "Missing: go-chromecast" warning in the status bar means casting isn't
-  installed yet. Click it for the fix.
+- A "Missing: go-chromecast" banner means casting isn't installed yet. **How
+  to fix** shows what to run.
 - The TV or Chromecast must be on, and on the same network (not a guest
   network).
 - TVs are found with mDNS (UDP port 5353), which some firewalls block. With
   ufw: `sudo ufw allow 5353/udp`. With firewalld:
   `sudo firewall-cmd --permanent --add-service=mdns && sudo firewall-cmd --reload`.
-- Then click **Scan for Cast devices** in Setup → Playback targets. The message
-  says whether the scan failed, timed out, or found nothing.
+- Then click **Find TVs** in Settings → TVs. The message says whether the
+  scan failed, timed out, or found nothing.
 
 **A NAS share won't open.**
-- **Setup → Test connection** says which step failed.
+- **Setup → Test connection** (Settings → About → **Diagnostics**) says which
+  step failed.
 - Check the user name and password. Leave Domain empty unless your NAS uses one
   (often `WORKGROUP`). For a share without a password, choose **Guest (no
   sign-in)** under **Sign in**.
@@ -226,13 +252,17 @@ the firewall command for your system. No config files to edit by hand.
 
 **Video stutters, has no sound, or the TV shows a black screen.**
 - VizGui converts what the TV can't play, which needs a fast enough computer.
-- If the TV stays black on a 4K or HDR file, use **Retry at 1080p from
-  earlier** in Now Playing.
+- If the TV stays black on a 4K or HDR file, use **Retry at 1080p** in Now
+  playing.
 - Stutter over Wi-Fi is usually bandwidth. Try a wired connection for the
   computer or the TV.
 
 **The window is too big for the screen, or text is too small.** Setup →
-**Appearance** sets the scale. The window adapts down to 1080p at 200%.
+**Appearance** (Settings → Appearance → **Display**) sets the scale. In a
+narrow window the remote moves to a button at the bottom right.
+
+**The window feels slow.** Settings → Appearance → **Glass effects** off turns
+off the glow and see-through panels.
 
 ### Reporting a problem
 
@@ -264,10 +294,11 @@ Ideas are welcome as a feature request. Beta testers: see
 
 VizGui can also run as a background server that keeps casting without a
 window, on an always-on PC. Set up a TV and the phone remote in the desktop app
-first, then use **Setup → Server → Install and start**. It installs a systemd
-*user* service (no root) with Restart, Stop/Start and Remove; a service file
-you wrote yourself is never replaced without asking. Updating VizGui never
-restarts the server. Manual setup: `python -m vizgui.server`.
+first, then use **Setup → Server → Install and start** (Settings → Server and
+phone → **Server**). It installs a systemd *user* service (no root) with
+Restart, Stop/Start and Remove; a service file you wrote yourself is never
+replaced without asking. Updating VizGui restarts the server only when it
+isn't playing anything. Manual setup: `python -m vizgui.server`.
 
 When a server is running, the desktop asks whether to **Connect to Server**
 (browse and control the server's playback) or **Run Standalone**.

@@ -242,9 +242,13 @@ Item {
                         IconButton { visible: pairing.confirmNew; glyph: "close"; tip: "Cancel"; flat: true; size: 36
                                      onClicked: pairing.confirmNew = false }
                     }
-                    PillButton { text: "Paired phones and more"; outlined: true; pillHeight: 36
-                                 onClicked: settings.openSetup("phone") }
+
                 }
+            }
+            Row_ {
+                title: "Paired phones"
+                detail: "Remove a phone, or get the firewall command that lets phones reach VizGui."
+                PillButton { text: "Phone settings"; pillHeight: 40; onClicked: settings.openSetup("phone") }
             }
             Row_ {
                 visible: !settings.connected

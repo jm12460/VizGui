@@ -10,7 +10,7 @@ install, what to try and how to tell us what went wrong. It takes about
   with the install script: Arch, Debian 13, Ubuntu 25.10 or newer, or Fedora.
   The [Flatpak](../README.md#flatpak-any-distro) and the
   [Windows installer](../README.md#windows-experimental) from the latest
-  release (v0.7.0) work too, but are newer; Windows, and its NAS support in
+  release (v0.8.1) work too, but are newer; Windows, and its NAS support in
   particular, is experimental.
 - A Chromecast, a Google TV or a Vizio SmartCast TV. Without one you can still
   play to VLC on the computer.
@@ -31,26 +31,30 @@ exact version and commit, so we always know which build you tested.
 
 ## What to try
 
-1. **First run without the README.** Start VizGui and let Setup find your TV.
-   Write down anywhere you hesitated or weren't sure what to do next; that's
-   the most useful feedback of all.
+1. **First run without the README.** Start VizGui and follow its first-run
+   steps (pick your TV, add your media). Write down anywhere you hesitated or
+   weren't sure what to do next; that's the most useful feedback of all.
 2. **Play something.** Pause, seek, stop, then play the next episode. Quit and
-   reopen VizGui, then resume from **▶ Recent**.
-3. **Your library.** Add your real media folder or NAS share and open the
-   Library. Large libraries are welcome: tell us roughly how many files and
-   how long the first scan took.
-4. **The phone remote.** Setup → Phone Remote: scan the QR code with your
-   phone, then control playback from it. Turn the phone's Wi-Fi off and on and
-   see whether it reconnects.
+   reopen VizGui, then resume from **Keep watching** on Home.
+3. **Your library.** Add your real media folder or NAS share (Settings →
+   Media sources) and open Shows and Movies. Large libraries are welcome: tell
+   us roughly how many files and how long the first scan took.
+4. **The phone remote.** Settings → Server and phone → **Pair a phone**: scan
+   the QR code with your phone, then control playback from it. Turn the
+   phone's Wi-Fi off and on and see whether it reconnects.
 5. **Everyday use.** Leave VizGui open for an evening of watching and use it as
    you normally would.
+6. **The two windows.** VizGui 0.8 has a redesigned window. If something is
+   missing or confusing in it, say so; Settings → Appearance → **Switch to
+   classic** brings back the previous one (and its Setup → Appearance switches
+   back).
 
 Things that are fine to skip: AirPlay (experimental), the headless server and
 connecting from another computer, unless you want to try them.
 
 ## Reporting a problem
 
-1. In VizGui: Setup → **Copy diagnostics…**. Passwords, tokens, PINs, your
+1. In VizGui: Settings → About → **Diagnostics**, then **Copy diagnostics…**. Passwords, tokens, PINs, your
    user name, home folder, computer name and public IP addresses are removed.
    **Read it before posting:** file and show names from the log stay in.
 2. Open a [bug report](https://github.com/jm12460/VizGui/issues/new/choose),
