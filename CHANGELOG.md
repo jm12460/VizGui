@@ -13,6 +13,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   TV's address, Allow on the TV, or the code it shows. A wrong code asks
   again; a Vizio that doesn't answer on the current SmartCast port is tried
   on the older one. No more classic TV setup for Samsung, LG or Google TV.
+- **Network shares in Settings → Media sources**: **Network share** and
+  **Edit** open a form in the step-by-step window (server, share, sign-in,
+  login), test the connection and offer to save anyway if it can't connect;
+  an edit shows no saved password and keeps it unless a new one is typed.
+- **A connected server's folders and shares, natively**: Settings → Media
+  sources lists them with Browse, Edit and Remove, plus **Add a server
+  folder** and **Network share**, instead of the classic Sources window.
+  Changes carry the list's revision, so an edit made elsewhere meanwhile is
+  refused and the list reloaded.
 - **Find a setting**: a search box at the top of Settings narrows it to the
   rows and sections that match (try "wayland", "pin" or "pair"); the
   section list follows.

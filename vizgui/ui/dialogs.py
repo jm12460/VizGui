@@ -162,28 +162,13 @@ class SmbDialog(QDialog):
         return self.editing and self.mode() == smb.AUTH_PASSWORD
 
     def result_source(self):
-        server = self.server.text().strip().strip("/\\")
-        share = self.share.text().strip().strip("/\\")
-        # Normalize dashed IPs (e.g. from Synology QuickConnect URLs: 192-168-0-58 -> 192.168.0.58)
-        import re
-        m = re.search(r"(\d{1,3})-(\d{1,3})-(\d{1,3})-(\d{1,3})", server)
-        if m:
-            server = ".".join(m.groups())
-        if not server or not share:
-            return None
-        try:                       # save the canonical form ([::1] -> ::1)
-            server, share = smb.validate_target(server, share)
-        except smb.SmbInputError:
-            pass                   # accept() refuses it with the reason
-        mode = self.mode()
-        login = mode == smb.AUTH_PASSWORD
-        entry = {"server": server, "share": share, "guest": mode == smb.AUTH_GUEST,
-                 "user": self.user.text().strip() if login else "",
-                 "domain": self.domain.text().strip() if login else "",
-                 "password": self.password.text() if login else ""}
-        if mode == smb.AUTH_SYSTEM:
-            entry["auth"] = smb.AUTH_SYSTEM
-        return {"name": self.name.text().strip() or share, "kind": "smb", "smb": entry}
+        """The same conversion the new interface's share form uses."""
+        from ..setupflows.shares import source_from
+        modes = tuple(self.auth.itemData(i) for i in range(self.auth.count()))
+        return source_from({"server": self.server.text(), "share": self.share.text(),
+                            "name": self.name.text(), "auth": self.auth.currentIndex(),
+                            "user": self.user.text(), "domain": self.domain.text(),
+                            "password": self.password.text()}, modes)
 
 
 class SetupDialog(QDialog):

@@ -20,14 +20,29 @@ Window {
     onClosing: flow.cancel()
 
     readonly property bool asking: flow.kind === "ask"
+    readonly property bool form: flow.kind === "form"
     readonly property bool finished: flow.kind === "done" || flow.kind === "failed"
+    // A form's answers so far, by field key (kept if it comes back with an error).
+    property var values: ({})
 
-    function submit() { if (win.asking && flow.choices.length === 0) flow.submit(field.text) }
+    function submit() {
+        if (win.form) flow.submitForm(win.values)
+        else if (win.asking && flow.choices.length === 0) flow.submit(field.text)
+    }
+    function setValue(key, value) {
+        const next = Object.assign({}, win.values)
+        next[key] = value
+        win.values = next
+    }
+    function showsField(f) { return f.showIfKey === "" || win.values[f.showIfKey] === f.showIfValue }
 
     Connections {
         target: flow
         function onStepIdChanged() {
             field.text = flow.fieldDefault
+            const start = {}
+            for (const f of flow.fields) start[f.key] = f.default
+            win.values = start
             if (flow.fieldLabel !== "") field.forceActiveFocus()
         }
     }
@@ -111,6 +126,78 @@ Window {
             }
         }
 
+        // A form: several fields; some show only for another field's choice.
+        ColumnLayout {
+            visible: win.form
+            Layout.fillWidth: true
+            spacing: 12
+            Repeater {
+                model: win.form ? flow.fields : []
+                delegate: ColumnLayout {
+                    id: formField
+                    required property var modelData
+                    readonly property var value: win.values[modelData.key]
+                    visible: win.showsField(modelData)
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Text { text: formField.modelData.label + (formField.modelData.optional && formField.modelData.kind !== "choice" ? "  (optional)" : "")
+                           color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Bold }
+                    TextField {
+                        visible: formField.modelData.kind !== "choice"
+                        Layout.fillWidth: true
+                        implicitHeight: 42
+                        leftPadding: 14
+                        color: Theme.text
+                        text: formField.value !== undefined ? String(formField.value) : ""
+                        placeholderText: formField.modelData.placeholder
+                        placeholderTextColor: Theme.textFaint
+                        echoMode: formField.modelData.kind === "password" ? TextInput.Password : TextInput.Normal
+                        font.family: Theme.font; font.pixelSize: 15
+                        Accessible.name: formField.modelData.label
+                        onTextEdited: win.setValue(formField.modelData.key, text)
+                        onAccepted: win.submit()
+                        background: Rectangle { radius: 12; color: Theme.subtle
+                                                border.color: parent.activeFocus ? Theme.accentSoft : Theme.panelBorder }
+                    }
+                    Flow {
+                        visible: formField.modelData.kind === "choice"
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Repeater {
+                            model: formField.modelData.options
+                            delegate: AbstractButton {
+                                id: option
+                                required property var modelData
+                                readonly property bool active: formField.value === modelData.index
+                                implicitHeight: 38
+                                implicitWidth: optionLabel.implicitWidth + 28
+                                hoverEnabled: true
+                                Accessible.role: Accessible.RadioButton
+                                Accessible.name: modelData.label
+                                onClicked: win.setValue(formField.modelData.key, modelData.index)
+                                background: Rectangle { radius: 19
+                                    color: option.active ? "white" : option.hovered ? Theme.hover : Theme.subtle
+                                    border.color: option.visualFocus ? Theme.accentSoft : "transparent" }
+                                contentItem: Text { id: optionLabel; text: option.modelData.label
+                                    color: option.active ? Theme.ground : Theme.textSoft
+                                    font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Bold
+                                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            }
+                        }
+                    }
+                    Text {
+                        readonly property string line: formField.modelData.kind === "choice"
+                            ? (formField.modelData.hints[formField.value] || "") : formField.modelData.hint
+                        visible: line !== ""
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: line
+                        color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12
+                    }
+                }
+            }
+        }
+
         // Options to pick from (e.g. the TV's brand).
         ColumnLayout {
             visible: win.asking && flow.choices.length > 0
@@ -153,9 +240,9 @@ Window {
                 onClicked: flow.cancel()
             }
             PillButton {
-                visible: win.asking && flow.choices.length === 0
+                visible: (win.asking && flow.choices.length === 0) || win.form
                 text: flow.action; primary: true; pillHeight: 44
-                enabled: flow.fieldLabel === "" || field.text.trim() !== ""
+                enabled: win.form || flow.fieldLabel === "" || field.text.trim() !== ""
                 onClicked: win.submit()
             }
             PillButton {
