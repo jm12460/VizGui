@@ -469,19 +469,28 @@ def contain_children(kernel32=None):
     KILL_ON_JOB_CLOSE, BREAKAWAY_OK, EXTENDED_LIMIT_INFORMATION = 0x2000, 0x800, 9
     log = logging.getLogger(__name__)
     try:
+        # Declared types throughout: GetCurrentProcess()'s pseudo-handle is a
+        # 64-bit value that ctypes refuses to pass as a default C int.
+        k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
         k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                wintypes.DWORD]
+        k32.SetInformationJobObject.restype = wintypes.BOOL
+        k32.GetCurrentProcess.argtypes = []
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        k32.AssignProcessToJobObject.restype = wintypes.BOOL
         job = k32.CreateJobObjectW(None, None)
         if not job:
             raise OSError(ctypes.get_last_error(), "CreateJobObjectW failed")
         info = EXTENDED_LIMIT()
         info.BasicLimitInformation.LimitFlags = KILL_ON_JOB_CLOSE | BREAKAWAY_OK
-        if not k32.SetInformationJobObject(wintypes.HANDLE(job), EXTENDED_LIMIT_INFORMATION,
+        if not k32.SetInformationJobObject(job, EXTENDED_LIMIT_INFORMATION,
                                            ctypes.byref(info), ctypes.sizeof(info)):
             raise OSError(ctypes.get_last_error(), "SetInformationJobObject failed")
-        k32.GetCurrentProcess.restype = wintypes.HANDLE
-        if not k32.AssignProcessToJobObject(wintypes.HANDLE(job), k32.GetCurrentProcess()):
+        if not k32.AssignProcessToJobObject(job, k32.GetCurrentProcess()):
             raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject failed")
-    except (OSError, AttributeError) as exc:
+    except Exception as exc:                    # noqa: BLE001 - must never stop VizGui starting
         log.warning("Child processes won't be ended if VizGui is forced closed: %s", exc)
         return False
     _JOB = job

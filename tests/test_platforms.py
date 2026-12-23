@@ -775,3 +775,36 @@ def test_windows_contain_children_reports_failure_without_raising():
         assert windows.contain_children(kernel32=K32) is False and windows._JOB is None
     finally:
         windows._JOB = old
+
+
+def test_windows_contain_children_survives_any_ctypes_error():
+    """A ctypes ArgumentError (e.g. a 64-bit handle without argtypes) once
+    crashed the packaged app at startup; nothing from here may escape."""
+    import ctypes
+    from vizgui.platforms import windows
+
+    class Fn:
+        argtypes = restype = None
+
+        def __init__(self, result=1, error=None):
+            self.result, self.error = result, error
+
+        def __call__(self, *a):
+            if self.error:
+                raise self.error
+            return self.result
+
+    class K32:
+        CreateJobObjectW = Fn(result=1234)
+        SetInformationJobObject = Fn()
+        GetCurrentProcess = Fn(result=2 ** 64 - 1)
+        AssignProcessToJobObject = Fn(error=ctypes.ArgumentError("int too long to convert"))
+    old = windows._JOB
+    try:
+        windows._JOB = None
+        assert windows.contain_children(kernel32=K32) is False and windows._JOB is None
+        # argtypes are declared before any call
+        assert K32.AssignProcessToJobObject.argtypes is not None
+        assert K32.GetCurrentProcess.restype is not None
+    finally:
+        windows._JOB = old
