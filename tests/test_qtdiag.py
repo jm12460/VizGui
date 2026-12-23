@@ -69,6 +69,11 @@ class FakeWindow(QObject):
         api = type("Api", (), {"name": "Direct3D11"})()
         return type("R", (), {"graphicsApi": lambda self: api})()
 
+    def rhi(self):
+        kind = type("T", (), {"name": "CpuDevice"})()
+        info = type("I", (), {"deviceName": b"Microsoft Basic Render Driver", "deviceType": kind})()
+        return type("Rhi", (), {"driverInfo": lambda self: info})()
+
 
 def test_window_shown_and_first_frame_are_logged_once_per_showing(caplog):
     now = [10.0]
@@ -86,7 +91,8 @@ def test_window_shown_and_first_frame_are_logged_once_per_showing(caplog):
     text = caplog.text
     assert text.count("setup window shown") == 2
     assert "first frame drawn 0.250 s after" in text and "first frame drawn 1.500 s after" in text
-    assert text.count("draws with Direct3D11") == 1
+    assert text.count("draws with Direct3D11 on Microsoft Basic Render Driver "
+                      "(software, on the CPU)") == 1
 
 
 def test_graphics_messages_go_to_the_log_and_others_pass_through(monkeypatch, caplog):
@@ -107,7 +113,7 @@ def test_graphics_messages_go_to_the_log_and_others_pass_through(monkeypatch, ca
         handler(None, ctx("qt.rhi.general"), "Adapter 0: 'Microsoft Basic Render Driver'")
         handler(None, ctx("qt.qpa.window"), "something else")
     assert "graphics: Adapter 0: 'Microsoft Basic Render Driver'" in caplog.text
-    assert passed == ["something else\n"] and seen == ["qt.rhi.general.info=true"]
+    assert passed == ["something else\n"] and "qt.rhi.general.debug=true" in seen[0]
 
 
 def test_flow_logs_step_and_work_timings(caplog):
@@ -144,3 +150,20 @@ def test_vlc_isnt_polled_where_there_is_no_vlc(monkeypatch):
     monkeypatch.setattr(targets.platforms, "supports_mpris", lambda: True)   # Linux: may be Flatpak VLC
     t.status()
     assert calls == [1, 1]
+
+
+def test_adapter_name_is_optional():
+    class NoRhi:
+        def rhi(self):
+            return None
+
+    class OldPySide:
+        pass
+
+    class Gpu:
+        def rhi(self):
+            kind = type("T", (), {"name": "DiscreteDevice"})()
+            info = type("I", (), {"deviceName": "NVIDIA GeForce RTX 3090", "deviceType": kind})()
+            return type("Rhi", (), {"driverInfo": lambda self: info})()
+    assert qtdiag.graphics_adapter(NoRhi()) == "" and qtdiag.graphics_adapter(OldPySide()) == ""
+    assert qtdiag.graphics_adapter(Gpu()) == "NVIDIA GeForce RTX 3090 (discrete GPU)"

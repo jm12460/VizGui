@@ -11,7 +11,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   seconds, every thread's stack is written to `ui-stalls.log` in the logs
   folder every 5 seconds until it recovers, with how much CPU time VizGui
   used meanwhile (file names and line numbers only, never values). The log
-  also records which graphics API and adapter draw the window, when windows
+  also records which graphics API and adapter draw the window (a real GPU,
+  or software rendering), when windows
   are shown and first drawn, and how long each setup step takes.
 - **Show and movie details from your own files, no TMDB key needed:** the
   library reads the `.nfo` files Kodi, Jellyfin, Emby, Sonarr and Radarr write
@@ -30,6 +31,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pairing works.
 
 ### Fixed
+- **Settings cost CPU all the time, even when closed:** every row rebuilt
+  every other row on each read, and they were rebuilt on every playback
+  update. Rows are now built once per change and redrawn only when one
+  really changed.
 - **The window froze for up to 20 seconds at startup on Windows** while the
   phone remote's server started: Python's web server looked up this
   computer's full network name, which VizGui never uses.

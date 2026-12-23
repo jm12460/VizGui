@@ -648,3 +648,37 @@ def test_setup_window_draw_timing_is_watched(interface, caplog):
         flow_window.hide()
         settle()
     assert "setup window shown" in caplog.text and warnings == []
+
+
+def test_settings_page_reads_each_getter_once_per_refresh(interface):
+    """The real page, all rows drawn: ten playback updates call each
+    setting's getter at most once each (it was about once per row each)."""
+    from PySide6.QtCore import QObject
+    ui, root, warnings = interface
+    page = root.findChild(QObject, "settingsPage")
+    root.setProperty("page", "settings")
+    settle(200)
+    model = ui.schema
+    counts = {}
+    for setting in model._settings:
+        if setting.get is None:
+            continue
+        original = setting.get
+
+        def wrapped(original=original, key=setting.key):
+            counts[key] = counts.get(key, 0) + 1
+            return original()
+        object.__setattr__(setting, "get", wrapped)
+    shown = [k for keys in model.layout.values() for k in keys]
+    assert page is not None and len(shown) >= 5
+    for _ in range(10):
+        ui.playback.changed.emit()
+        settle(20)
+    assert counts and max(counts.values()) <= 10      # once per update at most, never per row
+    root.setProperty("page", "home")                  # off the page: the same, never more
+    settle(100)
+    counts.clear()
+    for _ in range(10):
+        ui.playback.changed.emit()
+        settle(20)
+    assert max(counts.values()) <= 10 and warnings == []
