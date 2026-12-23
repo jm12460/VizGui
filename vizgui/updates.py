@@ -222,11 +222,17 @@ def restart_server_if_idle():
     try:
         if not service.supported() or service.status().get("active") != "active":
             return ""
+        status = None
         try:
             status = ServerClient(timeout=2).connection_status()
             state = ((status or {}).get("now") or {}).get("state", "")
         except Exception:
             state = ""
+        elsewhere = bool((status or {}).get("remote_playing")) if isinstance(status, dict) else False
+        if elsewhere:
+            return ("A computer is playing from the background server, so it keeps the old "
+                    "version until it restarts (Settings → Server and phone → Background "
+                    "server → Restart).")
         if str(state).upper() in ("PLAYING", "PAUSED", "BUFFERING"):
             return ("The background server is playing, so it keeps the old version "
                     "until it restarts (Settings → Server and phone → Background server → "

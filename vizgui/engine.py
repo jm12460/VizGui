@@ -154,6 +154,7 @@ class Engine:
         self._message = None             # transient now-playing message (error/result)
         self._display_title = ""         # now-playing title while a file is playing
         self._unknown_stream_logged = False   # "transcode source unknown" said for this stream
+        self._remote_play = None         # a desktop's "VLC on this PC" playing from here
 
     def _supports(self, capability):
         caps = getattr(self.active, "capabilities", None)
@@ -1378,6 +1379,17 @@ class Engine:
         cur = self._now_path if self._np_playing else None
         return [it for it in history.watch_recent() if it.get("path") != cur]
 
+    REMOTE_PLAY_TTL = 60      # a desktop that stopped reporting this long ago isn't playing
+
+    def remote_playing(self, now=None):
+        """{title, pos, dur} of a desktop playing from this server ("VLC on
+        this PC" elsewhere), or None."""
+        play = self._remote_play
+        now = time.monotonic() if now is None else now
+        if not play or now - play["at"] > self.REMOTE_PLAY_TTL:
+            return None
+        return {k: play[k] for k in ("title", "pos", "dur")}
+
     def web_status(self):
         """Snapshot for the phone UI - reads cached state only (HTTP-thread safe)."""
         def tname(t):
@@ -1424,6 +1436,7 @@ class Engine:
             "tv": self._tv_text if self.has_tv_keys() else "",
             "tv_keys": self.has_tv_keys(),
             "tv_problem": self._tv_text.startswith("TV: ") and self.has_tv_keys(),
+            "remote_playing": self.remote_playing(),
             "volume": self.has_tv_keys() or self.volume_via_target(),
             # source_dur: the file's own length. A live (converted) stream's
             # receiver reports only what it has buffered as "dur".
@@ -1488,6 +1501,14 @@ class Engine:
             except (TypeError, ValueError):
                 return {"ok": False, "error": "Invalid position"}
             history.record(path, pos, dur, title)
+            # A desktop is playing from this server: its status says so (for
+            # a minute after the last report), so an update doesn't restart
+            # the server under it, though no cast of its own is running.
+            if p.get("playing"):
+                self._remote_play = {"title": title or os.path.basename(path), "path": path,
+                                     "pos": pos, "dur": dur, "at": time.monotonic()}
+            elif self._remote_play and self._remote_play.get("path") == path:
+                self._remote_play = None
             return {"ok": True}
         found = media.next_file(path) if int(p.get("step") or 1) > 0 else media.prev_file(path)
         return {"ok": True, "path": found if found and web_path_ok(found) else ""}

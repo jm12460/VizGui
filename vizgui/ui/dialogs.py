@@ -950,7 +950,11 @@ class SetupDialog(QDialog):
         )
 
         appearance_form.addRow("Interface size:", self.appearance_scale)
-        appearance_form.addRow("Display backend:", self.appearance_backend)
+        from ..appearance import backend_choice_applies
+        if backend_choice_applies():                   # Wayland or X11: Linux only
+            appearance_form.addRow("Display backend:", self.appearance_backend)
+        else:
+            self.appearance_backend.hide()
         from ..appearance import update_check_enabled
         self.update_check = QCheckBox("Tell me when a new version is out")
         self.update_check.setToolTip("Asks GitHub for the latest release once a day. "
