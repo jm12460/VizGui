@@ -39,9 +39,15 @@ def sc_key(codeset, code):
 
 
 def sc_status():
-    """-> dict(power,input,vol,mute) or {'error': str}."""
+    """-> dict(power,input,vol,mute) or {'error': str, 'reason': 'auth' |
+    'unreachable' | 'other'}: 'auth' when the TV refuses the paired key (it
+    was paired again, or reset), so the message doesn't blame the TV."""
+    import urllib.error
     try:
-        pw = _req("GET", "/state/device/power_mode")["ITEMS"][0]["VALUE"]
+        first = _req("GET", "/state/device/power_mode")
+        if _refused(first):
+            return {"error": "the TV refused the remote key", "reason": "auth"}
+        pw = first["ITEMS"][0]["VALUE"]
         inp = _req("GET", "/menu_native/dynamic/tv_settings/devices/current_input")["ITEMS"][0]["VALUE"]
         vol = mute = "?"
         for i in _req("GET", "/menu_native/dynamic/tv_settings/audio")["ITEMS"]:
@@ -50,8 +56,18 @@ def sc_status():
             if i.get("CNAME") == "mute":
                 mute = i["VALUE"]
         return {"power": "on" if pw else "off", "input": inp, "vol": vol, "mute": mute}
+    except urllib.error.HTTPError as e:
+        return {"error": str(e), "reason": "auth" if e.code in (401, 403) else "other"}
+    except (urllib.error.URLError, OSError) as e:      # no answer, refused, timed out
+        return {"error": str(e), "reason": "unreachable"}
     except Exception as e:
-        return {"error": str(e)}
+        return {"error": str(e), "reason": "other"}
+
+
+def _refused(answer):
+    """SmartCast answers a bad AUTH key with a STATUS result, not an HTTP error."""
+    result = ((answer or {}).get("STATUS") or {}).get("RESULT", "") if isinstance(answer, dict) else ""
+    return "AUTH" in str(result).upper()
 
 
 def _sc_put(ip, port, path, body):

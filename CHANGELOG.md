@@ -54,6 +54,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **"No Cast devices found" named the wrong button** in the new interface
   ("Scan for Cast devices" instead of **Find TVs**), and now also points to
   Add by address.
+- **A TV added after "VLC (this PC)" stayed inactive** even where VLC isn't
+  installed. VizGui now starts on the first target that can work on this
+  computer.
+- **The TV chip blamed the TV when its remote key was out of date:** after
+  pairing again while another target was active, VizGui kept checking the
+  TV with the old key and called it unreachable. It now re-reads the key and
+  says which it is: "remote keys need pairing again" or "not answering". The
+  chip's tooltip and screen-reader name give that reason.
+- **The "a VizGui server is running" window opened stretched** on tiling
+  window managers (Hyprland, Sway), with part of it black until it redrew.
+  It now has a fixed size, so they float it at that size.
 - **Refresh library left removed shows on the Shows page** in the new
   interface: it showed the results from before the rescan and never asked
   again. The page now checks back until a rescan finishes, and a rescan that

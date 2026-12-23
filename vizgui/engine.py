@@ -187,12 +187,34 @@ class Engine:
 
     # ---- target selection ----
     def init_target(self):
-        """Point the engine at the first configured target (so a VLC-only setup
-        doesn't leave 'cast' active and poll go-chromecast with no device)."""
+        """Point the engine at the first configured target that can work here
+        (so a VLC-only setup doesn't leave 'cast' active and poll go-chromecast
+        with no device, and a TV added after "VLC (this PC)" becomes active
+        when VLC isn't installed). None can: the first, as before, so it says
+        what's missing."""
         targets = config.CFG.get("targets", [])
-        self.target_index = 0 if targets else -1
-        if targets:
-            self._apply_target(targets[0])
+        if not targets:
+            self.target_index = -1
+            return
+        self.target_index = next((i for i, t in enumerate(targets) if self._usable(t)), 0)
+        self._apply_target(targets[self.target_index])
+        if self.target != "cast":
+            # The TV's remote keys and status still use the first TV: read its
+            # address and key again, so a TV paired while VLC is active isn't
+            # checked with the key it had before.
+            config.apply_active_cast(config.CFG)
+
+    def _usable(self, target):
+        """The target's kind is installed here (go-chromecast for Cast, VLC
+        for VLC…). Cheap: no network."""
+        impl = self.targets.get(target.get("type", "cast")) if isinstance(target, dict) else None
+        if impl is None or not hasattr(impl, "available"):
+            return False
+        try:
+            ok, _ = impl.available()
+        except Exception:                       # noqa: BLE001 - a broken check isn't usable
+            return False
+        return bool(ok)
 
     def _apply_target(self, t):
         self._receiver_unreachable = False
@@ -1274,9 +1296,15 @@ class Engine:
             return
         self._run(sc_status, self._tv_done)
 
+    TV_PROBLEMS = {"auth": "TV: remote keys need pairing again",
+                   "unreachable": "TV: not answering"}
+
     def _tv_done(self, s):
         if "error" in s:
-            self._tv_text = "TV: unreachable"
+            self._tv_text = self.TV_PROBLEMS.get(s.get("reason"),
+                                                 "TV: answered with an error")
+            if s.get("reason") != "unreachable":
+                log.info("SmartCast status: %s", s["error"])
         else:
             m = "  muted" if s["mute"] == "On" else ""
             self._tv_text = f"TV {s['power']}  ·  {s['input']}  ·  vol {s['vol']}{m}"
@@ -1394,6 +1422,7 @@ class Engine:
                             and not self._casting and not self._cast_observer() else None),
             "tv": self._tv_text if self.has_tv_keys() else "",
             "tv_keys": self.has_tv_keys(),
+            "tv_problem": self._tv_text.startswith("TV: ") and self.has_tv_keys(),
             "volume": self.has_tv_keys() or self.volume_via_target(),
             # source_dur: the file's own length. A live (converted) stream's
             # receiver reports only what it has buffered as "dur".

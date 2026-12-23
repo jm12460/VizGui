@@ -581,3 +581,77 @@ def test_status_carries_the_readable_title():
     from vizgui.engine import _display
     assert _display("King.of.the.Hill.S05E05.1080p.WEBRip.x265-KONTRAST.mkv") == "King of the Hill · S5 E5"
     assert _display("") == "" and _display(None) == ""
+
+
+# ── which target is active, and what the TV status says ──────────────────
+
+TV = {"type": "cast", "name": "Den TV", "addr": "192.0.2.21",
+      "smartcast_host": "192.0.2.21:7345", "auth_token": "new-key"}
+LOCAL_VLC = {"type": "vlc", "name": "VLC (this PC)"}
+
+
+def _with_targets(e, targets, vlc_installed, monkeypatch):
+    e.targets["vlc"] = FakeTarget(avail=(True, "") if vlc_installed
+                                  else (False, "VLC isn't installed"))
+    monkeypatch.setattr(E.config, "CFG", {"targets": targets})
+    monkeypatch.setattr(E.config, "set_active_cast", lambda t: None)
+
+
+def test_a_tv_added_after_vlc_is_active_when_vlc_isnt_installed(monkeypatch):
+    e, _, _ = make_engine()
+    _with_targets(e, [LOCAL_VLC, TV], vlc_installed=False, monkeypatch=monkeypatch)
+    e.init_target()
+    assert (e.target_index, e.target) == (1, "cast")
+
+
+def test_the_first_target_stays_first_when_it_works(monkeypatch):
+    e, _, _ = make_engine()
+    _with_targets(e, [LOCAL_VLC, TV], vlc_installed=True, monkeypatch=monkeypatch)
+    applied = []
+    monkeypatch.setattr(E.config, "apply_active_cast", applied.append)
+    e.init_target()
+    assert (e.target_index, e.target) == (0, "vlc")
+    # VLC active: the TV's remote keys are re-read from the saved TV
+    assert applied == [E.config.CFG]
+
+
+def test_nothing_usable_falls_back_to_the_first_target(monkeypatch):
+    e, _, _ = make_engine(avail=(False, "go-chromecast isn't installed"))
+    _with_targets(e, [LOCAL_VLC, TV], vlc_installed=False, monkeypatch=monkeypatch)
+    monkeypatch.setattr(E.config, "apply_active_cast", lambda cfg: None)
+    e.init_target()
+    assert (e.target_index, e.target) == (0, "vlc")      # says what's missing, as before
+    _with_targets(e, [], vlc_installed=False, monkeypatch=monkeypatch)
+    e.init_target()
+    assert e.target_index == -1
+
+
+def test_apply_active_cast_reads_the_newly_paired_key(monkeypatch):
+    from vizgui import config
+    monkeypatch.setattr(config, "HOST", "192.0.2.21:7345")
+    monkeypatch.setattr(config, "TOK", "old-key")
+    config.apply_active_cast({"targets": [LOCAL_VLC, TV]})
+    assert (config.HOST, config.TOK) == ("192.0.2.21:7345", "new-key")
+
+
+def test_tv_status_says_why_it_failed():
+    e, _, _ = make_engine()
+    for answer, text in (({"error": "x", "reason": "auth"}, "TV: remote keys need pairing again"),
+                         ({"error": "x", "reason": "unreachable"}, "TV: not answering"),
+                         ({"error": "x", "reason": "other"}, "TV: answered with an error"),
+                         ({"error": "x"}, "TV: answered with an error")):
+        e._tv_done(answer)
+        assert e._tv_text == text
+    e._tv_done({"power": "on", "input": "HDMI-2", "vol": 18, "mute": "Off"})
+    assert e._tv_text.startswith("TV on")
+
+
+def test_web_status_flags_a_tv_problem_only_with_tv_keys(monkeypatch):
+    e, _, _ = make_engine()
+    monkeypatch.setattr(E.config, "CFG", CFG)
+    e._tv_done({"error": "x", "reason": "unreachable"})
+    with mock.patch.object(E.config, "HOST", "192.0.2.21:7345"):
+        s = e.web_status()
+        assert s["tv_problem"] is True and s["tv"] == "TV: not answering"
+    with mock.patch.object(E.config, "HOST", None):
+        assert e.web_status()["tv_problem"] is False
