@@ -70,6 +70,7 @@ class LocalPlayer(QObject):
         self.path, self.title = path, os.path.basename(path)
         self._played, self._last, self.now = False, {}, {}
         self.request = {"state": "starting", "title": self.title}
+        log.info("VLC on this PC: playing %s from %ss", self.title, int(resume or 0))
         self.changed.emit()
         client, relay, vlc = self._client, self._relay, self._vlc
 
@@ -121,6 +122,8 @@ class LocalPlayer(QObject):
             self._timer.stop()
             if self.path:
                 finished = dur > 0 and pos >= dur - END_SLACK
+                log.info("VLC on this PC: %s ended at %ss of %ss (%s)", self.title, pos, dur,
+                         "finished" if finished else "VLC closed or stopped")
                 self._report(pos=dur if finished else pos, dur=dur, force=True)
                 if finished and self.auto_next:
                     self.step(1)
@@ -150,7 +153,13 @@ class LocalPlayer(QObject):
 
         def work():
             return client.command("progress", path=path, pos=pos, dur=dur, title=title)
-        self._run(work, lambda result: None)
+
+        def done(result):
+            ok = isinstance(result, dict) and result.get("ok")
+            log.info("VLC on this PC: reported %s at %ss of %ss%s", title, pos, dur,
+                     "" if ok else f" - the server didn't take it: {(result or {}).get('error')}"
+                     if isinstance(result, dict) else " - no answer")
+        self._run(work, done)
 
     # ── controls ──────────────────────────────────────────────────────────
 

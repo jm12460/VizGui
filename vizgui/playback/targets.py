@@ -368,18 +368,18 @@ class VlcTarget(PlaybackTarget):
             # honors the selection instead of ignoring it (the launch path applies
             # the same options via --audio-track/--sub-file/--sub-track).
             play = "in_play&input=" + urllib.parse.quote(items[0])
-            # Override a global start-time left by older VizGui launches (or
-            # VLC preferences). Seek only the current item to its saved offset.
-            for opt in [":start-time=0", *self._item_opts(audio, sub)]:
+            # The start position rides on the item, as on the launch path: a
+            # seek sent a moment later was lost whenever the item took longer
+            # to open (a stream from a server), and it played from 0:00.
+            # Every item names its own start, overriding a global start-time
+            # left by older VizGui launches or VLC preferences.
+            for opt in [f":start-time={int(resume or 0)}", *self._item_opts(audio, sub)]:
                 play += "&option=" + urllib.parse.quote(opt)
             vlc_cmd(play)
             for it in items[1:]:
                 vlc_cmd("in_enqueue&input=" + urllib.parse.quote(it)
                         + "&option=" + urllib.parse.quote(":start-time=0"))
-            if resume:
-                time.sleep(1)                       # let the item load before seeking
-                vlc_cmd(f"seek&val={int(resume)}")
-            log.info("VLC(http) reuse: %d item(s)", len(items))
+            log.info("VLC(http) reuse: %d item(s), from %ss", len(items), int(resume or 0))
             return "playing"
         # 2) A VLC opened by hand (we didn't launch one) -> control over MPRIS.
         if platforms.supports_mpris() and mpris_running():
