@@ -1117,8 +1117,14 @@ class Library:
         return None
 
     def overview(self, refresh=False, continue_limit=20):
-        """Home screen: continue-watching row, shows, movies."""
-        items, errors, _ = self._snapshot(refresh)
+        """Home screen: continue-watching row, shows, movies.
+
+        ``scanning`` is read before the items: a rescan that ends in between
+        is already in them, and one still running says so, so the caller
+        asks again (a status read last could say "done" beside stale items)."""
+        self.scan(force=refresh)
+        status = self.status()
+        items, errors, _ = self._snapshot()
         hist = self._load_history()
         shows, movies, cont = [], [], []
         for it in items.values():
@@ -1137,7 +1143,7 @@ class Library:
         movies.sort(key=lambda m: natural_key(m["title"]))
         cont.sort(key=lambda x: x["last_ts"], reverse=True)
         return {"ok": True, "continue": cont[:continue_limit], "shows": shows,
-                "movies": movies, "errors": errors, **self.status()}
+                "movies": movies, "errors": errors, **status}
 
     def movie(self, key):
         """Movie detail: the summary (progress included) plus where it is."""
