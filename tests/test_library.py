@@ -29,6 +29,12 @@ def touch(root, rel, size=1):
     ("1917.2019.1080p.mkv", "1917", 2019),
     ("king_of_the_hill", "King Of The Hill", None),
     ("www.UIndex.org    -    Rick.and.Morty.S09E05.1080p.WEB.h264-EDITH", "Rick and Morty", None),
+    ("[Erai-raws] One Piece - 1170 [1080p CR WEB-DL AVC AAC][D1BAE4C5].mkv", "One Piece", None),
+    ("[shincaps] One Piece - 751 (FujiTWO 1440x1080 MPEG2 AAC).ts", "One Piece", None),
+    ("[GyroSubs] One Piece 843 (BD 1080p 10-bit Opus) [5373698C].mkv", "One Piece", None),
+    ("Rocky - 2 (1979).mkv", "Rocky - 2", 1979),
+    ("Dune - 2021 [1080p].mkv", "Dune", 2021),
+    ("[Group] Apollo 13 (1995) [1080p].mkv", "Apollo 13", 1995),
 ])
 def test_clean_title(name, title, year):
     assert L.clean_title(name) == (title, year)
@@ -41,6 +47,20 @@ def test_clean_title(name, title, year):
     ("Show.S01E01E02.Double.720p.mkv", 1, 1, "Double"),
     ("One.Piece.EP1167.1080p.mkv", None, 1167, ""),
     ("Movie.2160p.x265.mkv", None, None, ""),
+    # anime-style absolute numbers
+    ("[Erai-raws] One Piece - 1170 [1080p CR WEB-DL AVC AAC][D1BAE4C5].mkv", None, 1170, ""),
+    ("[shincaps] One Piece - 751 (FujiTWO 1440x1080 MPEG2 AAC).ts", None, 751, ""),
+    ("[GyroSubs] One Piece 843 (BD 1080p 10-bit Opus) [5373698C].mkv", None, 843, ""),
+    ("[SubsPlease] Frieren - 28 (1080p) [ABCD1234].mkv", None, 28, ""),
+    ("Show - 05v2 (BD).mkv", None, 5, ""),
+    ("One Piece - 1070 - The Big Fight [1080p].mkv", None, 1070, "The Big Fight"),
+    ("[Sub] Show - 2021 [1080p].mkv", None, 2021, ""),         # after a group tag, even a year-like number
+    # not episodes
+    ("Rocky - 2 (1979).mkv", None, None, ""),                 # one digit, and a sequel's year
+    ("Dune - 2021 [1080p].mkv", None, None, ""),              # a year, with no group tag
+    ("[Group] Apollo 13 (1995) [1080p].mkv", None, None, ""), # a number in the title, then the year
+    ("[YTS] Movie Title 1080p.mkv", None, None, ""),
+    ("[One Pace][101-102] Reverse Mountain 01 [1080p][En Dub][09B484A1].mp4", None, None, ""),
 ])
 def test_parse_episode(name, season, episode, title):
     s, e, rest = L.parse_episode(name)
@@ -848,3 +868,20 @@ def test_movie_detail_api(lib_server):
     with pytest.raises(urllib.error.HTTPError) as err:
         get(base + "/api/library/movie?key=" + movie["key"], token="wrong")
     assert err.value.code == 401
+
+
+def test_absolute_numbered_episodes_play_in_order(tmp_path):
+    """Release groups name the same show differently; the episodes still
+    form one show, in episode order rather than group-name order."""
+    for name in ("[shincaps] One Piece - 751 (FujiTWO 1440x1080 MPEG2 AAC).ts",
+                 "[Erai-raws] One Piece - 1170 [1080p CR WEB-DL AVC AAC][D1BAE4C5].mkv",
+                 "[GyroSubs] One Piece 843 (BD 1080p 10-bit Opus) [5373698C].mkv",
+                 "[NanakoRaws] One Piece - 1000 (BS8 TV 1080p HEVC AAC).mkv"):
+        touch(tmp_path, f"TV/One Piece/{name}")
+    touch(tmp_path, "TV/[Naruto-Kun.Hu] One Piece - 1172 [1080p].mkv")   # loose beside it
+    shows, movies = L.scan_source(0, str(tmp_path))
+    assert not movies and len(shows) == 1
+    (show,) = shows.values()
+    assert show["title"] == "One Piece"
+    assert [e["episode"] for e in show["episodes"]] == [751, 843, 1000, 1170, 1172]
+    assert L._label(show["episodes"][0]) == "Episode 751"

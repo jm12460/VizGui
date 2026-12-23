@@ -24,6 +24,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   "PIN already used", "server identity changed", "no admin code yet" and
   "the server keeps the old version until it restarts" messages now name
   where it is in Settings.
+- **Anime-style episode numbers** are read: `[Erai-raws] One Piece - 1170
+  [1080p]`, `Show - 05v2`, `[GyroSubs] One Piece 843 (BD 1080p)`. Episodes
+  from different release groups now play in episode order instead of
+  sorting by group name, and loose files join their show. Movie names with
+  a number, such as `Rocky - 2 (1979)` or `Apollo 13 (1995)`, are left alone.
 
 ## [0.9.0] - 2026-12-22
 
