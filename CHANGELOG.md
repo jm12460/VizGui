@@ -41,6 +41,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pairing works.
 
 ### Fixed
+- **Pairing a Vizio TV on one computer broke the remote keys on another:**
+  every VizGui paired under the same device name, and the TV keeps one key
+  per name, so the newest pairing cancelled the others (the TV then
+  answered 403). Each computer now pairs under its own name ("VizGui on
+  cachyos"). Computers paired before this need pairing once more.
 - **Settings cost CPU all the time, even when closed:** every row rebuilt
   every other row on each read, and they were rebuilt on every playback
   update. Rows are now built once per change and redrawn only when one

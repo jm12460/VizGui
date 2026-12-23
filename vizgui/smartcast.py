@@ -3,6 +3,8 @@
 Uses the active SmartCast target via ``config.HOST`` / ``config.TOK``.
 """
 import json
+import re
+import socket
 import ssl
 import urllib.request
 
@@ -78,13 +80,30 @@ def _sc_put(ip, port, path, body):
         return json.load(resp)
 
 
-def sc_pair_start(ip, port="7345", device_id="vizgui"):
+def pairing_identity(hostname=None):
+    """(device id, name shown on the TV) for pairing from this computer.
+
+    A SmartCast TV keeps one remote key per device id, so when every VizGui
+    paired as "vizgui", pairing a second computer cancelled the first one's
+    key (it then got HTTP 403). Each computer pairs under its own id, from
+    its name; VizGui and its server on one computer share a key, as they
+    share their settings."""
+    host = (hostname if hostname is not None else socket.gethostname()).split(".", 1)[0]
+    slug = re.sub(r"[^a-z0-9-]+", "-", host.lower()).strip("-")[:24]
+    if not slug:
+        return "vizgui", "VizGui"
+    return f"vizgui-{slug}", f"VizGui on {host[:24]}"
+
+
+def sc_pair_start(ip, port="7345", device_id=None):
+    device_id, name = (device_id, device_id) if device_id else pairing_identity()
     it = _sc_put(ip, port, "/pairing/start",
-                 {"DEVICE_ID": device_id, "DEVICE_NAME": device_id})["ITEM"]
+                 {"DEVICE_ID": device_id, "DEVICE_NAME": name})["ITEM"]
     return it["PAIRING_REQ_TOKEN"], it.get("CHALLENGE_TYPE", 1)
 
 
-def sc_pair_finish(ip, port, req_token, code, challenge=1, device_id="vizgui"):
+def sc_pair_finish(ip, port, req_token, code, challenge=1, device_id=None):
+    device_id = device_id or pairing_identity()[0]
     return _sc_put(ip, port, "/pairing/pair",
                    {"DEVICE_ID": device_id, "CHALLENGE_TYPE": challenge,
                     "RESPONSE_VALUE": str(code), "PAIRING_REQ_TOKEN": req_token})["ITEM"]["AUTH_TOKEN"]

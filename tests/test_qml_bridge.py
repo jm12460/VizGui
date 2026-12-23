@@ -874,3 +874,21 @@ def test_tv_chip_says_why_it_has_a_problem():
     assert model.tvHealth == "off" and model.tvDetail == "TV: remote keys need pairing again"
     model.set_tv("ok")
     assert model.tvDetail == ""
+
+
+def test_each_computer_pairs_with_the_tv_under_its_own_id(monkeypatch):
+    """A SmartCast TV keeps one key per device id: a shared "vizgui" let
+    pairing on one computer cancel another's key."""
+    from vizgui import smartcast
+    assert smartcast.pairing_identity("cachyos") == ("vizgui-cachyos", "VizGui on cachyos")
+    assert smartcast.pairing_identity("WinTest.lan") == ("vizgui-wintest", "VizGui on WinTest")
+    assert smartcast.pairing_identity("Jo's PC!") == ("vizgui-jo-s-pc", "VizGui on Jo's PC!")
+    assert smartcast.pairing_identity("") == ("vizgui", "VizGui")
+    sent = []
+    monkeypatch.setattr(smartcast, "_sc_put", lambda ip, port, path, body: sent.append(body) or {
+        "ITEM": {"PAIRING_REQ_TOKEN": 7, "CHALLENGE_TYPE": 1, "AUTH_TOKEN": "key"}})
+    monkeypatch.setattr(smartcast.socket, "gethostname", lambda: "wintest")
+    token, challenge = smartcast.sc_pair_start("192.0.2.21")
+    assert smartcast.sc_pair_finish("192.0.2.21", "7345", token, "1234", challenge) == "key"
+    assert sent[0]["DEVICE_ID"] == sent[1]["DEVICE_ID"] == "vizgui-wintest"
+    assert sent[0]["DEVICE_NAME"] == "VizGui on wintest"
