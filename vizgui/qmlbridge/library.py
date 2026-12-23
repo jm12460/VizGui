@@ -3,7 +3,7 @@ import base64
 import datetime
 import os
 
-from PySide6.QtCore import Property, QObject, Signal, Slot
+from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QImage
 from PySide6.QtQuick import QQuickImageProvider
 
@@ -229,6 +229,10 @@ class LibraryModel(QObject):
         self._store = store              # QSettings: the source menu's choice, by name
         self._clock = clock
         self._run = run
+        self._rescan_poll = QTimer(self)             # see _loaded
+        self._rescan_poll.setSingleShot(True)
+        self._rescan_poll.setInterval(1500)
+        self._rescan_poll.timeout.connect(self.reload)
         self._loading = False
         self._data = {"continue": [], "shows": [], "movies": [], "sources": []}
         self._show = {}
@@ -302,6 +306,13 @@ class LibraryModel(QObject):
 
     def _loaded(self, result):
         self._loading = False
+        # A scan still running (Refresh, a first scan, the 10-minute rescan):
+        # ask again shortly, until it has finished, so removed folders go and
+        # new ones show up without leaving the page.
+        if isinstance(result, dict) and result.get("scanning"):
+            self._rescan_poll.start()
+        else:
+            self._rescan_poll.stop()
         if not isinstance(result, dict) or result.get("ok") is False:
             self._error = (result or {}).get("error", "Couldn't load the library") \
                 if isinstance(result, dict) else "Couldn't load the library"

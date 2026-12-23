@@ -31,6 +31,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **"No Cast devices found" named the wrong button** in the new interface
   ("Scan for Cast devices" instead of **Find TVs**), and now also points to
   Add by address.
+- **Refresh library left removed shows on the Shows page** in the new
+  interface: it showed the results from before the rescan and never asked
+  again. The page now checks back until a rescan finishes, and a rescan that
+  ends while the answer is put together is never reported as done beside the
+  old results.
 - **Messages still pointed at the classic Setup window**: the phone page's
   pairing and empty-library hints, the "TV remote keys need a paired TV",
   "PIN already used", "server identity changed", "no admin code yet" and
