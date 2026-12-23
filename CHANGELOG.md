@@ -7,6 +7,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Watch the server's library on any computer:** a desktop connected to a
+  VizGui server on another computer gets **VLC on this PC** as a target. The
+  file streams from the server (any format VLC plays) through a relay that
+  only this computer can reach, over the same encrypted, pinned link the
+  desktop already uses, so the stream never crosses the network
+  unencrypted. Seeking, next/previous and auto-play work, and the place is
+  kept in the server's history, so Continue watching is shared by the TV,
+  phones and every computer. The server's own VLC is now named after its
+  computer ("VLC on cachyos") instead of "VLC (this PC)", which meant the
+  wrong PC from another computer. Not offered on the server's own computer.
 - **Show and movie details from your own files, no TMDB key needed:** the
   library reads the `.nfo` files Kodi, Jellyfin, Emby, Sonarr and Radarr write
   (`tvshow.nfo`, `movie.nfo`, `<video name>.nfo`) for titles, years,

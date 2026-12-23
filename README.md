@@ -326,6 +326,14 @@ shown only on the server machine under **Admin code**, to manage sources, TVs
 and pairing. It talks to the server over an encrypted port (8951 by default; open
 it along with 8950 in the server's firewall).
 
+That desktop can also watch the server's library **on itself**: pick **VLC on
+this PC** as the target (it needs VLC installed there). The file streams from
+the server through the same encrypted link, any format VLC plays, and your
+place goes into the server's history, so Continue watching and next-up are the
+same on the TV, phones and every computer. The server's own VLC is listed as
+**VLC on** *its computer's name*. On the server's own computer, "VLC on this
+PC" isn't offered: it would be the same VLC.
+
 See [server setup and recovery](docs/SERVER_SETUP.md) for everything else:
 manual service files, managing sources and TVs remotely, VLC on the server,
 reconnection and recovery.

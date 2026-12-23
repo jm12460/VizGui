@@ -1391,7 +1391,7 @@ class Engine:
             selectable = (caps.server_owned_session
                           if isinstance(caps, TargetCapabilities) else
                           target.get("type") == "cast")
-            targets.append({"i": i, "name": tname(target),
+            targets.append({"i": i, "name": tname(target), "type": target.get("type", "cast"),
                             "selectable": bool(selectable)})
         sources = [{"i": i, "name": s.get("name") or s.get("path", "?")}
                    for i, s in enumerate(config.CFG.get("sources", []))]
@@ -1463,6 +1463,28 @@ class Engine:
         self._status(f"Added {dev.get('name') or addr}")
         self._changed()                  # target list grew -> view rebuilds the picker
 
+    def _remote_player(self, kind, p):
+        """For a desktop playing a stream from this server in its own VLC
+        ("VLC on this PC"): ``progress`` records its place in this server's
+        history (Continue watching, next-up); ``neighbor`` names the next
+        (step 1) or previous (step -1) file. Only files inside this
+        server's sources, as for casting."""
+        path = p.get("path")
+        if not isinstance(path, str) or not web_path_ok(path):
+            return {"ok": False, "error": "File is not available"}
+        if kind == "progress":
+            if self.playback_role == "observer":
+                return {"ok": False, "error": "This VizGui doesn't keep the history"}
+            title = str(p.get("title") or "")[:200]
+            try:
+                pos, dur = max(0, int(p.get("pos") or 0)), max(0, int(p.get("dur") or 0))
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "Invalid position"}
+            history.record(path, pos, dur, title)
+            return {"ok": True}
+        found = media.next_file(path) if int(p.get("step") or 1) > 0 else media.prev_file(path)
+        return {"ok": True, "path": found if found and web_path_ok(found) else ""}
+
     def web_do(self, kind, p):
         """Apply a remote action on the GUI thread or headless owner queue."""
         if kind == "resume_interrupted":
@@ -1473,6 +1495,8 @@ class Engine:
             return self.reset_cast_compatibility(p.get("request_id"))
         if kind == "compatibility_retry":
             return self.retry_cast_compatibility(p.get("request_id"))
+        if kind in ("progress", "neighbor"):
+            return self._remote_player(kind, p)
         if self.playback_role == "observer" and kind in ("forget", "clear"):
             return
         try:

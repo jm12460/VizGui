@@ -384,7 +384,8 @@ class VlcTarget(PlaybackTarget):
         # 2) A VLC opened by hand (we didn't launch one) -> control over MPRIS.
         if platforms.supports_mpris() and mpris_running():
             self.mode = "mpris"
-            mpris_cmd("open", path_to_uri(items[0]))
+            first = items[0]
+            mpris_cmd("open", first if "://" in first else path_to_uri(first))   # a stream link as is
             if auto_next:
                 mpris_cmd("loop", "None")   # so a finished item STOPS -> we load next
             if resume:

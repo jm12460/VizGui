@@ -90,3 +90,33 @@ def test_media_handler_without_network(tmp_path, monkeypatch):
     assert response['code'] == 206
     assert response['Content-Range'] == 'bytes 2-5/10'
     assert handler.wfile.getvalue() == b'cdef'
+
+
+def test_vlc_on_a_desktop_gets_links_for_every_video_type(media_server, tmp_path):
+    """Phones' browsers play MP4/M4V/MOV; VLC on a desktop ("VLC on this PC")
+    asks with player "vlc" and gets any video type, still only inside a source."""
+    base, _, _ = media_server
+    mkv = tmp_path / 'show.mkv'
+    mkv.write_bytes(b'matroska')
+
+    def ask(path, player=None):
+        body = {'path': str(path)}
+        if player:
+            body['player'] = player
+        with fetch(base + '/api/media', data=json.dumps(body).encode(),
+                   headers={'X-Viz-Token': 'secret', 'Content-Type': 'application/json'}) as r:
+            return json.load(r)
+    with pytest.raises(urllib.error.HTTPError) as err:
+        ask(mkv)                                           # a phone: refused
+    assert err.value.code == 400
+    url = ask(mkv, 'vlc')['url']
+    with fetch(base + url, headers={'Range': 'bytes=0-3'}) as response:
+        assert response.read() == b'matr'
+    notes = tmp_path / 'notes.txt'
+    notes.write_text('x')
+    with pytest.raises(urllib.error.HTTPError):
+        ask(notes, 'vlc')                                  # not a video
+    outside = tmp_path.parent / 'outside.mkv'
+    outside.write_bytes(b'x')
+    with pytest.raises(urllib.error.HTTPError):
+        ask(outside, 'vlc')                                # not in a source
