@@ -44,6 +44,13 @@ EXTRAS_DIRS = {
 _SXE = re.compile(r"(?<![a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,4})(?!\d)", re.I)
 _NXN = re.compile(r"(?<![a-z0-9])(\d{1,2})x(\d{2,3})(?![a-z0-9])", re.I)
 _EP = re.compile(r"(?<![a-z0-9])(?:ep|episode|e)[ ._-]?(\d{1,4})(?!\d)", re.I)
+# Anime-style absolute numbers: "[Erai-raws] One Piece - 1170 [1080p]",
+# "Show - 05v2 (BD)", "[GyroSubs] One Piece 843 (BD 1080p)". At least two
+# digits, and never a sequel with its year ("Rocky - 2 (1979)").
+_ABS_DASH = re.compile(r"(?<=\S)\s+[-–]\s+(\d{2,4})(?:v\d)?"
+                       r"(?=\s*(?:\[|\((?!(?:19|20)\d\d\))|$|[-–]\s))")
+_ABS_GROUP = re.compile(r"^\s*\[[^\]]+\]\s*[^\[\]()]*?[^\d\s]\s+(\d{2,4})(?:v\d)?"
+                        r"(?=\s*(?:\[|\((?!(?:19|20)\d\d\))|$))")
 _SEASON_DIR = re.compile(r"(?:^|[^a-z0-9])(?:season|series)[ ._-]*(\d{1,2})(?!\d)"
                          r"|(?<![a-z0-9])s(\d{1,2})(?![a-z0-9e])", re.I)
 _SPECIALS = re.compile(r"^\s*(specials?|season[ ._-]*0+)\s*$", re.I)
@@ -77,6 +84,10 @@ def clean_title(name):
     stem = name
     if stem.lower().endswith(VIDEO_EXTS):
         stem = os.path.splitext(stem)[0]
+        if not (_SXE.search(stem) or _NXN.search(stem) or _EP.search(stem)):
+            m = _absolute(stem)
+            if m:                     # "[Group] One Piece - 1170 [1080p]" is "One Piece"
+                stem = stem[:m.start() if m.re is _ABS_DASH else m.start(1)]
     stem = _SITE.sub("", stem)
     bracket_year = re.search(r"[\[(]\s*(19[2-9]\d|20[0-4]\d)\s*[\])]", stem)
     stripped = re.sub(r"\[[^\]]*\]|\{[^}]*\}", " ", stem)
@@ -105,6 +116,18 @@ def clean_title(name):
     return title, year
 
 
+def _absolute(stem):
+    """The match for an anime-style absolute episode number, or None. A
+    number that reads as a year counts only after a [Group] tag, since a
+    movie may be "Dune - 2021 [1080p]"."""
+    grouped = stem.lstrip().startswith("[")
+    for rx in (_ABS_DASH, _ABS_GROUP):
+        m = rx.search(stem)
+        if m and (grouped or not 1920 <= int(m.group(1)) <= 2049):
+            return m
+    return None
+
+
 def parse_episode(filename):
     """(season, episode, remainder) from a file name; numbers may be None."""
     stem = os.path.splitext(filename)[0]
@@ -115,6 +138,9 @@ def parse_episode(filename):
     m = _EP.search(stem)
     if m:
         return None, int(m.group(1)), stem[m.end():]
+    m = _absolute(stem)
+    if m:                       # "(BD 1080p)" after the number is release info, not a title
+        return None, int(m.group(1)), re.sub(r"\([^)]*\)", " ", stem[m.end():])
     return None, None, ""
 
 
