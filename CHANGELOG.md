@@ -19,6 +19,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   episode on the desktop shows all of it.
 
 ### Fixed
+- **A TV added after "VLC (this PC)" stayed inactive** even where VLC isn't
+  installed. VizGui now starts on the first target that can work on this
+  computer.
+- **The TV chip blamed the TV when its remote key was out of date:** after
+  pairing again while another target was active, VizGui kept checking the
+  TV with the old key and called it unreachable. It now re-reads the key and
+  says which it is: "remote keys need pairing again" or "not answering". The
+  chip's tooltip and screen-reader name give that reason.
 - **The "a VizGui server is running" window opened stretched** on tiling
   window managers (Hyprland, Sway), with part of it black until it redrew.
   It now has a fixed size, so they float it at that size.

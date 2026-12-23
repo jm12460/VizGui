@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "."
 
@@ -14,11 +15,16 @@ Glass {
         id: chip
         property string label
         property string tone
+        property string detail                // why it isn't "ok", e.g. "TV: not answering"
         implicitWidth: chipRow.implicitWidth + 20
         implicitHeight: 28
         radius: 14
         color: Theme.subtle
-        Accessible.name: label + (tone === "ok" ? " connected" : tone === "none" ? " not set up" : " has a problem")
+        Accessible.name: tone === "ok" ? label + " connected" : tone === "none" ? label + " not set up"
+                         : detail !== "" ? detail : label + " has a problem"
+        ToolTip.visible: chipHover.hovered && detail !== ""
+        ToolTip.text: detail
+        HoverHandler { id: chipHover }
         RowLayout {
             id: chipRow
             anchors.centerIn: parent
@@ -37,7 +43,7 @@ Glass {
         RowLayout {
             Layout.fillWidth: true
             spacing: 6
-            Chip { label: "TV"; tone: statusFeed.tvHealth }
+            Chip { label: "TV"; tone: statusFeed.tvHealth; detail: statusFeed.tvDetail }
             Chip { label: "Server"; tone: statusFeed.serverHealth }
             Chip { label: "NAS"; tone: statusFeed.mediaHealth }
             Item { Layout.fillWidth: true }

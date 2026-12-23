@@ -779,3 +779,38 @@ def test_refresh_never_reports_done_beside_the_old_results(tmp_path):
     lib.status = status_after_scan
     result = lib.overview(refresh=True)
     assert result["shows"] == [] or result["scanning"] is True
+
+
+def test_smartcast_status_tells_a_refused_key_from_a_silent_tv(monkeypatch):
+    import urllib.error
+    from vizgui import smartcast
+
+    def answer(result):
+        def req(method, path, body=None):
+            if isinstance(result, Exception):
+                raise result
+            return result
+        return req
+    cases = [
+        (urllib.error.HTTPError("https://tv", 403, "Forbidden", {}, None), "auth"),
+        (urllib.error.URLError("timed out"), "unreachable"),
+        (ConnectionRefusedError(), "unreachable"),
+        ({"STATUS": {"RESULT": "INVALID_AUTH_TOKEN"}}, "auth"),
+        ({"STATUS": {"RESULT": "SUCCESS"}, "ITEMS": []}, "other"),     # odd answer
+    ]
+    for result, reason in cases:
+        monkeypatch.setattr(smartcast, "_req", answer(result))
+        assert smartcast.sc_status()["reason"] == reason
+
+
+def test_tv_chip_says_why_it_has_a_problem():
+    from vizgui.qmlbridge.app import tv_health
+    from vizgui.qmlbridge.status import StatusFeed
+    assert tv_health({"tv_keys": True, "tv": "TV: not answering", "tv_problem": True}) == "off"
+    assert tv_health({"tv_keys": True, "tv": "TV on · HDMI 2", "tv_problem": False}) == "ok"
+    assert tv_health({"tv_keys": False, "tv": ""}) == "none"
+    model = StatusFeed()
+    model.set_tv("off", "TV: remote keys need pairing again")
+    assert model.tvHealth == "off" and model.tvDetail == "TV: remote keys need pairing again"
+    model.set_tv("ok")
+    assert model.tvDetail == ""
