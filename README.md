@@ -240,6 +240,18 @@ Appearance), or `viz-gui --ui=classic` for one start.
   `sudo firewall-cmd --permanent --add-service=mdns && sudo firewall-cmd --reload`.
 - Then click **Find TVs** in Settings → TVs. The message says whether the
   scan failed, timed out, or found nothing.
+- If a scan finds nothing, VizGui asks again for direct replies, which get
+  through on some networks that block the usual ones. If the TV still isn't
+  found, type its IP address under **Add by address** (classic window: Setup
+  → Playback targets → **Add by address…**). The TV's network settings show
+  its address.
+- **In a virtual machine:** NAT networking (libvirt's `default` network,
+  VirtualBox's NAT) keeps the VM off your home network, so it can't see TVs.
+  Give the VM an adapter on the home network. A macvtap ("direct") adapter
+  can still drop the TV's replies: on the host,
+  `sudo ip link set dev macvtap0 allmulticast on` fixes it until the VM
+  restarts. A regular bridge (a `br0` holding the host's wired adapter) is
+  the lasting fix.
 
 **A NAS share won't open.**
 - **Test connection** (Settings → About → **Diagnostics**; classic window:
@@ -325,6 +337,14 @@ server's **admin code** (Settings → Server and phone → **Manage this server*
 shown only on the server machine under **Admin code**, to manage sources, TVs
 and pairing. It talks to the server over an encrypted port (8951 by default; open
 it along with 8950 in the server's firewall).
+
+That desktop can also watch the server's library **on itself**: pick **VLC on
+this PC** as the target (it needs VLC installed there). The file streams from
+the server through the same encrypted link, any format VLC plays, and your
+place goes into the server's history, so Continue watching and next-up are the
+same on the TV, phones and every computer. The server's own VLC is listed as
+**VLC on** *its computer's name*. On the server's own computer, "VLC on this
+PC" isn't offered: it would be the same VLC.
 
 See [server setup and recovery](docs/SERVER_SETUP.md) for everything else:
 manual service files, managing sources and TVs remotely, VLC on the server,

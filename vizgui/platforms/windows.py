@@ -22,6 +22,7 @@ from .base import CasterHandle, find_tool, has_tool
 # Popen creation flags (literals, so this module imports on non-Windows too).
 _CREATE_NO_WINDOW = 0x08000000
 _DETACHED_PROCESS = 0x00000008
+_CREATE_BREAKAWAY_FROM_JOB = 0x01000000   # outside contain_children()'s job
 _CREATE_NEW_PROCESS_GROUP = 0x00000200
 
 _VLC = (r"C:\Program Files\VideoLAN\VLC\vlc.exe",
@@ -329,12 +330,20 @@ def launch_caster(args, env=None, log_path=None, cwd=None):
     return _WinCasterHandle(p)
 
 
-def launch_detached(args, log_path=None, env=None):
+def launch_detached(args, log_path=None, env=None, popen=None):
+    """Start a program that outlives VizGui (VLC). It leaves our job
+    (contain_children) when that job exists; a job VizGui was started in by
+    something else may forbid that, so then it's started without leaving."""
+    popen = popen or subprocess.Popen
     out = open(log_path, "wb") if log_path else subprocess.DEVNULL
+    flags = _DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP
     try:
-        p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
-                             creationflags=_DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP,
-                             env=env)
+        try:
+            p = popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env,
+                      creationflags=flags | (_CREATE_BREAKAWAY_FROM_JOB if _JOB else 0))
+        except PermissionError:
+            p = popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env,
+                      creationflags=flags)
     finally:
         if log_path:
             out.close()
@@ -414,3 +423,75 @@ def _probe_hw_encoder():
             return args
     _log.info("no working hw encoder; using libx264")
     return None
+
+
+_JOB = None    # kept open for the whole run: closing it (on exit) ends the children
+
+
+def contain_children(kernel32=None):
+    """Put this process in a job object that ends every process in it when
+    the last handle closes, which happens when this process ends, even when
+    it's forced closed (an update's Restart Manager, Task Manager). Children
+    join it automatically, so go-chromecast and ffmpeg can't outlive VizGui.
+    launch_detached() starts VLC outside it (breakaway is allowed), since VLC
+    is meant to keep playing. -> whether it took effect."""
+    global _JOB
+    if _JOB is not None:
+        return True
+    import ctypes
+    from ctypes import wintypes
+    k32 = kernel32 or ctypes.WinDLL("kernel32", use_last_error=True)
+
+    class IO_COUNTERS(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_ulonglong) for n in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class BASIC_LIMIT(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong),
+                    ("PerJobUserTimeLimit", ctypes.c_longlong),
+                    ("LimitFlags", wintypes.DWORD),
+                    ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t),
+                    ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t),
+                    ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class EXTENDED_LIMIT(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", BASIC_LIMIT),
+                    ("IoInfo", IO_COUNTERS),
+                    ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    KILL_ON_JOB_CLOSE, BREAKAWAY_OK, EXTENDED_LIMIT_INFORMATION = 0x2000, 0x800, 9
+    log = logging.getLogger(__name__)
+    try:
+        # Declared types throughout: GetCurrentProcess()'s pseudo-handle is a
+        # 64-bit value that ctypes refuses to pass as a default C int.
+        k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                wintypes.DWORD]
+        k32.SetInformationJobObject.restype = wintypes.BOOL
+        k32.GetCurrentProcess.argtypes = []
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        k32.AssignProcessToJobObject.restype = wintypes.BOOL
+        job = k32.CreateJobObjectW(None, None)
+        if not job:
+            raise OSError(ctypes.get_last_error(), "CreateJobObjectW failed")
+        info = EXTENDED_LIMIT()
+        info.BasicLimitInformation.LimitFlags = KILL_ON_JOB_CLOSE | BREAKAWAY_OK
+        if not k32.SetInformationJobObject(job, EXTENDED_LIMIT_INFORMATION,
+                                           ctypes.byref(info), ctypes.sizeof(info)):
+            raise OSError(ctypes.get_last_error(), "SetInformationJobObject failed")
+        if not k32.AssignProcessToJobObject(job, k32.GetCurrentProcess()):
+            raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject failed")
+    except Exception as exc:                    # noqa: BLE001 - must never stop VizGui starting
+        log.warning("Child processes won't be ended if VizGui is forced closed: %s", exc)
+        return False
+    _JOB = job
+    return True

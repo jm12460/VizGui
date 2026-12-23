@@ -11,7 +11,7 @@ import socket
 import threading
 import time
 import urllib.parse
-from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler
 
 from . import config
 from .server_identity import server_info, sessions_info
@@ -224,7 +224,12 @@ class _WebHandler(BaseHTTPRequestHandler):
                 path = body.get("path") if isinstance(body, dict) else None
                 if not isinstance(path, str) or not web_path_ok(path):
                     return self._json({"ok": False, "error": "File is not available"}, 400)
-                if os.path.splitext(path)[1].lower() not in (".mp4", ".m4v", ".mov"):
+                # A phone's browser plays MP4/M4V/MOV; VLC on a desktop
+                # (player "vlc") plays every video type the library lists.
+                ext = os.path.splitext(path)[1].lower()
+                allowed = (tuple(g[1:] for g in VIDEO_GLOBS) if body.get("player") == "vlc"
+                           else (".mp4", ".m4v", ".mov"))
+                if ext not in allowed:
                     return self._json({"ok": False, "error": "Phone playback currently supports MP4, M4V and MOV files only."}, 400)
                 ticket = secrets.token_urlsafe(32)
                 with self.server.media_lock:
@@ -724,7 +729,8 @@ def start_secure_web_server(win, port, directory, bind="0.0.0.0"):
 
 
 def start_web_server(win, port):
-    httpd = ThreadingHTTPServer(("0.0.0.0", port), _WebHandler)
+    from .httpbase import QuickBindHTTPServer
+    httpd = QuickBindHTTPServer(("0.0.0.0", port), _WebHandler)
     httpd.win = win
     httpd.media_lock = threading.Lock()
     httpd.media_tickets = {}

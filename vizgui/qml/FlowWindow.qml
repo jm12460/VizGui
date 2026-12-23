@@ -9,6 +9,7 @@ import "."
 // flow: it shows whatever step `flow` (qmlbridge/flows.py) is on.
 AppWindow {
     id: win
+    objectName: "flowWindow"            // qtdiag logs when it's shown and first drawn
     title: flow.title || "VizGui"
     visible: flow.active
     modality: Qt.WindowModal

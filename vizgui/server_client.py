@@ -230,6 +230,22 @@ class ServerClient:
             raise ServerConnectionError("Invalid response from the VizGui server")
         return result
 
+    def request_media(self, path, player="vlc"):
+        """A link to stream one file from the server's library, valid for
+        hours: {"ok": True, "url": "/media/<ticket>"}. ``player`` "vlc": any
+        video type (phones' browsers get MP4/M4V/MOV only)."""
+        return self._request("/api/media", {"path": path, "player": player})
+
+    def stream_url(self, server_path):
+        """The full URL of a server path, over the encrypted port when this
+        server is pinned (streamrelay.py fetches it for VLC)."""
+        return self._url(server_path)
+
+    def open_stream(self, request, timeout):
+        """Open a request to this server over the same connection as
+        everything else (pinned TLS for a server on another computer)."""
+        return self._open(request, timeout)
+
     def history(self):
         return self._request(
             f"/api/sessions/{self.session_id}/history"

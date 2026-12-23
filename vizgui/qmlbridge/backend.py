@@ -56,13 +56,34 @@ class Backend(QObject):
 
 
 class RemoteBackend(Backend):
-    """Connected mode: a VizGui server owns playback."""
+    """Connected mode: a VizGui server owns playback.
+
+    With a server on another computer, "VLC on this PC" (localplay.py) is
+    added to its targets: picked, it plays here, and this backend answers
+    the playback commands itself and shows that VLC in the status, so the
+    pages don't know the difference. The server's own VLC is named after
+    its computer ("VLC on CachyOS"), since "this PC" would mean the wrong one."""
     mode = "connected"
 
-    def __init__(self, controller, parent=None):
+    LOCAL_CAPS = {"pause": True, "seek": True, "stop": True, "audio_selection": False,
+                  "subtitle_selection": False, "chapters": False}
+
+    def __init__(self, controller, parent=None, local=None):
         super().__init__(parent)
         self.controller = controller
-        controller.status_changed.connect(self._set_status)
+        self._server_status = {}
+        self._local_on = False
+        self.local = local
+        client = getattr(controller, "client", None)
+        if self.local is None:
+            from . import localplay
+            if localplay.offered(client):
+                self.local = localplay.LocalPlayer(client, self)
+        if self.local is not None:
+            self.local.changed.connect(self._remix)
+            self.local.message.connect(self.message)
+        self._remote = client is not None and not getattr(client, "local", True)
+        controller.status_changed.connect(self._from_server)
         controller.connection_changed.connect(self._connection)
         controller.error.connect(lambda text: self.message.emit("error", text))
         controller.server_restarted.connect(
@@ -78,8 +99,72 @@ class RemoteBackend(Backend):
     def start(self):
         self.controller.start()
 
+    # ── the server's status, with "VLC on this PC" mixed in ────────────────
+
+    def _from_server(self, status):
+        self._server_status = dict(status or {})
+        self._remix()
+
+    def _local_index(self):
+        return len(self._server_status.get("targets") or [])
+
+    def _remix(self):
+        self._set_status(self.mixed(self._server_status))
+
+    def mixed(self, status):
+        out = dict(status or {})
+        if not self._remote:
+            return out
+        host = str((out.get("server") or {}).get("name") or "the server")
+        targets = []
+        for t in out.get("targets") or []:
+            t = dict(t)
+            if t.get("type") == "vlc" or str(t.get("name", "")).startswith("VLC (this PC)"):
+                t["name"] = f"VLC on {host}"
+            targets.append(t)
+        out["targets"] = targets
+        if self.local is None:
+            return out
+        from .localplay import NAME
+        self.local.auto_next = bool(out.get("auto_next"))
+        out["targets"] = targets + [{"name": NAME, "type": "local_vlc", "selectable": True}]
+        if self._local_on:
+            out.update(target_index=len(targets), now=dict(self.local.now),
+                       playback_request=dict(self.local.request or {}),
+                       capabilities=dict(self.LOCAL_CAPS), audio={}, subs={}, chapters=[],
+                       receiver_unreachable=False, volume=True)
+        return out
+
     def command(self, kind, **payload):
+        if self.local is not None and self._local_command(kind, payload):
+            return
         self.controller.command(kind, **payload)
+
+    def _local_command(self, kind, payload):
+        """Handle a command for "VLC on this PC"; False: send it to the server."""
+        if kind == "target":
+            picked = int(payload.get("index", -1)) == self._local_index()
+            if picked != self._local_on:
+                if not picked:
+                    self.local.leave()
+                self._local_on = picked
+                self._remix()
+            return picked
+        if not self._local_on:
+            return False
+        if kind == "cast":
+            self.local.play(payload.get("path"), int(payload.get("resume") or 0))
+        elif kind == "transport":
+            self.local.transport(payload.get("action"))
+        elif kind == "jump":
+            self.local.seek_to(int(payload.get("secs") or 0))
+        elif kind == "key":
+            return self.local.key(payload.get("cmd"))      # TV keys still go to the server
+        elif kind in ("audio", "sub", "compatibility_retry", "compatibility_reset"):
+            pass                                           # VLC's own menus do these
+        else:
+            return False
+        return True
 
     def refresh(self):
         self.controller.refresh()
@@ -102,6 +187,8 @@ class RemoteBackend(Backend):
                               lambda: (controller.snapshot or {}).get("server"))
 
     def close(self):
+        if self.local is not None:
+            self.local.close()
         self.controller.close()
 
 

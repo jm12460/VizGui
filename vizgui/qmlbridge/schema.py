@@ -60,7 +60,13 @@ class Setting:
 class SchemaModel(QObject):
     """``layout``: section -> the keys listed there (changes only when a row
     appears or goes, so QML doesn't rebuild rows on every value change).
-    ``rows``: key -> the row's current title, value, buttons…"""
+    ``rows``: key -> the row's current title, value, buttons…
+
+    Rows are built once per refresh and kept: every row in SettingsPage reads
+    ``rows``, so building them on each read ran every setting's getters once
+    per row, and ``changed`` is emitted only when a row really changed (the
+    watched models, playback above all, change far more often than settings
+    do)."""
     changed = Signal()
     layoutChanged = Signal()
 
@@ -74,27 +80,31 @@ class SchemaModel(QObject):
             raise ValueError("two settings share a key")
         self._by_key = dict(zip(keys, self._settings))
         self._errors = {}                 # text rows: key -> why the typed value wasn't saved
-        self._layout = self._compute_layout()
+        self._layout, self._rows = self._compute()
         for signal in watch:
             signal.connect(self._refresh)
 
-    def _compute_layout(self):
-        out = {}
+    def _compute(self):
+        """(layout, rows) for the settings listed now; each setting's
+        ``when``, getters and button checks run once."""
+        layout, rows = {}, {}
         for setting in self._settings:
             if setting.when():
-                out.setdefault(setting.section, []).append(setting.key)
-        return out
+                layout.setdefault(setting.section, []).append(setting.key)
+                rows[setting.key] = setting.row(self._errors.get(setting.key, ""))
+        return layout, rows
 
     def _refresh(self, *_):
-        layout = self._compute_layout()
+        layout, rows = self._compute()
         if layout != self._layout:
             self._layout = layout
             self.layoutChanged.emit()
-        self.changed.emit()
+        if rows != self._rows:
+            self._rows = rows
+            self.changed.emit()
 
     layout = Property("QVariantMap", lambda self: self._layout, notify=layoutChanged)
-    rows = Property("QVariantMap", lambda self: {
-        s.key: s.row(self._errors.get(s.key, "")) for s in self._settings if s.when()}, notify=changed)
+    rows = Property("QVariantMap", lambda self: self._rows, notify=changed)
 
     @Slot(str, "QVariant")
     def setValue(self, key, value):
@@ -112,7 +122,7 @@ class SchemaModel(QObject):
             problem = setting.problem(value) if setting.problem else None
             if problem:
                 self._errors[setting.key] = problem
-                self.changed.emit()
+                self._refresh()
                 return
         self._errors.pop(setting.key, None)
         setting.set(value)

@@ -52,7 +52,7 @@ class SetupModel(QObject):
 
     def __init__(self, backend, parent=None, run=run_async, discover=None,
                  pair_calls=None, save_config=None, flows=None, airplay_calls=None,
-                 test_share=None):
+                 test_share=None, probe=None):
         super().__init__(parent)
         self._backend = backend
         self._run = run
@@ -70,6 +70,8 @@ class SetupModel(QObject):
         self._status = ""
         self._found = []
         self._scanning = False
+        self._probe = probe                   # None: chromecast.probe_tv
+        self._checking = False                # checking an address typed in "Add by address"
 
     # ── state for QML ──────────────────────────────────────────────────────
 
@@ -78,6 +80,7 @@ class SetupModel(QObject):
     busy = Property(bool, lambda self: self._busy, notify=changed)
     status = Property(str, lambda self: self._status, notify=changed)
     scanning = Property(bool, lambda self: self._scanning, notify=changed)
+    checking = Property(bool, lambda self: self._checking, notify=changed)
     targets = Property("QVariantList", lambda self: [target_row(t) for t in self._targets],
                        notify=changed)
     sources = Property("QVariantList", lambda self: [source_row(s) for s in self._sources],
@@ -265,7 +268,9 @@ class SetupModel(QObject):
 
         def done(scan):
             self._scanning = False
-            to_add, message = discovery_plan(scan, [])
+            to_add, message = discovery_plan(
+                scan, [], button="Find TVs",
+                add_hint="If you know its IP address, add it under “Add by address”.")
             have = {t.get("addr") for t in self._targets if t.get("type") == "cast"}
             devices = (scan or {}).get("devices") if isinstance(scan, dict) else scan
             self._found = [{"name": d.get("name") or d.get("addr"), "addr": d.get("addr", ""),
@@ -293,6 +298,45 @@ class SetupModel(QObject):
             target["uuid"] = d["uuid"]
         self._found[index] = dict(d, added=True)
         self._commit(self._targets + [target], f"Added {d['name']}")
+
+    @Slot(str)
+    def addByAddress(self, text):
+        """Add a Cast TV by its IP address, once it's been checked to answer
+        there. Connected: the check runs from this computer, which for a
+        server on another computer is only a good guess at what it sees."""
+        from ..chromecast import parse_tv_address
+        if self._checking or self._busy:
+            return
+        try:
+            ip, _ = parse_tv_address(text)
+        except ValueError as exc:
+            self._say(str(exc))
+            return
+        if any(t.get("type") == "cast" and t.get("addr") == ip for t in self._targets):
+            self._say(f"{ip} is already in your TVs")
+            return
+        self._checking = True
+        self._say(f"Checking {ip}…")
+        probe = self._probe
+        if probe is None:
+            from ..chromecast import probe_tv as probe
+
+        def checked(result):
+            self._checking = False
+            if not isinstance(result, dict) or not result.get("ok"):
+                self._say((result or {}).get("error") if isinstance(result, dict)
+                          else "Couldn't reach that address")
+                return
+            d = result["device"]
+            if any(t.get("type") == "cast" and t.get("addr") == d["addr"] for t in self._targets):
+                self._say(f"{d['addr']} is already in your TVs")
+                return
+            target = {"type": "cast", "name": d["name"], "addr": d["addr"],
+                      "cast_port": d.get("cast_port") or "8009"}
+            if d.get("uuid"):
+                target["uuid"] = d["uuid"]
+            self._commit(self._targets + [target], f"Added {d['name']}")
+        self._run(lambda: probe(text), checked)
 
     @Slot()
     def addVlc(self):

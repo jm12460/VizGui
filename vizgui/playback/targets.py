@@ -384,7 +384,8 @@ class VlcTarget(PlaybackTarget):
         # 2) A VLC opened by hand (we didn't launch one) -> control over MPRIS.
         if platforms.supports_mpris() and mpris_running():
             self.mode = "mpris"
-            mpris_cmd("open", path_to_uri(items[0]))
+            first = items[0]
+            mpris_cmd("open", first if "://" in first else path_to_uri(first))   # a stream link as is
             if auto_next:
                 mpris_cmd("loop", "None")   # so a finished item STOPS -> we load next
             if resume:
@@ -469,6 +470,11 @@ class VlcTarget(PlaybackTarget):
         return self.mode == "mpris"
 
     def status(self):
+        if not self._own() and not platforms.supports_mpris() and not platforms.has_vlc():
+            # No VLC to ask (Windows, macOS; Linux can follow a hand-opened
+            # VLC over MPRIS, e.g. a Flatpak one): on Windows each refused
+            # connection to VLC's port ties up a worker for about 2 s, every poll.
+            return {"idle": True, "busy": False}
         if self._own():
             s = vlc_status()                 # our VLC -> trust HTTP; don't flip to MPRIS
             if "error" in s:
