@@ -562,6 +562,9 @@ def test_the_startup_question_opens_in_the_middle_of_the_screen():
     screen = window.screen().geometry()
     assert abs((window.x() + window.width() / 2) - (screen.x() + screen.width() / 2)) <= 2
     assert window.x() > 0 and window.y() > 0
+    # A fixed size, so tiling window managers float it instead of tiling it.
+    assert window.minimumWidth() == window.maximumWidth() == window.width() == 560
+    assert window.minimumHeight() == window.maximumHeight() == window.height() > 200
     window.close()
 
 

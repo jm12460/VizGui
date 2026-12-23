@@ -8,11 +8,18 @@ import "."
 AppWindow {
     id: win
     title: "VizGui"
-    flags: Qt.Window
+    flags: Qt.Window                    // its own taskbar entry: there's no main window yet
     visible: true
+    // A fixed size: tiling window managers (Hyprland, Sway) float it at this
+    // size instead of tiling it into a column. Tiled, it opened stretched and
+    // showed its first, smaller frame with black around it until the next
+    // frame at the new size reached the screen. (Bound to the content, not to
+    // height itself, which would clamp it to its first, empty size.)
+    readonly property int fixedHeight: Math.ceil(card.implicitHeight) + 64
     width: 560
-    height: card.implicitHeight + 64
-    minimumWidth: 460
+    height: fixedHeight
+    minimumWidth: 560; maximumWidth: 560
+    minimumHeight: fixedHeight; maximumHeight: fixedHeight
 
     component Choice: AbstractButton {
         id: choice

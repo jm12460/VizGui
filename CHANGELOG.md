@@ -19,6 +19,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   episode on the desktop shows all of it.
 
 ### Fixed
+- **The "a VizGui server is running" window opened stretched** on tiling
+  window managers (Hyprland, Sway), with part of it black until it redrew.
+  It now has a fixed size, so they float it at that size.
 - **Refresh library left removed shows on the Shows page** in the new
   interface: it showed the results from before the rescan and never asked
   again. The page now checks back until a rescan finishes, and a rescan that
