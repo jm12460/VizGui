@@ -82,9 +82,12 @@ def test_reused_vlc_overrides_old_global_start_time_for_every_episode(monkeypatc
     queued = [urllib.parse.parse_qs(text) for text in commands
               if text.startswith(("in_play&", "in_enqueue&"))]
     assert [item["input"][0] for item in queued] == episodes
-    assert all(":start-time=0" in item.get("option", []) for item in queued)
-    assert [c for c in commands if c.startswith("seek&")] == (
-        [f"seek&val={resume}"] if resume else [])
+    # The resume point rides on the first item (a seek sent a second later
+    # was lost on slow-opening items, such as a stream from a server); every
+    # later episode starts at 0, overriding an old global start-time.
+    assert f":start-time={resume}" in queued[0].get("option", [])
+    assert all(":start-time=0" in item.get("option", []) for item in queued[1:])
+    assert [c for c in commands if c.startswith("seek&")] == []
 
 
 def _fresh_vlc(monkeypatch, desktop):

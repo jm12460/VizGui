@@ -1398,6 +1398,7 @@ class Engine:
                           if isinstance(caps, TargetCapabilities) else
                           target.get("type") == "cast")
             targets.append({"i": i, "name": tname(target), "type": target.get("type", "cast"),
+                            "addr": str(target.get("addr") or ""),
                             "selectable": bool(selectable)})
         sources = [{"i": i, "name": s.get("name") or s.get("path", "?")}
                    for i, s in enumerate(config.CFG.get("sources", []))]

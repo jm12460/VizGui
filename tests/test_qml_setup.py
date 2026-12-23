@@ -279,3 +279,85 @@ def test_empty_scan_names_find_tvs_and_add_by_address(standalone):
     model.scan()
     assert "“Find TVs”" in model.status and "Add by address" in model.status
     assert "Scan for Cast devices" not in model.status
+
+
+# ── adding a TV from a connected desktop ──────────────────────────────────
+
+class StartedFlows:
+    """Records the flows started; finish() completes the last one."""
+    def __init__(self):
+        self.started = []
+
+    def start(self, title, flow, on_done=None):
+        self.started.append((title, on_done))
+
+    def finish(self, result=None):
+        title, on_done = self.started[-1]
+        if on_done:
+            on_done(result)
+
+
+def _connected(server, needs_admin=False):
+    controller = Controller(server)
+    controller.needs_admin = needs_admin
+    controller.host = "192.0.2.1"
+    backend = Connected(controller)
+    backend.status = {"targets": [{"name": "Basement TV (Cast)", "type": "cast", "addr": "192.0.2.10"},
+                                  {"name": "VLC on this PC", "type": "local_vlc"}]}
+    flows = StartedFlows()
+    model = SetupModel(backend, run=sync, flows=flows,
+                       discover=lambda: {"devices": [{"name": "Basement TV", "addr": "192.0.2.10"},
+                                                     {"name": "Den TV", "addr": "192.0.2.21"}]})
+    return model, controller, flows
+
+
+def test_without_the_admin_code_the_servers_tvs_show_and_add_asks_for_the_code():
+    state = {"admin": False, "targets": [{"type": "cast", "name": "Basement TV", "addr": "192.0.2.10"}]}
+
+    def server(action, payload):
+        if not state["admin"]:
+            return {"ok": False, "error": "This server needs its admin code"}
+        if action == "setup_get":
+            return {"ok": True, "targets": list(state["targets"]), "revision": 3, "tmdb_key": "",
+                    "server_vlc": False, "server": {"id": "s", "instance_id": "i"}}
+        state["targets"] = payload["targets"]
+        return {"ok": True, "revision": payload["revision"] + 1}
+    model, controller, flows = _connected(server, needs_admin=True)
+    model.load()
+    assert model.readOnly and model.needsAdmin
+    assert [t["name"] for t in model.targets] == ["Basement TV"]      # read-only, from the status
+    model.scan()
+    assert [(d["name"], d["added"]) for d in model.found] == [("Basement TV", True), ("Den TV", False)]
+    model.addFound(1)
+    assert [c[0] for c in controller.calls] == ["setup_get"]          # nothing saved yet
+    assert flows.started[-1][0] == "Manage 192.0.2.1"                  # the admin-code step
+    assert model.found[1]["added"] is False                            # not hidden before it's saved
+    state["admin"] = True                                              # the code was entered
+    flows.finish()
+    assert not model.readOnly and state["targets"][-1]["addr"] == "192.0.2.21"
+    assert model.found[1]["added"] is True and model.status == "Added Den TV"
+    assert flows.started[-1][0] == "Pair Den TV's remote keys"         # pairing offered
+
+
+def test_a_failed_save_leaves_the_tv_offered():
+    def server(action, payload):
+        if action == "setup_get":
+            return {"ok": True, "targets": [], "revision": 1, "tmdb_key": "", "server_vlc": False,
+                    "server": {"id": "s", "instance_id": "i"}}
+        return {"ok": False, "error": "Server configuration changed"}
+    model, controller, flows = _connected(server)
+    model.load()
+    model.scan()
+    model.addFound(1)
+    assert model.found[1]["added"] is False and "didn't save" in model.status
+    assert flows.started == []                                         # no pairing offered
+
+
+def test_standalone_add_offers_pairing_after_it_saved(standalone):
+    model, _, writes, cfg = standalone
+    flows = StartedFlows()
+    model._flows = flows
+    model.scan()
+    model.addFound(1)
+    assert cfg["targets"][-1]["addr"] == "192.0.2.11" and model.found[1]["added"]
+    assert flows.started[-1][0] == "Pair Living Room TV's remote keys"
