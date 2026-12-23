@@ -38,6 +38,8 @@ class NoticesModel(QObject):
         self._update = None           # {"version", "url"}
         self._interrupt_seen = set()
         self._confirm_restart = False
+        self._playing = None          # what played where, for the handoff offer
+        self._handoff = None          # the offer shown: {path, pos, to}
         backend.statusChanged.connect(self._status)
 
     banners = Property("QVariantList", lambda self: list(self._banners.values()), notify=changed)
@@ -91,6 +93,7 @@ class NoticesModel(QObject):
     # ── interrupted playback ───────────────────────────────────────────────
 
     def _status(self, status):
+        self._offer_handoff(status or {})
         entry = (status or {}).get("interrupted")
         server = (status or {}).get("server") or {}
         if (not isinstance(entry, dict) or not isinstance(entry.get("id"), str)
@@ -107,6 +110,39 @@ class NoticesModel(QObject):
         self._set(_banner("interrupted", "info", "Playback was interrupted",
                           f"Resume {name} from {fmt_time(entry['pos'])}?",
                           (("resume", "Resume", True), ("not_now", "Not now", False))))
+
+    # ── continue on the newly picked target ────────────────────────────────
+
+    def _offer_handoff(self, status):
+        """Another target was picked while something played (the old one is
+        paused at its place): offer to continue it there, from that place."""
+        index = status.get("target_index")
+        index = index if isinstance(index, int) else -1
+        targets = status.get("targets") or []
+        now = status.get("now") or {}
+        state = str(now.get("state") or "").upper()
+        busy = bool(now.get("title")) and state in ("PLAYING", "PAUSED", "BUFFERING", "LOADING")
+        request = (status.get("playback_request") or {}).get("state")
+        offer = self._handoff
+        if offer is not None and (index != offer["to"] or busy or request in ("accepted", "starting")):
+            self._handoff = None              # moved on: another switch, or it's playing here
+            self._drop("handoff")
+        played = self._playing
+        if played is not None and index >= 0 and index != played["index"] and not busy:
+            name = str(targets[index].get("name", "")) if index < len(targets) else ""
+            from .names import display_name
+            line = display_name(played["title"])["line"] or played["title"]
+            self._handoff = {"path": played["path"], "pos": played["pos"], "to": index}
+            self._playing = None
+            self._set(_banner("handoff", "info", f"Continue {line}" + (f" on {name}?" if name else "?"),
+                              f"From {fmt_time(played['pos'])}, where it was on {played['on']}.",
+                              (("continue", "Continue here", True), ("dismiss", "Not now", False))))
+            return
+        if busy and now.get("path") and index >= 0:
+            self._playing = {"index": index, "path": now["path"], "title": now["title"],
+                             "pos": int(now.get("pos") or 0),
+                             "on": str(targets[index].get("name", "")) if index < len(targets)
+                             else "the other target"}
 
     # ── updates ────────────────────────────────────────────────────────────
 
@@ -187,6 +223,8 @@ class NoticesModel(QObject):
     @Slot(str, str)
     def act(self, bid, action):
         if action == "dismiss":
+            if bid == "handoff":
+                self._handoff = None
             self._drop(bid)
         elif bid == "tools" and action == "tools_help":
             self._set(dict(self._banners["tools"], body=getattr(self, "_tools_report", ""),
@@ -197,6 +235,10 @@ class NoticesModel(QObject):
             self._backend.command("resume_interrupted" if action == "resume" else "dismiss_interrupted",
                                   id=entry_id, target_index=target)
             self._drop("interrupted")
+        elif bid == "handoff" and action == "continue" and self._handoff:
+            offer, self._handoff = self._handoff, None
+            self._drop("handoff")
+            self._backend.command("cast", path=offer["path"], resume=offer["pos"])
         elif bid == "update":
             self._update_action(action)
 

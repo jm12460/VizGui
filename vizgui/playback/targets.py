@@ -445,6 +445,11 @@ class VlcTarget(PlaybackTarget):
     def pause(self):
         return mpris_cmd("play-pause") if self.mode == "mpris" else vlc_cmd("pl_pause")
 
+    def pause_only(self):
+        """Pause, never resume (pause() toggles): for leaving VLC when another
+        target is picked, so it doesn't play on unwatched."""
+        return mpris_cmd("pause") if self.mode == "mpris" else vlc_cmd("pl_forcepause")
+
     def seek(self, secs):
         if self.mode == "mpris":
             return mpris_cmd("position", f"{abs(secs)}{'-' if secs < 0 else '+'}")
