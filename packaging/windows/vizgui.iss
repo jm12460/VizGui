@@ -33,7 +33,9 @@ LicenseFile=..\..\LICENSE
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
-CloseApplications=yes
+; force: an update closes a VizGui (or go-chromecast) that doesn't answer
+; Windows' close request, instead of stopping at Abort/Retry/Ignore.
+CloseApplications=force
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

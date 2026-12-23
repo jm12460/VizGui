@@ -83,6 +83,8 @@ def _set_startup(value):
 
 def model(playback, state, settings, phone=None, setup=None, server=None, parent=None):
     watch = [playback.changed, state.changed, settings.changed]
-    watch += [m.changed for m in (setup, server) if m is not None]
+    # Rows are read again only after one of these (schema keeps them), so
+    # every model a row reads from is listed.
+    watch += [m.changed for m in (phone, setup, server) if m is not None]
     return SchemaModel(build(playback, state, settings, phone, setup, server),
                        watch=tuple(watch), parent=parent)

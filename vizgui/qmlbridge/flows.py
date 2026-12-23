@@ -1,10 +1,12 @@
 """Runs a setup flow (vizgui.setupflows) for QML: one at a time, shown by
 FlowWindow.qml. The window reads the current step from these properties and
 answers with submit(text) / choose(index) / submitForm(values) / cancel()."""
+import time
 from dataclasses import replace
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
+from ..paths import log
 from ..qtasync import run_async
 from ..setupflows.flow import Ask, Done, Failed, Form, Work, blanks, outcome
 
@@ -67,7 +69,12 @@ class FlowModel(QObject):
         self.cancel()
         self._title, self._flow, self._on_done = title, flow, on_done
         self._seq += 1
+        self._started_at = time.monotonic()
+        log.info("flow %r started", title)
         self._advance(None, None)
+
+    def _since(self):
+        return time.monotonic() - getattr(self, "_started_at", time.monotonic())
 
     def _advance(self, send, error):
         try:
@@ -80,17 +87,30 @@ class FlowModel(QObject):
             return
         self._step = step
         self._steps += 1
+        # Timings for slow-window reports: each step as it's shown, and for
+        # work, how long the call took and how long its result then waited
+        # for the window's thread.
+        log.info("flow %r: %s step shown at +%.3f s", self._title, self._kind(), self._since())
         self.changed.emit()
         if isinstance(step, Work):
             seq = self._seq
+            finished = {}
 
             def work():
+                began = time.monotonic()
                 try:
                     return False, step.call()
                 except Exception as exc:          # noqa: BLE001 - thrown into the flow
                     return True, exc
+                finally:
+                    finished["at"] = time.monotonic()
+                    log.info("flow %r: work %r returned after %.3f s", self._title, step.text,
+                             finished["at"] - began)
 
             def done(result):
+                if "at" in finished:
+                    log.info("flow %r: work result reached the window %.3f s later",
+                             self._title, time.monotonic() - finished["at"])
                 if seq != self._seq or self._flow is None:
                     return                         # cancelled meanwhile
                 failed, value = result

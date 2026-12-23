@@ -235,3 +235,47 @@ def test_airplay_tv_is_added_from_its_flow(standalone):
     model._flows.submit("1234")
     assert cfg["targets"][-1]["identifier"] == "ID-1" and cfg["targets"][-1]["airplay_credentials"] == "creds"
     assert model.targets[-1]["kind"] == "airplay"
+
+
+# ── adding a TV by address ────────────────────────────────────────────────
+
+def _with_probe(model, result):
+    calls = []
+
+    def probe(text):
+        calls.append(text)
+        return result
+    model._probe = probe
+    return calls
+
+
+def test_add_by_address_checks_then_saves_like_a_scanned_tv(standalone):
+    model, backend, writes, cfg = standalone
+    calls = _with_probe(model, {"ok": True, "device": {"name": "Den TV", "addr": "192.0.2.21",
+                                                       "cast_port": "8009", "uuid": "u-21"}})
+    model.addByAddress(" 192.0.2.21 ")
+    assert calls == [" 192.0.2.21 "]
+    assert cfg["targets"][-1] == {"type": "cast", "name": "Den TV", "addr": "192.0.2.21",
+                                  "cast_port": "8009", "uuid": "u-21"}
+    assert model.status == "Added Den TV" and not model.checking and len(writes) == 1
+    assert model.targets[-1]["canPair"]                 # remote pairing works as for a scanned TV
+
+
+def test_add_by_address_refuses_bad_duplicate_and_unreachable(standalone):
+    model, _, writes, cfg = standalone
+    calls = _with_probe(model, {"ok": False, "error": "Nothing answered at 192.0.2.30:8009."})
+    model.addByAddress("not an address")
+    assert "IP address" in model.status and calls == []
+    model.addByAddress("192.0.2.10")                    # Basement TV is already there
+    assert model.status == "192.0.2.10 is already in your TVs" and calls == []
+    model.addByAddress("192.0.2.30")
+    assert calls == ["192.0.2.30"] and model.status.startswith("Nothing answered")
+    assert len(cfg["targets"]) == 1 and writes == [] and not model.checking
+
+
+def test_empty_scan_names_find_tvs_and_add_by_address(standalone):
+    model, *_ = standalone
+    model._discover = lambda: {"devices": [], "error": None, "message": ""}
+    model.scan()
+    assert "“Find TVs”" in model.status and "Add by address" in model.status
+    assert "Scan for Cast devices" not in model.status

@@ -19,6 +19,7 @@ from .. import smb
 from ..chromecast import discover as discover_cast_devices
 from .. import airplay
 from ..helpers import discovery_plan
+from ..chromecast import probe_tv
 from ..playback import TARGET_FACTORIES
 from ..smartcast import sc_pair_start, sc_pair_finish
 from ..net import local_ip, lan_cidr
@@ -26,6 +27,9 @@ from ..qtasync import run_async
 from .. import platforms
 from .. import devices, service, tvremote
 from ..appearance import load as load_appearance, save as save_appearance
+
+# Said when a scan finds nothing.
+CLASSIC_ADD_HINT = "If you know its IP address, click “Add by address…”."
 
 
 class FolderDialog(QDialog):
@@ -385,9 +389,12 @@ class SetupDialog(QDialog):
         b_pair = QPushButton("Pair TV remote…"); b_pair.clicked.connect(self._pair)
         b_pair.setToolTip("Lets the remote's power, input, arrow and volume keys control the "
                           "TV (Vizio, Google TV / Android TV, Samsung, LG)")
+        self.b_by_addr = QPushButton("Add by address…")
+        self.b_by_addr.setToolTip("Add a Cast TV by its IP address, when a scan can't find it")
+        self.b_by_addr.clicked.connect(self._add_by_address)
         b_vlc = QPushButton("Add local VLC"); b_vlc.clicked.connect(self._add_vlc)
         b_rmt = QPushButton("Remove"); b_rmt.clicked.connect(self._rm_target)
-        for b in (self.b_scan, self.b_airplay, b_pair, b_vlc, b_rmt):
+        for b in (self.b_scan, self.b_by_addr, self.b_airplay, b_pair, b_vlc, b_rmt):
             tb.addWidget(b)
         tv.addLayout(tb)
         self.b_airplay_legacy = QPushButton("Add AirPlay 1 (compatibility)…")
@@ -1163,7 +1170,7 @@ class SetupDialog(QDialog):
         if getattr(self, "_popup_closed", False):
             return
         try:
-            to_add, msg = discovery_plan(devs, self.targets)
+            to_add, msg = discovery_plan(devs, self.targets, add_hint=CLASSIC_ADD_HINT)
             for d in to_add:
                 self._add_device(d)
             if to_add:
@@ -1275,7 +1282,7 @@ class SetupDialog(QDialog):
             devs = devs if isinstance(devs, list) else []
             if not devs:
                 # Says why: not installed, timed out, failed, or nothing found.
-                self.tgt_status.setText(discovery_plan(scan, [])[1])
+                self.tgt_status.setText(discovery_plan(scan, [], add_hint=CLASSIC_ADD_HINT)[1])
                 return
             names = [f"{d['name']}  ({d['addr']})" for d in devs]
             def selected(choice):
@@ -1288,6 +1295,42 @@ class SetupDialog(QDialog):
             item_input(self, "Cast devices", "Add which device?", names, selected)
         except RuntimeError:
             pass   # dialog closed mid-scan
+
+    def _add_by_address(self):
+        """Add a Cast TV by its IP address, after checking it answers there."""
+        from ..chromecast import ADDRESS_HELP, parse_tv_address
+
+        def entered(text):
+            try:
+                ip, _ = parse_tv_address(text)
+            except ValueError as exc:
+                self.tgt_status.setText(str(exc))
+                return
+            if any(t.get("type") == "cast" and t.get("addr") == ip for t in self.targets):
+                self.tgt_status.setText(f"{ip} is already in your targets.")
+                return
+            self.b_by_addr.setEnabled(False)
+            self.tgt_status.setText(f"Checking {ip}…")
+
+            def checked(result):
+                if getattr(self, "_popup_closed", False):
+                    return
+                try:
+                    self.b_by_addr.setEnabled(True)
+                    if not isinstance(result, dict) or not result.get("ok"):
+                        self.tgt_status.setText((result or {}).get("error")
+                                                or "Couldn't reach that address.")
+                        return
+                    d = result["device"]
+                    added = self._add_device(d)
+                    self._refresh()
+                    self.tgt_status.setText(f"Added {d['name']}. Save Setup to keep it." if added
+                                            else f"{d['name']} is already in your targets.")
+                except RuntimeError:
+                    pass   # dialog closed mid-check
+            run_async(lambda: probe_tv(text), checked)
+
+        text_input(self, "Add a TV by address", ADDRESS_HELP, entered)
 
     PAIR_VIZIO = "Vizio SmartCast"
     PAIR_FORGET = "Remove the paired TV remote"

@@ -57,6 +57,17 @@ def main():
     app = QApplication([])
     from .qtasync import collect_garbage_on_gui_thread
     collect_garbage_on_gui_thread(app)      # avoids a GIL / Qt-lock deadlock
+    from . import platforms, stallwatch
+    from .paths import log
+    from . import qtdiag
+    for helper in (platforms.contain_children,   # Windows: children end with VizGui
+                   lambda: stallwatch.start(app),    # a frozen window leaves stacks
+                   qtdiag.log_graphics_adapter):     # which adapter draws, in the log
+        try:
+            helper()
+        except Exception:                        # noqa: BLE001 - never stop the app starting
+            log.exception("startup helper failed")
+    app.aboutToQuit.connect(lambda: log.info("VizGui closing normally"))
 
     # Identity shared by KDE taskbar, desktop launcher, and Qt windows.
     app.setApplicationName("vizgui")

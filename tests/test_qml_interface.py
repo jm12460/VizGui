@@ -610,3 +610,80 @@ def test_episode_descriptions_show_two_lines_and_open_on_click(interface, monkey
     settle()
     assert text.property("maximumLineCount") > 2 and not text.property("truncated")
     assert warnings == []
+
+
+def test_first_run_offers_add_by_address_when_no_tv_is_found(tmp_path):
+    from PySide6.QtCore import QMetaObject, QObject
+    QApplication.instance() or QApplication([])
+    ui = QmlInterface(FakeBackend(), settings=QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat),
+                      first_run=True)
+    ui.setup._discover = lambda: {"devices": [], "error": None, "message": ""}
+    typed = []
+    ui.setup._probe = lambda text: typed.append(text) or {"ok": False, "error": "Nothing answered"}
+    warnings = []
+    ui.engine.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
+    root = ui.load()
+    settle(200)
+    root.findChild(QObject, "firstRun").setProperty("step", 1)    # scans by itself, finds nothing
+    settle(400)
+    assert "Add by address" in ui.setup.status
+    field = next(o for o in _items(root) if o.objectName() == "tvAddressField" and o.property("visible"))
+    add = next(o for o in _items(root) if o.objectName() == "tvAddressAdd" and o.property("visible"))
+    assert not add.property("enabled")                           # nothing typed yet
+    field.setProperty("text", "192.0.2.40")
+    settle()
+    assert add.property("enabled")
+    QMetaObject.invokeMethod(add, "click")
+    settle()
+    assert typed == ["192.0.2.40"] and ui.setup.status == "Nothing answered"
+    assert warnings == []
+
+
+def test_setup_window_draw_timing_is_watched(interface, caplog):
+    import logging
+    from PySide6.QtQuick import QQuickWindow
+    ui, root, warnings = interface
+    flow_window = root.findChild(QQuickWindow, "flowWindow")
+    assert flow_window is not None                       # qtdiag can find it to time it
+    with caplog.at_level(logging.INFO):
+        flow_window.show()
+        settle(200)
+        flow_window.hide()
+        settle()
+    assert "setup window shown" in caplog.text and warnings == []
+
+
+def test_settings_page_reads_each_getter_once_per_refresh(interface):
+    """The real page, all rows drawn: ten playback updates call each
+    setting's getter at most once each (it was about once per row each)."""
+    from PySide6.QtCore import QObject
+    ui, root, warnings = interface
+    page = root.findChild(QObject, "settingsPage")
+    root.setProperty("page", "settings")
+    settle(200)
+    model = ui.schema
+    counts = {}
+    for setting in model._settings:
+        if setting.get is None:
+            continue
+        original = setting.get
+
+        def wrapped(original=original, key=setting.key):
+            counts[key] = counts.get(key, 0) + 1
+            return original()
+        object.__setattr__(setting, "get", wrapped)
+    shown = [k for keys in model.layout.values() for k in keys]
+    assert page is not None and len(shown) >= 5
+    for _ in range(10):
+        ui.playback.changed.emit()
+        settle(20)
+    # Once per update, never once per row (the old code: about 14 per update,
+    # ~140 here). +2: another watched model may refresh once on its own meanwhile.
+    assert counts and max(counts.values()) <= 10 + 2
+    root.setProperty("page", "home")                  # off the page: the same, never more
+    settle(100)
+    counts.clear()
+    for _ in range(10):
+        ui.playback.changed.emit()
+        settle(20)
+    assert max(counts.values()) <= 10 + 2 and warnings == []

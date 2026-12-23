@@ -731,3 +731,80 @@ def test_desktop_env_without_a_usable_systemd_reports_no_desktop(tmp_path, run):
 def test_desktop_env_default_assumes_windows_can_open():
     assert base.desktop_env() == (None, True)
 
+
+
+def test_contain_children_is_a_no_op_off_windows():
+    from vizgui.platforms import base
+    assert base.contain_children() is False
+
+
+def test_windows_launch_detached_leaves_the_job_only_when_it_may():
+    from vizgui.platforms import windows
+    calls = []
+
+    def popen(args, **kw):
+        calls.append(kw["creationflags"])
+        if kw["creationflags"] & windows._CREATE_BREAKAWAY_FROM_JOB:
+            raise PermissionError("job forbids breakaway")
+        return "proc"
+    old = windows._JOB
+    try:
+        windows._JOB = None                                # no job of ours: never asks
+        assert windows.launch_detached(["vlc"], popen=popen) == "proc"
+        assert not calls[-1] & windows._CREATE_BREAKAWAY_FROM_JOB
+        windows._JOB = object()                            # ours: asks, falls back if refused
+        assert windows.launch_detached(["vlc"], popen=popen) == "proc"
+        assert calls[-2] & windows._CREATE_BREAKAWAY_FROM_JOB
+        assert not calls[-1] & windows._CREATE_BREAKAWAY_FROM_JOB
+    finally:
+        windows._JOB = old
+
+
+def test_windows_contain_children_reports_failure_without_raising():
+    from vizgui.platforms import windows
+
+    class K32:
+        class CreateJobObjectW:
+            restype = None
+
+            def __new__(cls, *a):
+                return 0                                   # creation fails
+    old = windows._JOB
+    try:
+        windows._JOB = None
+        assert windows.contain_children(kernel32=K32) is False and windows._JOB is None
+    finally:
+        windows._JOB = old
+
+
+def test_windows_contain_children_survives_any_ctypes_error():
+    """A ctypes ArgumentError (e.g. a 64-bit handle without argtypes) once
+    crashed the packaged app at startup; nothing from here may escape."""
+    import ctypes
+    from vizgui.platforms import windows
+
+    class Fn:
+        argtypes = restype = None
+
+        def __init__(self, result=1, error=None):
+            self.result, self.error = result, error
+
+        def __call__(self, *a):
+            if self.error:
+                raise self.error
+            return self.result
+
+    class K32:
+        CreateJobObjectW = Fn(result=1234)
+        SetInformationJobObject = Fn()
+        GetCurrentProcess = Fn(result=2 ** 64 - 1)
+        AssignProcessToJobObject = Fn(error=ctypes.ArgumentError("int too long to convert"))
+    old = windows._JOB
+    try:
+        windows._JOB = None
+        assert windows.contain_children(kernel32=K32) is False and windows._JOB is None
+        # argtypes are declared before any call
+        assert K32.AssignProcessToJobObject.argtypes is not None
+        assert K32.GetCurrentProcess.restype is not None
+    finally:
+        windows._JOB = old

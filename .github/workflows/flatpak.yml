@@ -50,7 +50,7 @@ jobs:
           # A PEP 440 pre-release (0.7.0b1, 0.7.0rc1, 0.7.0a1) is published as a
           # GitHub pre-release, never "latest": installed copies only follow
           # "latest", so nobody is offered it as an update.
-          if [[ "$v" =~ (a|b|rc)[0-9]+$ ]]; then pre=true; else pre=false; fi
+          if [[ "$v" =~ (a|b|rc|\.dev)[0-9]+$ ]]; then pre=true; else pre=false; fi
           echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

@@ -163,7 +163,32 @@ ColumnLayout {
                      enabled: !setup.scanning; onClicked: setup.scan() }
         PillButton { visible: !setup.hasVlc; text: "Play on this PC (VLC)"; outlined: true; pillHeight: 42
                      enabled: !setup.busy; onClicked: setup.addVlc() }
-        BusyIndicator { running: setup.scanning || setup.busy; visible: running; implicitWidth: 30; implicitHeight: 30 }
+        BusyIndicator { running: setup.scanning || setup.busy || setup.checking; visible: running
+                        implicitWidth: 30; implicitHeight: 30 }
+        Item { Layout.fillWidth: true }
+    }
+
+    // When a scan can't see the TV (some VMs and Wi-Fi networks block it),
+    // it can still be added by its IP address.
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 10
+        Field {
+            id: addressField
+            objectName: "tvAddressField"
+            Layout.fillWidth: true
+            Layout.maximumWidth: 320
+            placeholderText: "TV's IP address, like 192.168.1.20"
+            enabled: !setup.checking
+            onAccepted: if (text.trim() !== "") setup.addByAddress(text)
+        }
+        PillButton {
+            objectName: "tvAddressAdd"
+            text: setup.checking ? "Checking…" : "Add by address"
+            outlined: true; pillHeight: 40
+            enabled: addressField.text.trim() !== "" && !setup.checking && !setup.busy
+            onClicked: setup.addByAddress(addressField.text)
+        }
         Item { Layout.fillWidth: true }
     }
     Text { textFormat: Text.PlainText;

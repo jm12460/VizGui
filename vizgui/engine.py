@@ -153,6 +153,7 @@ class Engine:
         self._tv_text = ""               # SmartCast status line for the pill
         self._message = None             # transient now-playing message (error/result)
         self._display_title = ""         # now-playing title while a file is playing
+        self._unknown_stream_logged = False   # "transcode source unknown" said for this stream
 
     def _supports(self, capability):
         caps = getattr(self.active, "capabilities", None)
@@ -358,9 +359,13 @@ class Engine:
         media_file = st.get("file", "")
         m = history.recover_match(media_file, history.current(), history.recent())
         if not m:
-            if media_file == "pipe_output":
+            # Polled every few seconds: say it once per stream (reset when the
+            # receiver goes idle), not on every poll.
+            if media_file == "pipe_output" and not self._unknown_stream_logged:
+                self._unknown_stream_logged = True
                 log.warning("active transcode source unknown; refusing to guess from history")
             return
+        self._unknown_stream_logged = False
         self._now_path = m["path"]
         self.now_title = m["title"]
         self._resume_base = m["resume_base"]
@@ -1037,6 +1042,7 @@ class Engine:
             self._changed()
             return
         if st.get("idle"):
+            self._unknown_stream_logged = False   # the next unknown stream is a new one
             # our process still starting, or mid-launch -> transient, keep state
             if self._casting or st.get("busy"):
                 self._receiver_idle = False

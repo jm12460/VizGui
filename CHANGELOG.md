@@ -17,6 +17,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   phones and every computer. The server's own VLC is now named after its
   computer ("VLC on cachyos") instead of "VLC (this PC)", which meant the
   wrong PC from another computer. Not offered on the server's own computer.
+- **A frozen window leaves a trace:** if the window stops responding for 5
+  seconds, every thread's stack is written to `ui-stalls.log` in the logs
+  folder every 5 seconds until it recovers, with how much CPU time VizGui
+  used meanwhile (file names and line numbers only, never values). The log
+  also records which graphics API and adapter draw the window (a real GPU,
+  or software rendering), when windows
+  are shown and first drawn, and how long each setup step takes.
 - **Show and movie details from your own files, no TMDB key needed:** the
   library reads the `.nfo` files Kodi, Jellyfin, Emby, Sonarr and Radarr write
   (`tvshow.nfo`, `movie.nfo`, `<video name>.nfo`) for titles, years,
@@ -27,8 +34,36 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Episode descriptions** on the show page and the phone's show page (from
   an `.nfo` file or TMDB): two lines on each episode, and clicking the
   episode on the desktop shows all of it.
+- **Add a TV by its IP address** (Settings → TVs and first-run setup; classic
+  window: Setup → Playback targets → Add by address…), for networks where a
+  scan can't see the TV. VizGui checks that a Cast device answers there and
+  asks it for its name first, and saves it like a scanned TV, so remote
+  pairing works.
 
 ### Fixed
+- **Settings cost CPU all the time, even when closed:** every row rebuilt
+  every other row on each read, and they were rebuilt on every playback
+  update. Rows are now built once per change and redrawn only when one
+  really changed.
+- **The window froze for up to 20 seconds at startup on Windows** while the
+  phone remote's server started: Python's web server looked up this
+  computer's full network name, which VizGui never uses.
+- **VizGui kept checking a VLC that isn't installed** every few seconds when
+  VLC was the selected target on Windows, each check taking about 2 seconds.
+- **Updating VizGui while it runs** (Windows): the installer now closes a
+  VizGui or go-chromecast that doesn't respond, instead of stopping at
+  Abort/Retry/Ignore, and go-chromecast and ffmpeg always end with VizGui,
+  even when it's forced closed. VLC still keeps playing.
+- **"active transcode source unknown" filled the log**, once every few
+  seconds while the TV played a stream another computer started. It's now
+  logged once per stream.
+- **TVs weren't found from some networks**, such as a Windows VM on a
+  macvtap adapter, where the TV's multicast replies never arrive. When
+  go-chromecast finds nothing, VizGui now asks each network adapter again
+  for direct (unicast) replies.
+- **"No Cast devices found" named the wrong button** in the new interface
+  ("Scan for Cast devices" instead of **Find TVs**), and now also points to
+  Add by address.
 - **A TV added after "VLC (this PC)" stayed inactive** even where VLC isn't
   installed. VizGui now starts on the first target that can work on this
   computer.

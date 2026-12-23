@@ -58,13 +58,16 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 MISSING, TIMEOUT, FAILED = "missing", "timeout", "failed"
 
 
-def discover(timeout=SCAN_TIMEOUT):
+def discover(timeout=SCAN_TIMEOUT, fallback=None):
     """Look for Cast devices with `go-chromecast ls`.
 
     -> {"devices": [{name, addr, cast_port, uuid}], "error": None | MISSING |
     TIMEOUT | FAILED, "message": plain-English text for the user ("" when the
     scan ran fine)}. "Nothing found" is not an error: go-chromecast exits 0
     then, and only a broken discovery exits non-zero.
+
+    When go-chromecast runs fine but finds nothing, the unicast-reply query in
+    mdns.py is tried (``fallback`` replaces it in tests).
     """
     try:
         r = subprocess.run([GC, "ls"], capture_output=True, text=True, timeout=timeout,
@@ -87,8 +90,25 @@ def discover(timeout=SCAN_TIMEOUT):
         return _scan_error(FAILED, "The search for Cast devices failed"
                                    + (f" ({detail})" if detail else "") + ". Check that this "
                                    "computer is connected to your home network, then scan again.")
+    if not devices:
+        devices = _unicast_fallback(fallback)
     remember_discovered(devices)
     return {"devices": devices, "error": None, "message": ""}
+
+
+def _unicast_fallback(ask=None):
+    """go-chromecast found nothing: ask again for unicast replies (mdns.py),
+    which get through where multicast replies don't. Never raises."""
+    try:
+        if ask is None:
+            from .mdns import ask
+        devices = ask()
+    except Exception as exc:                    # noqa: BLE001 - a fallback must not break a scan
+        log.warning("cast scan: unicast fallback failed: %s", exc)
+        return []
+    if devices:
+        log.info("cast scan: go-chromecast found nothing; unicast mDNS found %d", len(devices))
+    return devices
 
 
 def _scan_error(kind, message):
@@ -123,3 +143,57 @@ def _parse_devices(out):
 def scan_cast_devices(timeout=SCAN_TIMEOUT):
     """Just the devices of discover() (an empty list when the scan failed)."""
     return discover(timeout)["devices"]
+
+
+# ── adding a TV by its address ─────────────────────────────────────────────
+
+ADDRESS_HELP = "Enter the TV's IP address, like 192.168.1.20 (or 192.168.1.20:8009)."
+
+
+def parse_tv_address(text):
+    """(ip, port) from "192.168.1.20" or "192.168.1.20:8009", or raise
+    ValueError with a message for the user. IPv4 only, as Cast discovery is."""
+    import ipaddress
+    text = (text or "").strip()
+    host, sep, port = text.rpartition(":") if text.count(":") == 1 else (text, "", "")
+    try:
+        ip = ipaddress.IPv4Address(host)
+    except ValueError:
+        raise ValueError(ADDRESS_HELP) from None
+    if ip.is_loopback or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
+        raise ValueError(f"{ip} isn't a TV's address. " + ADDRESS_HELP)
+    if sep:
+        if not port.isdigit() or not 0 < int(port) < 65536:
+            raise ValueError("The port must be a number from 1 to 65535.")
+        return str(ip), port
+    return str(ip), "8009"
+
+
+def probe_tv(text, connect=None, ask_host=None, timeout=3):
+    """Check that a Cast device answers at a typed address before it's saved.
+    -> {"ok": True, "device": {name, addr, cast_port, uuid}} or
+    {"ok": False, "error": text}. The name and id come from the device itself
+    (a direct mDNS query) when it says; otherwise "TV at <address>".
+    Blocking: run it off the UI thread."""
+    import socket
+    try:
+        ip, port = parse_tv_address(text)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    try:
+        (connect or socket.create_connection)((ip, int(port)), timeout=timeout).close()
+    except OSError:
+        return {"ok": False, "error": f"Nothing answered at {ip}:{port}. Check that the TV is "
+                                      "on and the address is right."}
+    named = []
+    try:
+        if ask_host is None:
+            from .mdns import ask_host
+        named = ask_host(ip)
+    except Exception as exc:                    # noqa: BLE001 - the name is optional
+        log.info("cast add: couldn't ask %s for its name: %s", ip, exc)
+    found = named[0] if named else {}
+    device = {"name": found.get("name") or f"TV at {ip}", "addr": ip, "cast_port": port,
+              "uuid": found.get("uuid") or ""}
+    remember_discovered([device])
+    return {"ok": True, "device": device}

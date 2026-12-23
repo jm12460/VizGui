@@ -781,6 +781,66 @@ def test_refresh_never_reports_done_beside_the_old_results(tmp_path):
     assert result["shows"] == [] or result["scanning"] is True
 
 
+# ── Settings rows are built once per refresh (getter counts) ──────────────
+
+def _counted_settings(n, state):
+    """n settings whose getters, details and button checks count their calls."""
+    from vizgui.qmlbridge.schema import Button, Setting
+    calls = {"get": 0, "detail": 0, "when": 0, "button": 0}
+
+    def counted(kind, value):
+        def fn():
+            calls[kind] += 1
+            return value() if callable(value) else value
+        return fn
+    settings = [Setting(f"s.{i}", "s", f"Row {i}", counted("detail", lambda i=i: f"detail {i}"),
+                        get=counted("get", lambda i=i: state.get(i, False)),
+                        set=lambda v, i=i: state.__setitem__(i, v),
+                        when=counted("when", True),
+                        buttons=(Button("Go", lambda: None, when=counted("button", True)),))
+                for i in range(n)]
+    return settings, calls
+
+
+def test_settings_rows_are_built_once_however_often_theyre_read():
+    from PySide6.QtCore import QObject, Signal
+    from vizgui.qmlbridge.schema import SchemaModel
+
+    class Source(QObject):
+        changed = Signal()
+    source, state = Source(), {}
+    settings, calls = _counted_settings(14, state)
+    model = SchemaModel(settings, watch=(source.changed,))
+    assert calls == {"get": 14, "detail": 14, "when": 14, "button": 14}
+    for _ in range(50):
+        for i in range(14):
+            assert model.rows[f"s.{i}"]["title"] == f"Row {i}"
+    assert calls == {"get": 14, "detail": 14, "when": 14, "button": 14}   # reads are free
+
+
+def test_a_watched_signal_that_changes_nothing_redraws_nothing():
+    from PySide6.QtCore import QObject, Signal
+    from vizgui.qmlbridge.schema import SchemaModel
+
+    class Source(QObject):
+        changed = Signal()
+    source, state = Source(), {}
+    settings, calls = _counted_settings(14, state)
+    model = SchemaModel(settings, watch=(source.changed,))
+    emitted, layouts = [], []
+    model.changed.connect(lambda: emitted.append(1))
+    model.layoutChanged.connect(lambda: layouts.append(1))
+    for _ in range(10):                           # e.g. ten TV status updates
+        source.changed.emit()
+    assert emitted == [] and layouts == []
+    assert calls["get"] == 14 + 10 * 14           # one pass per signal, not one per row read
+    state[3] = True                               # something a row shows changes...
+    source.changed.emit()
+    assert emitted == [1] and model.rows["s.3"]["value"] is True and layouts == []
+    model.setValue("s.5", True)                   # ...or the user changes one
+    assert emitted == [1, 1] and model.rows["s.5"]["value"] is True
+
+
 def test_smartcast_status_tells_a_refused_key_from_a_silent_tv(monkeypatch):
     import urllib.error
     from vizgui import smartcast
