@@ -7,6 +7,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Continue on the new screen:** pick another TV or player while something
+  is playing and a banner offers to continue it there, from the same place
+  (the old one is paused). One press moves it; "Not now" leaves it.
 - **Watch the server's library on any computer:** a desktop connected to a
   VizGui server on another computer gets **VLC on this PC** as a target. The
   file streams from the server (any format VLC plays) through a relay that
@@ -41,6 +44,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pairing works.
 
 ### Fixed
+- **Switching from VLC to another target left VLC playing,** unwatched and no
+  longer tracked, so the place saved was where you switched, not where you
+  stopped. VLC is now paused at the saved place (the server's VLC and "VLC
+  on this PC" alike).
+- **A refused TV key was logged every 5 seconds;** it's logged once per change.
 - **An update could restart the background server while a computer was
   watching from it** ("VLC on this PC"), since the server only knew about
   its own casts. A desktop playing from it now counts as playing for a

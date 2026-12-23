@@ -133,7 +133,7 @@ class LocalPlayer(QObject):
         self._played = self._played or state == "PLAYING"
         if self.request and self.request.get("state") == "starting":
             self.request = None
-        self.now = {"title": self.title, "pos": int(status.get("pos") or 0),
+        self.now = {"title": self.title, "path": self.path, "pos": int(status.get("pos") or 0),
                     "dur": int(status.get("dur") or 0), "state": state,
                     "live": False, "source_dur": int(status.get("dur") or 0)}
         if state == "PLAYING" and self._clock() - self._last_report >= REPORT_S:
@@ -215,11 +215,15 @@ class LocalPlayer(QObject):
         self._run(work, done)
 
     def leave(self):
-        """Another target was picked: stop watching VLC (it keeps playing on
-        its own) after saving the place."""
+        """Another target was picked: save the place and pause this VLC, so
+        it doesn't play on unwatched (VLC itself stays open)."""
+        was_playing = self.now.get("state") == "PLAYING"
         self._report(playing=False)
         self._timer.stop()
         self._seq += 1
+        if was_playing:
+            log.info("VLC on this PC: another target picked, pausing %s", self.title)
+            self._run(self._vlc.pause_only, lambda _: None)
 
     def close(self):
         self.leave()

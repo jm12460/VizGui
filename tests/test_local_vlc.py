@@ -173,6 +173,9 @@ class FakeVlc:
     def pause(self):
         self.calls.append("pause")
 
+    def pause_only(self):
+        self.calls.append("pause_only")
+
     def stop(self):
         self.calls.append("stop")
 
@@ -426,3 +429,46 @@ def test_display_backend_is_a_linux_choice(monkeypatch):
     assert "QT_QPA_PLATFORM" not in os.environ
     from vizgui.qmlbridge import settings_rows
     assert settings_rows._linux_backend() is False
+
+
+# ── switching away from VLC pauses it ─────────────────────────────────────
+
+def test_picking_another_target_pauses_vlc_on_this_pc():
+    b, controller, local = backend()
+    b.command("target", index=2)
+    b.command("cast", path="/media/e04.mkv", resume=0)
+    local._vlc.state = {"idle": False, "state": "PLAYING", "pos": 820, "dur": 3466}
+    local.poll()
+    b.command("target", index=0)                            # the TV
+    assert "pause_only" in local._vlc.calls
+    assert local._client.commands[-1] == ("progress", {"path": "/media/e04.mkv", "pos": 820,
+                                                       "dur": 3466, "title": "e04.mkv", "playing": False})
+
+
+def test_picking_another_target_pauses_the_servers_vlc(monkeypatch):
+    e = E.Engine(run_async=E.run_sync)
+    vlc = FakeVlc()
+    e.targets = {"vlc": vlc, "cast": FakeVlc()}
+    targets = [{"type": "vlc", "name": "VLC (this PC)"}, {"type": "cast", "name": "TV", "addr": "192.0.2.21"}]
+    remembered = []
+    monkeypatch.setattr(e, "remember", lambda: remembered.append(True))
+    monkeypatch.setattr(E.config, "set_active_cast", lambda t: None)
+    with mock.patch.object(E.config, "CFG", {"targets": targets}):
+        e.target_index, e.target, e.active = 0, "vlc", vlc
+        e._np_state = "PLAYING"
+        e.set_target_index(1)
+        assert vlc.calls == ["pause_only"] and remembered == [True]
+        e.target_index, e.target, e.active = 0, "vlc", vlc
+        e._np_state = "PAUSED"                              # already paused: left alone
+        vlc.calls.clear()
+        e.set_target_index(1)
+        assert vlc.calls == []
+
+
+def test_a_refused_tv_key_is_logged_once_not_every_poll(caplog):
+    import logging
+    e = E.Engine(run_async=E.run_sync)
+    with caplog.at_level(logging.INFO):
+        for _ in range(10):
+            e._tv_done({"error": "HTTP Error 403: Forbidden", "reason": "auth"})
+    assert caplog.text.count("SmartCast status") == 1

@@ -201,3 +201,64 @@ def test_chapters_jump():
     assert [c["label"] for c in playback.chapters] == ["0:00  Opening", "12:34  Act 2"]
     playback.jumpTo(754)
     assert backend.sent == [("jump", {"secs": 754})]
+
+
+# ── continue on the newly picked target ───────────────────────────────────
+
+TARGETS = [{"name": "VLC on cachyos"}, {"name": "Basement Display (Cast)"}]
+EP4 = "/tank/media/TV/Dexter/Dexter (2006) - S01E04 - Let's Give the Boy a Hand.mkv"
+
+
+def status(index, title="", path="", pos=0, state=""):
+    return {"ok": True, "target_index": index, "targets": TARGETS,
+            "now": {"title": title, "path": path, "pos": pos, "state": state}}
+
+
+def test_switching_target_while_playing_offers_to_continue_there():
+    m, backend, _, _ = model()
+    backend.statusChanged.emit(status(0, "Dexter (2006) - S01E04.mkv", EP4, 815, "PLAYING"))
+    backend.statusChanged.emit(status(0, "Dexter (2006) - S01E04.mkv", EP4, 820, "PLAYING"))
+    backend.statusChanged.emit(status(1))                              # the TV picked
+    banner, actions = ids(m, "handoff")
+    assert banner["title"].endswith("on Basement Display (Cast)?") and "Dexter" in banner["title"]
+    assert banner["body"] == "From 13:40, where it was on VLC on cachyos."
+    assert actions == ["continue", "dismiss"]
+    m.act("handoff", "continue")
+    assert backend.sent[-1] == ("cast", {"path": EP4, "resume": 820})
+    assert not any(b["id"] == "handoff" for b in m.banners)
+
+
+def test_no_offer_without_playback_and_it_goes_when_something_plays():
+    m, backend, _, _ = model()
+    backend.statusChanged.emit(status(0))                              # nothing playing
+    backend.statusChanged.emit(status(1))
+    assert not any(b["id"] == "handoff" for b in m.banners)
+    backend.statusChanged.emit(status(1, "a.mkv", "/m/a.mkv", 30, "PAUSED"))
+    backend.statusChanged.emit(status(0))
+    assert any(b["id"] == "handoff" for b in m.banners)
+    backend.statusChanged.emit(status(0, "b.mkv", "/m/b.mkv", 5, "PLAYING"))   # played something else
+    assert not any(b["id"] == "handoff" for b in m.banners)
+
+
+def test_not_now_and_switching_again_drop_the_offer():
+    m, backend, _, _ = model()
+    backend.statusChanged.emit(status(0, "a.mkv", "/m/a.mkv", 100, "PLAYING"))
+    backend.statusChanged.emit(status(1))
+    m.act("handoff", "dismiss")
+    assert not any(b["id"] == "handoff" for b in m.banners) and m._handoff is None
+    backend.statusChanged.emit(status(1))
+    assert not any(b["id"] == "handoff" for b in m.banners)            # not offered again
+    backend.statusChanged.emit(status(1, "a.mkv", "/m/a.mkv", 100, "PLAYING"))
+    backend.statusChanged.emit(status(0))
+    assert ids(m, "handoff")[0]["title"].endswith("on VLC on cachyos?")
+    backend.statusChanged.emit(status(1))     # switched away again, nothing played on 0
+    assert not any(b["id"] == "handoff" for b in m.banners)
+
+
+def test_server_and_local_status_carry_the_playing_path():
+    from vizgui import engine as E
+    e = E.Engine(run_async=E.run_sync)
+    e._now_path, e.now_title = "/m/a.mkv", "a.mkv"
+    from unittest import mock
+    with mock.patch.object(E.config, "CFG", {"targets": []}):
+        assert e.web_status()["now"]["path"] == "/m/a.mkv"
