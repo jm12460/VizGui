@@ -10,8 +10,11 @@ Qt. It writes to a real file, never sys.stderr (None in the windowed Windows
 build). Only file names, functions and line numbers are written, never values,
 so no pairing codes or tokens can end up in the file.
 
-Once per stall: the dump doesn't repeat, and it is re-armed only when the loop
-runs again, which also adds a line saying how long it was stuck.
+While a stall lasts, stacks are written every STALL_S seconds (a 25 s stall
+leaves five samples, so it shows where the time went, not just where it
+started). When the loop runs again a line says how long it was stuck and how
+much CPU time the process used meanwhile: high means drawing or layout work,
+low means waiting.
 
 faulthandler has one such timer per process, so this is for the app only;
 the test suite uses its own (tests/conftest.py) and tests pass fakes here.
@@ -30,15 +33,16 @@ MAX_BYTES = 1_000_000          # then the file is kept as ui-stalls.log.1 and st
 
 class StallWatch:
     def __init__(self, path=PATH, stall_s=STALL_S, beat_ms=BEAT_MS, clock=time.monotonic,
-                 wall=time.localtime, arm=None, cancel=None):
+                 wall=time.localtime, arm=None, cancel=None, cpu=time.process_time):
         self.path, self.stall_s, self.beat_ms = path, stall_s, beat_ms
-        self._clock, self._wall = clock, wall
+        self._clock, self._wall, self._cpu = clock, wall, cpu
         self._arm_fn = arm or (lambda seconds, file: faulthandler.dump_traceback_later(
-            seconds, repeat=False, file=file, exit=False))
+            seconds, repeat=True, file=file, exit=False))
         self._cancel_fn = cancel or faulthandler.cancel_dump_traceback_later
         self._file = None
         self._timer = None
         self._last = None
+        self._last_cpu = 0.0
         self.stalls = 0
 
     def start(self, parent=None):
@@ -55,7 +59,7 @@ class StallWatch:
         self._timer.setInterval(self.beat_ms)
         self._timer.timeout.connect(self.beat)
         self._timer.start()
-        self._last = self._clock()
+        self._last, self._last_cpu = self._clock(), self._cpu()
         self._arm()
         return True
 
@@ -74,20 +78,22 @@ class StallWatch:
 
     def beat(self):
         """Runs on the interface thread whenever its event loop runs."""
-        now = self._clock()
+        now, cpu = self._clock(), self._cpu()
         gap = now - self._last if self._last is not None else 0
         if gap >= self.stall_s:
             self.stalls += 1
+            used = cpu - self._last_cpu
             when = time.strftime("%Y-%m-%d %H:%M:%S", self._wall())
             try:
-                self._file.write(f"--- {when}: the window was stuck for {gap:.0f} s; "
-                                 f"the stacks above were written after {self.stall_s} s ---\n\n")
+                self._file.write(f"--- {when}: the window was stuck for {gap:.1f} s; stacks above "
+                                 f"every {self.stall_s} s from {self.stall_s} s in; VizGui used "
+                                 f"{used:.1f} s of CPU meanwhile ---\n\n")
                 self._file.flush()
             except (OSError, ValueError):
                 pass
-            log.warning("The window was stuck for %.0f s; stacks are in %s", gap,
-                        os.path.basename(self.path))
-        self._last = now
+            log.warning("The window was stuck for %.1f s (%.1f s of CPU used); stacks are in %s",
+                        gap, used, os.path.basename(self.path))
+        self._last, self._last_cpu = now, cpu
         self._arm()
 
     def stop(self):

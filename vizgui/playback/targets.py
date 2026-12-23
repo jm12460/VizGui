@@ -469,6 +469,11 @@ class VlcTarget(PlaybackTarget):
         return self.mode == "mpris"
 
     def status(self):
+        if not self._own() and not platforms.supports_mpris() and not platforms.has_vlc():
+            # No VLC to ask (Windows, macOS; Linux can follow a hand-opened
+            # VLC over MPRIS, e.g. a Flatpak one): on Windows each refused
+            # connection to VLC's port ties up a worker for about 2 s, every poll.
+            return {"idle": True, "busy": False}
         if self._own():
             s = vlc_status()                 # our VLC -> trust HTTP; don't flip to MPRIS
             if "error" in s:

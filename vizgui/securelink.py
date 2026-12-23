@@ -443,14 +443,14 @@ class PendingExchanges:
 def start_secure_server(handler_class, win, port, directory, bind="0.0.0.0"):
     """TLS twin of the phone web server (same handler, marked secure).
     The TLS handshake runs on the request thread, not the accept loop."""
-    from http.server import ThreadingHTTPServer
+    from .httpbase import QuickBindHTTPServer
 
     cert_path, key_path = ensure_certificate(directory)
     ctx = server_context(cert_path, key_path)
     with open(cert_path, "rb") as f:
         der = ssl.PEM_cert_to_DER_cert(f.read().decode())
 
-    class SecureServer(ThreadingHTTPServer):
+    class SecureServer(QuickBindHTTPServer):
         daemon_threads = True
 
         def finish_request(self, request, client_address):

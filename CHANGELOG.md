@@ -9,7 +9,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 - **A frozen window leaves a trace:** if the window stops responding for 5
   seconds, every thread's stack is written to `ui-stalls.log` in the logs
-  folder (file names and line numbers only, never values).
+  folder every 5 seconds until it recovers, with how much CPU time VizGui
+  used meanwhile (file names and line numbers only, never values). The log
+  also records which graphics API and adapter draw the window, when windows
+  are shown and first drawn, and how long each setup step takes.
 - **Show and movie details from your own files, no TMDB key needed:** the
   library reads the `.nfo` files Kodi, Jellyfin, Emby, Sonarr and Radarr write
   (`tvshow.nfo`, `movie.nfo`, `<video name>.nfo`) for titles, years,
@@ -27,6 +30,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pairing works.
 
 ### Fixed
+- **The window froze for up to 20 seconds at startup on Windows** while the
+  phone remote's server started: Python's web server looked up this
+  computer's full network name, which VizGui never uses.
+- **VizGui kept checking a VLC that isn't installed** every few seconds when
+  VLC was the selected target on Windows, each check taking about 2 seconds.
 - **Updating VizGui while it runs** (Windows): the installer now closes a
   VizGui or go-chromecast that doesn't respond, instead of stopping at
   Abort/Retry/Ignore, and go-chromecast and ffmpeg always end with VizGui,

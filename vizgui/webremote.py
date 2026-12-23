@@ -11,7 +11,7 @@ import socket
 import threading
 import time
 import urllib.parse
-from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler
 
 from . import config
 from .server_identity import server_info, sessions_info
@@ -724,7 +724,8 @@ def start_secure_web_server(win, port, directory, bind="0.0.0.0"):
 
 
 def start_web_server(win, port):
-    httpd = ThreadingHTTPServer(("0.0.0.0", port), _WebHandler)
+    from .httpbase import QuickBindHTTPServer
+    httpd = QuickBindHTTPServer(("0.0.0.0", port), _WebHandler)
     httpd.win = win
     httpd.media_lock = threading.Lock()
     httpd.media_tickets = {}

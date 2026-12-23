@@ -17,11 +17,15 @@ def qapp():
 class Fakes:
     def __init__(self):
         self.now = 100.0
+        self.cpu_now = 3.0
         self.armed = []
         self.cancelled = 0
 
     def clock(self):
         return self.now
+
+    def cpu(self):
+        return self.cpu_now
 
     def arm(self, seconds, file):
         self.armed.append((seconds, file))
@@ -33,7 +37,7 @@ class Fakes:
 def watch(tmp_path, fakes):
     return stallwatch.StallWatch(path=str(tmp_path / "ui-stalls.log"), clock=fakes.clock,
                                  wall=lambda: time.localtime(0), arm=fakes.arm,
-                                 cancel=fakes.cancel)
+                                 cancel=fakes.cancel, cpu=fakes.cpu)
 
 
 def test_rearms_every_beat_and_notes_a_stall_once(tmp_path):
@@ -46,13 +50,15 @@ def test_rearms_every_beat_and_notes_a_stall_once(tmp_path):
     w.beat()                                            # a normal beat: no note
     assert w.stalls == 0 and len(fakes.armed) == 2
     fakes.now += 12                                     # the loop was stuck for 12 s
+    fakes.cpu_now += 9.5                                # ...mostly busy
     w.beat()
     fakes.now += 1
     w.beat()                                            # running again: nothing more
     assert w.stalls == 1 and len(fakes.armed) == 4
     w.stop()
     text = (tmp_path / "ui-stalls.log").read_text()
-    assert text.count("stuck for 12 s") == 1 and fakes.cancelled == 1
+    assert text.count("stuck for 12.0 s") == 1 and "used 9.5 s of CPU" in text
+    assert fakes.cancelled == 1
 
 
 def test_real_faulthandler_dump_has_every_thread_and_no_values(tmp_path):
@@ -96,3 +102,14 @@ def test_cant_open_log_leaves_the_app_alone(tmp_path):
 def test_off_in_tests_and_never_touches_the_suite_hang_guard(monkeypatch):
     assert os.environ.get("VIZGUI_NO_STALLWATCH")
     assert stallwatch.start(QApplication.instance()) is None
+
+
+def test_real_arm_repeats_while_stuck(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(stallwatch.faulthandler, "dump_traceback_later",
+                        lambda seconds, **kw: calls.append((seconds, kw)))
+    w = stallwatch.StallWatch(path=str(tmp_path / "ui-stalls.log"), cancel=lambda: None)
+    w.start()
+    w.stop()
+    (seconds, kw), = calls
+    assert seconds == stallwatch.STALL_S and kw["repeat"] is True and kw["exit"] is False

@@ -140,6 +140,19 @@ class QmlInterface(QObject):
     def _load_fonts(self):
         load_fonts(self.qml_dir)
 
+    def _watch_drawing(self, root):
+        """Log when the main window and the setup-flow window are shown and
+        first drawn, and the graphics API (for slow-window reports)."""
+        from PySide6.QtQuick import QQuickWindow
+        from .. import qtdiag
+        try:
+            qtdiag.watch_window(root, "main window", report_api=True)
+            flow_window = root.findChild(QQuickWindow, "flowWindow")
+            if flow_window is not None:
+                qtdiag.watch_window(flow_window, "setup window")
+        except Exception:                            # noqa: BLE001 - diagnostics only
+            log.exception("couldn't watch window drawing")
+
     def load(self):
         self._load_fonts()
         self.engine.warnings.connect(
@@ -148,6 +161,7 @@ class QmlInterface(QObject):
         if not self.engine.rootObjects():
             raise RuntimeError("The QML interface failed to load (see the log)")
         root = self.engine.rootObjects()[0]
+        self._watch_drawing(root)
         self._start_media_keys(root)
         self.backend.start()
         self.notices.start()

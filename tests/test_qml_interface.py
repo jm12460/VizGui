@@ -634,3 +634,17 @@ def test_first_run_offers_add_by_address_when_no_tv_is_found(tmp_path):
     settle()
     assert typed == ["192.0.2.40"] and ui.setup.status == "Nothing answered"
     assert warnings == []
+
+
+def test_setup_window_draw_timing_is_watched(interface, caplog):
+    import logging
+    from PySide6.QtQuick import QQuickWindow
+    ui, root, warnings = interface
+    flow_window = root.findChild(QQuickWindow, "flowWindow")
+    assert flow_window is not None                       # qtdiag can find it to time it
+    with caplog.at_level(logging.INFO):
+        flow_window.show()
+        settle(200)
+        flow_window.hide()
+        settle()
+    assert "setup window shown" in caplog.text and warnings == []
