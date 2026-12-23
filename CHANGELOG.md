@@ -41,6 +41,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pairing works.
 
 ### Fixed
+- **Resume started from 0:00 when VLC was already open:** VizGui reused it,
+  started the item at 0:00 and sent the seek a second later, which was lost
+  whenever the item took longer to open (a stream from a server). The start
+  position now goes with the item.
+- **Adding a TV from a connected desktop could make it vanish:** without the
+  server's admin code its settings couldn't be read, the scan offered TVs
+  the server already had, and Add hid the TV before a save that never
+  happened. The server's TVs are now listed (read-only) without the code,
+  Add asks for the code first and then adds the TV, a TV is marked added
+  only once it's saved, and pairing its remote keys is offered right after.
+  A failed save keeps its reason on screen.
 - **Pairing a Vizio TV on one computer broke the remote keys on another:**
   every VizGui paired under the same device name, and the TV keeps one key
   per name, so the newest pairing cancelled the others (the TV then

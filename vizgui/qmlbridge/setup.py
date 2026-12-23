@@ -7,7 +7,9 @@ Every change is saved at once (no separate Save step): to config.json in
 standalone mode, to the server's settings (setup_save, the same action the
 classic Setup window uses) when connected. A connected server's folders are
 qmlbridge.server_sources."""
+import logging
 import os
+import re
 from copy import deepcopy
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
@@ -16,7 +18,10 @@ from .. import tvremote
 from ..helpers import discovery_plan
 from ..qtasync import run_async
 from ..setupflows import airplay as airplay_flow
+from ..setupflows import server as server_flows
 from ..setupflows import shares, tvpairing
+
+log = logging.getLogger(__name__)
 
 KIND_LABELS = {"cast": "Cast", "vlc": "VLC", "dlna": "DLNA/UPnP", "airplay": "AirPlay"}
 
@@ -72,6 +77,7 @@ class SetupModel(QObject):
         self._scanning = False
         self._probe = probe                   # None: chromecast.probe_tv
         self._checking = False                # checking an address typed in "Add by address"
+        self._admin_needed = False            # connected: the server's settings need its admin code
 
     # ── state for QML ──────────────────────────────────────────────────────
 
@@ -81,6 +87,11 @@ class SetupModel(QObject):
     status = Property(str, lambda self: self._status, notify=changed)
     scanning = Property(bool, lambda self: self._scanning, notify=changed)
     checking = Property(bool, lambda self: self._checking, notify=changed)
+    # Connected without the server's settings (no admin code yet): its TVs are
+    # shown from its status, to play to, but not changed here.
+    readOnly = Property(bool, lambda self: self._backend.mode == "connected" and not self._loaded,
+                        notify=changed)
+    needsAdmin = Property(bool, lambda self: self._admin_needed, notify=changed)
     targets = Property("QVariantList", lambda self: [target_row(t) for t in self._targets],
                        notify=changed)
     sources = Property("QVariantList", lambda self: [source_row(s) for s in self._sources],
@@ -165,7 +176,8 @@ class SetupModel(QObject):
     # ── load and save ──────────────────────────────────────────────────────
 
     @Slot()
-    def load(self):
+    def load(self, then=None):
+        """``then()``: after the server's settings loaded (connected)."""
         if self._backend.mode != "connected":
             from .. import config
             self._targets = deepcopy(config.CFG.get("targets", []))
@@ -180,16 +192,47 @@ class SetupModel(QObject):
             self._busy = False
             if not isinstance(result, dict) or result.get("ok") is not True \
                     or not isinstance(result.get("targets"), list):
-                self._say("Couldn't load the server's settings: "
-                          + str((result or {}).get("error", "no answer")
-                                if isinstance(result, dict) else "no answer"))
+                error = str((result or {}).get("error", "no answer")
+                            if isinstance(result, dict) else "no answer")
+                log.warning("TVs: couldn't load the server's settings: %s", error)
+                client = getattr(getattr(self._backend, "controller", None), "client", None)
+                self._admin_needed = getattr(client, "needs_admin", False) is True
+                self._targets = self._status_targets()
+                self._say("To add or change this server's TVs, enter its admin code"
+                          if self._admin_needed else f"Couldn't load the server's settings: {error}")
                 return
             self._targets = result["targets"]
             self._server = (result.get("server"), result.get("revision"),
                             str(result.get("tmdb_key", "")), result.get("server_vlc") is True)
-            self._loaded = True
+            self._loaded, self._admin_needed = True, False
             self._say("")
+            if then is not None:
+                then()
         self._server_call("setup_get", loaded)
+
+    def _status_targets(self):
+        """The server's TVs as its status lists them (names, types,
+        addresses), for showing and for telling a scanned TV is already
+        there, when its settings can't be read."""
+        out = []
+        for t in (self._backend.status or {}).get("targets") or []:
+            if not isinstance(t, dict) or t.get("type") == "local_vlc":
+                continue
+            name = re.sub(r"( \((Cast|VLC|DLNA/UPnP|AIRPLAY|unavailable)\))+$", "",
+                          str(t.get("name") or ""))
+            out.append({"type": t.get("type") or "cast", "name": name,
+                        "addr": str(t.get("addr") or "")})
+        return out
+
+    @Slot()
+    def enterAdminCode(self, then=None):
+        """The admin-code step (the same flow as Settings → Server and
+        phone), then load the server's settings and run ``then()``."""
+        client = getattr(getattr(self._backend, "controller", None), "client", None)
+        if self._flows is None or client is None:
+            return
+        self._flows.start(f"Manage {client.host}", server_flows.admin_flow(client),
+                          lambda _: self.load(then))
 
     def _server_call(self, action, callback, **payload):
         controller = getattr(self._backend, "controller", None)
@@ -206,9 +249,10 @@ class SetupModel(QObject):
                 return {"ok": False, "error": str(exc) or "Server setup is unavailable"}
         self._run(work, callback)
 
-    def _commit(self, targets, done_text, sources=None):
+    def _commit(self, targets, done_text, sources=None, then=None):
         """Save ``targets`` (and, standalone, ``sources``); keep them only
-        once saved, so a failed save leaves the lists as they were."""
+        once saved, so a failed save leaves the lists as they were.
+        ``then()``: after it saved."""
         if self._backend.mode != "connected":
             from .. import config
             from ..config import save_config
@@ -229,8 +273,11 @@ class SetupModel(QObject):
             self._backend.refresh()
             self._say(done_text)
             self.saved.emit()
+            if then is not None:
+                then()
             return
         if self._server is None:
+            log.warning("TVs: not saved, the server's settings aren't loaded")
             self._say("The server's settings aren't loaded yet")
             return
         server, revision, tmdb_key, server_vlc = self._server
@@ -240,16 +287,20 @@ class SetupModel(QObject):
         def saved(result):
             self._busy = False
             if not isinstance(result, dict) or result.get("ok") is not True:
-                self._say("The server didn't save it: "
-                          + str((result or {}).get("error", "no answer")
-                                if isinstance(result, dict) else "no answer"))
-                self.load()                           # show what the server really has
+                error = str((result or {}).get("error", "no answer")
+                            if isinstance(result, dict) else "no answer")
+                log.warning("TVs: the server didn't save them: %s", error)
+                self._say("The server didn't save it: " + error)
+                # Show what the server really has, keeping the reason on screen.
+                self.load(lambda: self._say("The server didn't save it: " + error))
                 return
             self._targets = targets
             self._server = (server, result.get("revision", revision), tmdb_key, server_vlc)
             self._backend.refresh()
             self._say(done_text)
             self.saved.emit()
+            if then is not None:
+                then()
         self._server_call("setup_save", saved, revision=revision, targets=targets,
                           tmdb_key=tmdb_key, server_vlc=server_vlc)
 
@@ -296,8 +347,31 @@ class SetupModel(QObject):
                   "cast_port": d.get("cast_port") or "8009"}
         if d.get("uuid"):
             target["uuid"] = d["uuid"]
-        self._found[index] = dict(d, added=True)
-        self._commit(self._targets + [target], f"Added {d['name']}")
+        self._add_target(target)
+
+    def _add_target(self, target):
+        """Add a Cast TV: marked added in the scan only once it's saved, then
+        offered remote pairing. Connected without the admin code: that step
+        first, then the add."""
+        if self.readOnly:
+            if not self._admin_needed:
+                self._say("The server's settings aren't loaded yet")
+                return
+            self.enterAdminCode(lambda: self._add_target(target))
+            return
+        addr = target["addr"]
+        if any(t.get("type") == "cast" and t.get("addr") == addr for t in self._targets):
+            self._say(f"{target['name']} is already in your TVs")
+            return
+
+        def added():
+            self._found = [dict(d, added=True) if d.get("addr") == addr else d for d in self._found]
+            self.changed.emit()
+            at = next((n for n, t in enumerate(self._targets)
+                       if t.get("type") == "cast" and t.get("addr") == addr), -1)
+            if at >= 0:
+                self.pairRemote(at)          # offered: the window asks what kind of TV it is
+        self._commit(self._targets + [target], f"Added {target['name']}", then=added)
 
     @Slot(str)
     def addByAddress(self, text):
@@ -335,7 +409,7 @@ class SetupModel(QObject):
                       "cast_port": d.get("cast_port") or "8009"}
             if d.get("uuid"):
                 target["uuid"] = d["uuid"]
-            self._commit(self._targets + [target], f"Added {d['name']}")
+            self._add_target(target)
         self._run(lambda: probe(text), checked)
 
     @Slot()

@@ -92,17 +92,17 @@ ColumnLayout {
                         text: "Play here"; pillHeight: 38; onClicked: playback.selectTarget(tv.index)
                     }
                     PillButton {
-                        visible: tv.modelData.canPair && !tv.modelData.paired && !tv.renaming
+                        visible: tv.modelData.canPair && !tv.modelData.paired && !tv.renaming && !setup.readOnly
                         text: "Pair remote"; pillHeight: 38; enabled: !setup.busy && !flow.active
                         onClicked: setup.pairRemote(tv.index)
                     }
                     PillButton {
-                        visible: !list.compact && tv.modelData.paired && !tv.renaming
+                        visible: !list.compact && tv.modelData.paired && !tv.renaming && !setup.readOnly
                         text: "Unpair"; outlined: true; pillHeight: 38; enabled: !setup.busy
                         onClicked: setup.forgetRemote(tv.index)
                     }
                     PillButton {
-                        visible: !list.compact && !tv.renaming && !tv.confirmRemove
+                        visible: !list.compact && !tv.renaming && !tv.confirmRemove && !setup.readOnly
                         text: "Rename"; outlined: true; pillHeight: 38; enabled: !setup.busy
                         onClicked: { tv.renaming = true; nameField.forceActiveFocus(); nameField.selectAll() }
                     }
@@ -112,7 +112,7 @@ ColumnLayout {
                         onClicked: { setup.rename(tv.index, nameField.text); tv.renaming = false }
                     }
                     PillButton {
-                        visible: !list.compact && !tv.renaming
+                        visible: !list.compact && !tv.renaming && !setup.readOnly
                         text: tv.confirmRemove ? "Remove " + tv.modelData.name + "?" : "Remove"
                         outlined: !tv.confirmRemove; pillHeight: 38; enabled: !setup.busy
                         onClicked: tv.confirmRemove ? setup.remove(tv.index) : (tv.confirmRemove = true)
@@ -126,6 +126,19 @@ ColumnLayout {
 
             Rectangle { Layout.fillWidth: true; height: 1; color: Qt.rgba(1, 1, 1, 0.06) }
         }
+    }
+
+    // Connected without the server's admin code: its TVs are listed to play
+    // to; adding or changing one asks for the code first.
+    RowLayout {
+        visible: setup.needsAdmin
+        Layout.fillWidth: true
+        spacing: 12
+        Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap
+               text: "These are the server's TVs. To add or change one, enter the server's admin code (shown on the server computer under Settings → Server and phone)."
+               color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
+        PillButton { objectName: "tvsEnterAdminCode"; text: "Enter admin code"; outlined: true; pillHeight: 38
+                     enabled: !flow.active; onClicked: setup.enterAdminCode() }
     }
 
     Text { textFormat: Text.PlainText;
@@ -161,7 +174,7 @@ ColumnLayout {
         spacing: 10
         PillButton { text: setup.scanning ? "Looking…" : "Find TVs"; glyph: "search"; pillHeight: 42
                      enabled: !setup.scanning; onClicked: setup.scan() }
-        PillButton { visible: !setup.hasVlc; text: "Play on this PC (VLC)"; outlined: true; pillHeight: 42
+        PillButton { visible: !setup.hasVlc && !setup.readOnly; text: "Play on this PC (VLC)"; outlined: true; pillHeight: 42
                      enabled: !setup.busy; onClicked: setup.addVlc() }
         BusyIndicator { running: setup.scanning || setup.busy || setup.checking; visible: running
                         implicitWidth: 30; implicitHeight: 30 }
