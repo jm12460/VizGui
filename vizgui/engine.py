@@ -241,6 +241,14 @@ class Engine:
             self._cancel_playback_request("Playback start cancelled: target changed")
             if self.target == "airplay":
                 self.active.shutdown()
+            elif self.target == "vlc" and self._np_state == "PLAYING":
+                # VLC stays open when another target is picked; pause it at the
+                # saved place so it doesn't play on unwatched (and untracked).
+                self.remember()
+                pause = getattr(self.active, "pause_only", None)
+                if pause is not None:
+                    log.info("target changed: pausing VLC at %ss", self.playback_position())
+                    self._run(pause, lambda _: None)
         self.target_index = i
         self._apply_target(targets[i])
         log.info("target -> %s (%s)", self.target, targets[i].get("name"))
@@ -1302,10 +1310,10 @@ class Engine:
 
     def _tv_done(self, s):
         if "error" in s:
-            self._tv_text = self.TV_PROBLEMS.get(s.get("reason"),
-                                                 "TV: answered with an error")
-            if s.get("reason") != "unreachable":
-                log.info("SmartCast status: %s", s["error"])
+            text = self.TV_PROBLEMS.get(s.get("reason"), "TV: answered with an error")
+            if text != self._tv_text and s.get("reason") != "unreachable":
+                log.info("SmartCast status: %s", s["error"])   # once per change, not every poll
+            self._tv_text = text
         else:
             m = "  muted" if s["mute"] == "On" else ""
             self._tv_text = f"TV {s['power']}  ·  {s['input']}  ·  vol {s['vol']}{m}"
@@ -1442,6 +1450,7 @@ class Engine:
             # receiver reports only what it has buffered as "dur".
             # name: the title people read ("King of the Hill · S5 E5"), not the file's.
             "now": {"title": self.now_title or "", "name": _display(self.now_title),
+                    "path": self._now_path or "",
                     "pos": self.playback_position(),
                     "dur": self._np_dur, "state": self._np_state, "live": self.now_live,
                     "source_dur": self.source_duration()},
