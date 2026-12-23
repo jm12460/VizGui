@@ -28,6 +28,7 @@ class StatusFeed(QObject):
         self._events = []
         self._server = "ok"
         self._tv = "none"
+        self._tv_detail = ""
         self._media = "ok"
 
     def add(self, tone, text, now=None):
@@ -48,9 +49,11 @@ class StatusFeed(QObject):
         self._server = "ok" if ok else "error"
         self.changed.emit()
 
-    def set_tv(self, state):
-        """'ok' (answering), 'off' (configured, not answering) or 'none'."""
-        self._tv = state
+    def set_tv(self, state, detail=""):
+        """'ok' (answering), 'off' (configured, its check failed) or 'none'.
+        ``detail``: why, when it's 'off' (e.g. "TV: remote keys need pairing
+        again"), for the chip's tooltip and screen-reader name."""
+        self._tv, self._tv_detail = state, detail
         self.changed.emit()
 
     def set_media(self, problem):
@@ -69,6 +72,7 @@ class StatusFeed(QObject):
     latest = Property("QVariantMap", _latest, notify=changed)
     serverHealth = Property(str, lambda self: self._server, notify=changed)
     tvHealth = Property(str, lambda self: self._tv, notify=changed)
+    tvDetail = Property(str, lambda self: self._tv_detail, notify=changed)
     mediaHealth = Property(str, lambda self: self._media, notify=changed)
     allGood = Property(bool, lambda self: (self._server == "ok" and self._media == "ok"
                                            and self._tv in ("ok", "none")), notify=changed)

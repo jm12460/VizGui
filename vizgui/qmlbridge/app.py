@@ -26,10 +26,13 @@ QML_DIR = Path(__file__).resolve().parent.parent / "qml"
 
 
 def tv_health(status):
-    """'none' (no TV remote set up), 'off' (not answering) or 'ok'."""
+    """'none' (no TV remote set up), 'off' (its status check failed: see the
+    status's "tv" text for why) or 'ok'."""
     if not status.get("tv_keys", bool(status.get("tv"))):
         return "none"
-    return "off" if "unreachable" in (status.get("tv") or "").lower() else "ok"
+    if "tv_problem" in status:
+        return "off" if status["tv_problem"] else "ok"
+    return "off" if "unreachable" in (status.get("tv") or "").lower() else "ok"  # older servers
 
 
 def load_fonts(qml_dir=QML_DIR):
@@ -111,7 +114,8 @@ class QmlInterface(QObject):
 
         backend.message.connect(self.status.add)
         backend.connectionChanged.connect(self.status.set_server)
-        backend.statusChanged.connect(lambda s: self.status.set_tv(tv_health(s)))
+        backend.statusChanged.connect(lambda s: self.status.set_tv(
+            tv_health(s), (s.get("tv") or "") if tv_health(s) == "off" else ""))
         self.library.problem.connect(lambda text: self.status.add("warn", text))
         self.library.renamed.connect(lambda text: self.status.add("ok", text))
         self.files.problem.connect(lambda text: self.status.add("warn", text))
