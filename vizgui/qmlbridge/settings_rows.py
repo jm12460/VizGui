@@ -63,12 +63,18 @@ def build(playback, state, settings, phone=None, setup=None, server=None):
                 kind="choice", keywords="wayland x11 xwayland xcb graphics",
                 options=tuple(o["label"] for o in settings.backendOptions),
                 get=lambda: settings.backendIndex, set=settings.setBackend,
-                buttons=(restart(lambda: settings.backendNeedsRestart),)),
+                buttons=(restart(lambda: settings.backendNeedsRestart),),
+                when=_linux_backend),
         Setting("about.updates", "about", "Tell me when a new version is out",
                 "Asks GitHub for the latest release once a day. Nothing about you or your setup is sent.",
                 keywords="update check github version",
                 get=lambda: settings.updateCheck, set=settings.setUpdateCheck),
     ]
+
+
+def _linux_backend():
+    from ..appearance import backend_choice_applies
+    return backend_choice_applies()
 
 
 def _startup():

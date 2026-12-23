@@ -41,6 +41,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pairing works.
 
 ### Fixed
+- **An update could restart the background server while a computer was
+  watching from it** ("VLC on this PC"), since the server only knew about
+  its own casts. A desktop playing from it now counts as playing for a
+  minute after each report, so the update leaves the server for later.
+- **Windows and macOS showed the Linux-only "Display backend" setting**
+  (native Wayland or X11). It's now only offered on Linux, and a saved
+  Linux choice is ignored elsewhere instead of stopping VizGui starting.
 - **Resume started from 0:00 when VLC was already open:** VizGui reused it,
   started the item at 0:00 and sent the seek a second later, which was lost
   whenever the item took longer to open (a stream from a server). The start

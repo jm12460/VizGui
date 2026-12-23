@@ -124,7 +124,7 @@ class LocalPlayer(QObject):
                 finished = dur > 0 and pos >= dur - END_SLACK
                 log.info("VLC on this PC: %s ended at %ss of %ss (%s)", self.title, pos, dur,
                          "finished" if finished else "VLC closed or stopped")
-                self._report(pos=dur if finished else pos, dur=dur, force=True)
+                self._report(pos=dur if finished else pos, dur=dur, force=True, playing=False)
                 if finished and self.auto_next:
                     self.step(1)
             self.changed.emit()
@@ -142,17 +142,21 @@ class LocalPlayer(QObject):
             self._report()                   # paused: keep the exact place
         self.changed.emit()
 
-    def _report(self, pos=None, dur=None, force=False):
-        """Tell the server where this item is (its history)."""
+    def _report(self, pos=None, dur=None, force=False, playing=None):
+        """Tell the server where this item is (its history), and whether it's
+        still playing (so the server doesn't restart under it)."""
         if not self.path or (not self.now and not force):
             return
         pos = int(self.now.get("pos") or 0) if pos is None else int(pos)
         dur = int(self.now.get("dur") or 0) if dur is None else int(dur)
+        if playing is None:
+            playing = self.now.get("state") == "PLAYING"
         self._last_report = self._clock()
         client, path, title = self._client, self.path, self.title
 
         def work():
-            return client.command("progress", path=path, pos=pos, dur=dur, title=title)
+            return client.command("progress", path=path, pos=pos, dur=dur, title=title,
+                                  playing=bool(playing))
 
         def done(result):
             ok = isinstance(result, dict) and result.get("ok")
@@ -175,7 +179,7 @@ class LocalPlayer(QObject):
         if call is None:
             return
         if action == "stop":
-            self._report(force=True)
+            self._report(force=True, playing=False)
         self._run(call, lambda _: self.poll())
 
     def seek_to(self, secs):
@@ -213,7 +217,7 @@ class LocalPlayer(QObject):
     def leave(self):
         """Another target was picked: stop watching VLC (it keeps playing on
         its own) after saving the place."""
-        self._report()
+        self._report(playing=False)
         self._timer.stop()
         self._seq += 1
 

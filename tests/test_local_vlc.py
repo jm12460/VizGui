@@ -227,7 +227,8 @@ def test_plays_a_server_file_through_the_relay_and_reports_progress():
     vlc.state = {"idle": False, "state": "PLAYING", "pos": 130, "dur": 1300}
     p.poll()
     assert p.now["title"] == "e01.mkv" and p.now["state"] == "PLAYING" and p.request is None
-    assert ("progress", {"path": "/media/e01.mkv", "pos": 130, "dur": 1300, "title": "e01.mkv"}) in client.commands
+    assert ("progress", {"path": "/media/e01.mkv", "pos": 130, "dur": 1300, "title": "e01.mkv",
+                         "playing": True}) in client.commands
     reports = len(client.commands)
     now[0] += 5
     p.poll()
@@ -249,7 +250,8 @@ def test_a_finished_episode_is_recorded_and_the_next_one_plays():
     p.poll()
     vlc.state = {"idle": True, "busy": False}
     p.poll()
-    assert ("progress", {"path": "/media/e01.mkv", "pos": 1300, "dur": 1300, "title": "e01.mkv"}) in client.commands
+    assert ("progress", {"path": "/media/e01.mkv", "pos": 1300, "dur": 1300, "title": "e01.mkv",
+                         "playing": False}) in client.commands
     assert ("neighbor", {"path": "/media/e01.mkv", "step": 1}) in client.commands
     assert p.path == "/media/e02.mkv" and len(vlc.started) == 2
 
@@ -263,7 +265,7 @@ def test_stopped_early_keeps_the_place_and_doesnt_skip_ahead():
     vlc.state = {"idle": True, "busy": False}
     p.poll()
     assert client.commands[-1] == ("progress", {"path": "/media/e01.mkv", "pos": 400, "dur": 1300,
-                                                "title": "e01.mkv"})
+                                                "title": "e01.mkv", "playing": False})
     assert not any(k == "neighbor" for k, _ in client.commands)
 
 
@@ -367,3 +369,60 @@ def test_picking_vlc_here_plays_here_and_the_rest_still_reaches_the_server():
     assert controller.sent[-1] == ("target", {"index": 0})
     b.command("cast", path="/media/e02.mkv", resume=0)
     assert controller.sent[-1] == ("cast", {"path": "/media/e02.mkv", "resume": 0})
+
+
+# ── a desktop playing from the server counts as playing ───────────────────
+
+def test_server_status_shows_a_desktop_playing_from_it(monkeypatch):
+    e = E.Engine(run_async=E.run_sync)
+    monkeypatch.setattr(E.history, "record", lambda *a: None)
+    monkeypatch.setattr(E, "web_path_ok", lambda p: p.startswith("/media/"))
+    clock = [100.0]
+    monkeypatch.setattr(E.time, "monotonic", lambda: clock[0])
+    report = {"path": "/media/e04.mkv", "pos": 900, "dur": 3000, "title": "e04.mkv"}
+    e.web_do("progress", dict(report, playing=True))
+    assert e.remote_playing() == {"title": "e04.mkv", "pos": 900, "dur": 3000}
+    with mock.patch.object(E.config, "CFG", {"targets": []}):
+        assert e.web_status()["remote_playing"]["title"] == "e04.mkv"
+    clock[0] += 61                                          # stopped reporting: not playing
+    assert e.remote_playing() is None
+    e.web_do("progress", dict(report, playing=True))
+    e.web_do("progress", dict(report, playing=False))       # paused, stopped or finished
+    assert e.remote_playing() is None
+
+
+def test_an_update_doesnt_restart_a_server_a_desktop_is_playing_from(monkeypatch):
+    from vizgui import service, updates
+    monkeypatch.setattr(service, "supported", lambda: True)
+    monkeypatch.setattr(service, "status", lambda: {"active": "active"})
+    restarted = []
+    monkeypatch.setattr(service, "control", lambda action: restarted.append(action) or (True, ""))
+
+    class Client:
+        def __init__(self, timeout=None):
+            pass
+
+        def connection_status(self):
+            return answer
+    import vizgui.server_client as sc
+    monkeypatch.setattr(sc, "ServerClient", Client)
+    answer = {"ok": True, "now": {"state": ""}, "remote_playing": {"title": "e04.mkv", "pos": 1, "dur": 2}}
+    assert "A computer is playing" in updates.restart_server_if_idle() and restarted == []
+    answer = {"ok": True, "now": {"state": ""}, "remote_playing": None}
+    assert updates.restart_server_if_idle() == "" and restarted == ["restart"]
+
+
+def test_display_backend_is_a_linux_choice(monkeypatch):
+    from vizgui import appearance
+    assert appearance.backend_choice_applies("linux") and appearance.backend_choice_applies("freebsd14")
+    assert not appearance.backend_choice_applies("win32")
+    assert not appearance.backend_choice_applies("darwin")
+    # A "xcb" saved on Windows (e.g. copied settings) must not reach Qt there.
+    monkeypatch.setattr(appearance, "load", lambda: ("system", "xcb"))
+    monkeypatch.setattr(appearance, "backend_choice_applies", lambda platform=None: False)
+    monkeypatch.delenv("QT_QPA_PLATFORM", raising=False)
+    appearance.apply_startup()
+    import os
+    assert "QT_QPA_PLATFORM" not in os.environ
+    from vizgui.qmlbridge import settings_rows
+    assert settings_rows._linux_backend() is False

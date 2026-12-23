@@ -43,6 +43,13 @@ def save(scale, backend):
         raise RuntimeError("Could not save appearance preferences")
 
 
+def backend_choice_applies(platform=None):
+    """The display backend (native Wayland or X11) is a Linux choice; on
+    Windows and macOS there's nothing to choose, so it isn't offered or used."""
+    import sys
+    return (platform or sys.platform).startswith(("linux", "freebsd", "openbsd", "netbsd"))
+
+
 def apply_startup():
     """Apply preferences before creating QApplication.
 
@@ -57,6 +64,8 @@ def apply_startup():
     # Saved desktop preferences override inherited Qt platform lists
     # such as "wayland;xcb". A VizGui-specific variable provides an
     # intentional per-launch escape hatch for troubleshooting.
+    if not backend_choice_applies():
+        return              # a saved "wayland"/"xcb" would stop Qt starting there
     override = os.environ.get("VIZGUI_QPA_PLATFORM")
     selected = override if override in ("wayland", "xcb") else backend
 
