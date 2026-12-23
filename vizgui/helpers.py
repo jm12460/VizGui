@@ -26,9 +26,11 @@ def fmt_time(s):
     return f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
 
 
-def discovery_plan(scan, targets):
+def discovery_plan(scan, targets, button="Scan for Cast devices", add_hint=""):
     """Decide what a Cast scan should do, given its results and the current targets.
-    Pure (no UI): returns (to_add, status_message).
+    Pure (no UI): returns (to_add, status_message). ``button`` is the scan
+    button's name in the window showing the message; ``add_hint`` says where
+    to add a TV by its address when the scan finds nothing.
 
     ``scan`` is chromecast.discover()'s result, a plain device list, or the
     {"error": text} run_async reports when the scan itself raised. A scan
@@ -54,17 +56,17 @@ def discovery_plan(scan, targets):
             return [], ""   # everything found is already a target
         return [], ("No Cast devices found. Make sure the TV or Chromecast is on and on "
                     "the same network as this computer (not a guest network), then click "
-                    "“Scan for Cast devices”.")
+                    f"“{button}”." + (f" {add_hint}" if add_hint else ""))
     if cast_addrs:
         names = ", ".join(f"{d['name']} ({d['addr']})" for d in new)
-        return [], f"Also on your network: {names} — use “Scan for Cast devices” to add."
+        return [], f"Also on your network: {names} — use “{button}” to add."
     if len(new) == 1:
         d = new[0]
         return [d], (f"✓ Found your TV: {d['name']}. Click Save to keep it. To use the "
                      "remote's power, input and menu keys too, select it and click "
                      "“Pair TV remote…”.")
     names = ", ".join(d["name"] for d in new)
-    return [], (f"Found {len(new)} Cast devices ({names}). Click “Scan for Cast devices” "
+    return [], (f"Found {len(new)} Cast devices ({names}). Click “{button}” "
                 "to add the one you want.")
 
 

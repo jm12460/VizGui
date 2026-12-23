@@ -17,8 +17,20 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Episode descriptions** on the show page and the phone's show page (from
   an `.nfo` file or TMDB): two lines on each episode, and clicking the
   episode on the desktop shows all of it.
+- **Add a TV by its IP address** (Settings → TVs and first-run setup; classic
+  window: Setup → Playback targets → Add by address…), for networks where a
+  scan can't see the TV. VizGui checks that a Cast device answers there and
+  asks it for its name first, and saves it like a scanned TV, so remote
+  pairing works.
 
 ### Fixed
+- **TVs weren't found from some networks**, such as a Windows VM on a
+  macvtap adapter, where the TV's multicast replies never arrive. When
+  go-chromecast finds nothing, VizGui now asks each network adapter again
+  for direct (unicast) replies.
+- **"No Cast devices found" named the wrong button** in the new interface
+  ("Scan for Cast devices" instead of **Find TVs**), and now also points to
+  Add by address.
 - **Messages still pointed at the classic Setup window**: the phone page's
   pairing and empty-library hints, the "TV remote keys need a paired TV",
   "PIN already used", "server identity changed", "no admin code yet" and

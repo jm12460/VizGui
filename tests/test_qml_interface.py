@@ -607,3 +607,30 @@ def test_episode_descriptions_show_two_lines_and_open_on_click(interface, monkey
     settle()
     assert text.property("maximumLineCount") > 2 and not text.property("truncated")
     assert warnings == []
+
+
+def test_first_run_offers_add_by_address_when_no_tv_is_found(tmp_path):
+    from PySide6.QtCore import QMetaObject, QObject
+    QApplication.instance() or QApplication([])
+    ui = QmlInterface(FakeBackend(), settings=QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat),
+                      first_run=True)
+    ui.setup._discover = lambda: {"devices": [], "error": None, "message": ""}
+    typed = []
+    ui.setup._probe = lambda text: typed.append(text) or {"ok": False, "error": "Nothing answered"}
+    warnings = []
+    ui.engine.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
+    root = ui.load()
+    settle(200)
+    root.findChild(QObject, "firstRun").setProperty("step", 1)    # scans by itself, finds nothing
+    settle(400)
+    assert "Add by address" in ui.setup.status
+    field = next(o for o in _items(root) if o.objectName() == "tvAddressField" and o.property("visible"))
+    add = next(o for o in _items(root) if o.objectName() == "tvAddressAdd" and o.property("visible"))
+    assert not add.property("enabled")                           # nothing typed yet
+    field.setProperty("text", "192.0.2.40")
+    settle()
+    assert add.property("enabled")
+    QMetaObject.invokeMethod(add, "click")
+    settle()
+    assert typed == ["192.0.2.40"] and ui.setup.status == "Nothing answered"
+    assert warnings == []

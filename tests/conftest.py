@@ -28,6 +28,18 @@ def _no_library_scan_cache(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_mdns_sockets(monkeypatch):
+    """The unicast mDNS fallback never sends a real query from a test (a scan
+    that finds nothing would otherwise ask the real network); tests of it
+    pass their own fake socket opener."""
+    from vizgui import mdns
+
+    def refuse(ip):
+        raise OSError("mDNS sockets are disabled in tests")
+    monkeypatch.setattr(mdns, "_open", refuse)
+
+
+@pytest.fixture(autouse=True)
 def _no_systemd(monkeypatch):
     """Setup's Server tab never queries the real user systemd in tests."""
     from vizgui import service

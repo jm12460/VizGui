@@ -240,6 +240,18 @@ Appearance), or `viz-gui --ui=classic` for one start.
   `sudo firewall-cmd --permanent --add-service=mdns && sudo firewall-cmd --reload`.
 - Then click **Find TVs** in Settings → TVs. The message says whether the
   scan failed, timed out, or found nothing.
+- If a scan finds nothing, VizGui asks again for direct replies, which get
+  through on some networks that block the usual ones. If the TV still isn't
+  found, type its IP address under **Add by address** (classic window: Setup
+  → Playback targets → **Add by address…**). The TV's network settings show
+  its address.
+- **In a virtual machine:** NAT networking (libvirt's `default` network,
+  VirtualBox's NAT) keeps the VM off your home network, so it can't see TVs.
+  Give the VM an adapter on the home network. A macvtap ("direct") adapter
+  can still drop the TV's replies: on the host,
+  `sudo ip link set dev macvtap0 allmulticast on` fixes it until the VM
+  restarts. A regular bridge (a `br0` holding the host's wired adapter) is
+  the lasting fix.
 
 **A NAS share won't open.**
 - **Test connection** (Settings → About → **Diagnostics**; classic window:
