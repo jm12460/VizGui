@@ -734,3 +734,48 @@ def test_a_working_setup_change_clears_an_old_warning_in_the_status_card():
     assert feed.latest["text"] == "no such source"
     feed.add("ok", "Added Videos")
     assert feed.latest == {}
+
+
+def test_library_model_checks_back_until_a_rescan_finishes():
+    """Refresh library: a rescan that's still running is asked about again,
+    so a removed show disappears without leaving the page."""
+    old = {"key": "a", "kind": "show", "title": "King of the hill", "next": None}
+    new = {"key": "b", "kind": "show", "title": "King of The Hill", "next": None}
+    answers = [{"ok": True, "continue": [], "movies": [], "shows": [old, new], "scanning": True},
+               {"ok": True, "continue": [], "movies": [], "shows": [new]}]
+
+    class Provider(SyncProvider):
+        def overview(self, refresh=False):
+            return answers.pop(0)
+    model = qlib.LibraryModel(Provider(), run=sync)
+    model.refresh()
+    assert len(model.shows) == 2 and model._rescan_poll.isActive()
+    model._rescan_poll.timeout.emit()                   # the check-back
+    assert [s["title"] for s in model.shows] == ["King of The Hill"]
+    assert not model._rescan_poll.isActive()
+
+
+def test_refresh_never_reports_done_beside_the_old_results(tmp_path):
+    """A rescan that finishes while the answer is being put together: the
+    answer either has the new results or says a scan is running."""
+    from vizgui import library as L
+    show = tmp_path / "TV" / "Old Show"
+    show.mkdir(parents=True)
+    for n in (1, 2):
+        (show / f"Old.Show.S01E0{n}.mkv").write_bytes(b"x")
+    jobs = []
+    lib = L.Library(sources=lambda: [{"path": str(tmp_path)}], resolve=lambda s: s["path"],
+                    load_history=dict, spawn=jobs.append)
+    assert [s["title"] for s in lib.overview()["shows"]] == ["Old Show"]   # first scan: right away
+    import shutil
+    shutil.rmtree(show)
+    real_status = lib.status
+
+    def status_after_scan():
+        # The background rescan runs to completion just as status is read.
+        while jobs:
+            jobs.pop()()
+        return real_status()
+    lib.status = status_after_scan
+    result = lib.overview(refresh=True)
+    assert result["shows"] == [] or result["scanning"] is True
