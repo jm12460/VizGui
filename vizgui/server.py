@@ -329,6 +329,7 @@ def main(argv=None):
         return
     if not config.CFG.get("web", {}).get("enabled", True):
         parser.error("Phone remote disabled in config.json; enable it first")
+    platforms.contain_children()          # Windows: casters end with the server
     _configure_dev_server_targets()
     targets = config.CFG.get("targets", [])
     if not any(_server_managed_target(t, TARGET_FACTORIES.get(t.get("type")))

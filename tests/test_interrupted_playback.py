@@ -336,3 +336,21 @@ def test_new_cast_cancels_a_pending_startup_reattach(recovery):
     assert e.active.start.call_count == starts and not any(
         getattr(f, "__name__", "") == "start" for f, _ in pending)
     assert e.web_status()["now"]["state"] == "PLAYING"
+
+
+def test_unknown_live_stream_is_logged_once_per_stream(recovery, monkeypatch, caplog):
+    """A live-converted stream this app didn't start (another computer's
+    server) is polled every few seconds: one warning, not one per poll."""
+    e, _, _ = recovery
+    monkeypatch.setattr(history, "recover_match", lambda *a: None)
+    e.target = "cast"
+    monkeypatch.setattr(e, "_other_sender", lambda st: False)
+    stream = {"idle": False, "busy": False, "state": "PLAYING", "file": "pipe_output",
+              "pos": 10, "dur": 0}
+    with caplog.at_level("WARNING"):
+        for _ in range(5):
+            e._poll_done(dict(stream))
+        assert caplog.text.count("transcode source unknown") == 1
+        e._poll_done({"idle": True, "busy": False})       # the TV goes idle
+        e._poll_done(dict(stream))                        # a new stream
+        assert caplog.text.count("transcode source unknown") == 2

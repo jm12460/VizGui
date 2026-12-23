@@ -213,3 +213,10 @@ def hw_encode_args():
     software libx264. ``upload_filter``, when present, is appended as the last
     step of the video filter chain (e.g. VAAPI's ``format=nv12,hwupload``)."""
     return None
+
+
+def contain_children():
+    """Make the processes this app starts end when it ends, however it ends.
+    Only Windows needs it (a forced close leaves children running there);
+    elsewhere a no-op. -> whether it took effect."""
+    return False

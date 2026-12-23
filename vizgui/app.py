@@ -57,6 +57,11 @@ def main():
     app = QApplication([])
     from .qtasync import collect_garbage_on_gui_thread
     collect_garbage_on_gui_thread(app)      # avoids a GIL / Qt-lock deadlock
+    from . import platforms, stallwatch
+    from .paths import log
+    platforms.contain_children()             # Windows: children end with VizGui
+    stallwatch.start(app)                    # a frozen window leaves stacks in ui-stalls.log
+    app.aboutToQuit.connect(lambda: log.info("VizGui closing normally"))
 
     # Identity shared by KDE taskbar, desktop launcher, and Qt windows.
     app.setApplicationName("vizgui")

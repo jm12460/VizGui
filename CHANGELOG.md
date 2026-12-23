@@ -7,6 +7,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **A frozen window leaves a trace:** if the window stops responding for 5
+  seconds, every thread's stack is written to `ui-stalls.log` in the logs
+  folder (file names and line numbers only, never values).
 - **Show and movie details from your own files, no TMDB key needed:** the
   library reads the `.nfo` files Kodi, Jellyfin, Emby, Sonarr and Radarr write
   (`tvshow.nfo`, `movie.nfo`, `<video name>.nfo`) for titles, years,
@@ -24,6 +27,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pairing works.
 
 ### Fixed
+- **Updating VizGui while it runs** (Windows): the installer now closes a
+  VizGui or go-chromecast that doesn't respond, instead of stopping at
+  Abort/Retry/Ignore, and go-chromecast and ffmpeg always end with VizGui,
+  even when it's forced closed. VLC still keeps playing.
+- **"active transcode source unknown" filled the log**, once every few
+  seconds while the TV played a stream another computer started. It's now
+  logged once per stream.
 - **TVs weren't found from some networks**, such as a Windows VM on a
   macvtap adapter, where the TV's multicast replies never arrive. When
   go-chromecast finds nothing, VizGui now asks each network adapter again

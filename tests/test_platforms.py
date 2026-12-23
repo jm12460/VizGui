@@ -731,3 +731,47 @@ def test_desktop_env_without_a_usable_systemd_reports_no_desktop(tmp_path, run):
 def test_desktop_env_default_assumes_windows_can_open():
     assert base.desktop_env() == (None, True)
 
+
+
+def test_contain_children_is_a_no_op_off_windows():
+    from vizgui.platforms import base
+    assert base.contain_children() is False
+
+
+def test_windows_launch_detached_leaves_the_job_only_when_it_may():
+    from vizgui.platforms import windows
+    calls = []
+
+    def popen(args, **kw):
+        calls.append(kw["creationflags"])
+        if kw["creationflags"] & windows._CREATE_BREAKAWAY_FROM_JOB:
+            raise PermissionError("job forbids breakaway")
+        return "proc"
+    old = windows._JOB
+    try:
+        windows._JOB = None                                # no job of ours: never asks
+        assert windows.launch_detached(["vlc"], popen=popen) == "proc"
+        assert not calls[-1] & windows._CREATE_BREAKAWAY_FROM_JOB
+        windows._JOB = object()                            # ours: asks, falls back if refused
+        assert windows.launch_detached(["vlc"], popen=popen) == "proc"
+        assert calls[-2] & windows._CREATE_BREAKAWAY_FROM_JOB
+        assert not calls[-1] & windows._CREATE_BREAKAWAY_FROM_JOB
+    finally:
+        windows._JOB = old
+
+
+def test_windows_contain_children_reports_failure_without_raising():
+    from vizgui.platforms import windows
+
+    class K32:
+        class CreateJobObjectW:
+            restype = None
+
+            def __new__(cls, *a):
+                return 0                                   # creation fails
+    old = windows._JOB
+    try:
+        windows._JOB = None
+        assert windows.contain_children(kernel32=K32) is False and windows._JOB is None
+    finally:
+        windows._JOB = old

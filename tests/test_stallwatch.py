@@ -1,0 +1,98 @@
+"""UI stall watchdog (vizgui/stallwatch.py) with a fake faulthandler timer and
+clock: the real timer is the test suite's own hang guard."""
+import os
+import time
+
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from vizgui import stallwatch
+
+
+@pytest.fixture(autouse=True)
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+class Fakes:
+    def __init__(self):
+        self.now = 100.0
+        self.armed = []
+        self.cancelled = 0
+
+    def clock(self):
+        return self.now
+
+    def arm(self, seconds, file):
+        self.armed.append((seconds, file))
+
+    def cancel(self):
+        self.cancelled += 1
+
+
+def watch(tmp_path, fakes):
+    return stallwatch.StallWatch(path=str(tmp_path / "ui-stalls.log"), clock=fakes.clock,
+                                 wall=lambda: time.localtime(0), arm=fakes.arm,
+                                 cancel=fakes.cancel)
+
+
+def test_rearms_every_beat_and_notes_a_stall_once(tmp_path):
+    fakes = Fakes()
+    w = watch(tmp_path, fakes)
+    assert w.start()
+    assert len(fakes.armed) == 1 and fakes.armed[0][0] == stallwatch.STALL_S
+    assert fakes.armed[0][1].name == str(tmp_path / "ui-stalls.log")   # a real file, not stderr
+    fakes.now += 1
+    w.beat()                                            # a normal beat: no note
+    assert w.stalls == 0 and len(fakes.armed) == 2
+    fakes.now += 12                                     # the loop was stuck for 12 s
+    w.beat()
+    fakes.now += 1
+    w.beat()                                            # running again: nothing more
+    assert w.stalls == 1 and len(fakes.armed) == 4
+    w.stop()
+    text = (tmp_path / "ui-stalls.log").read_text()
+    assert text.count("stuck for 12 s") == 1 and fakes.cancelled == 1
+
+
+def test_real_faulthandler_dump_has_every_thread_and_no_values(tmp_path):
+    """What faulthandler writes: stacks with names and lines, no variable values."""
+    import faulthandler
+    import threading
+    secret = "pin-4821-do-not-log"
+    path = tmp_path / "dump.txt"
+    stop = threading.Event()
+    t = threading.Thread(target=lambda: stop.wait(5), name="worker")
+    t.start()
+    with open(path, "w") as f:
+        faulthandler.dump_traceback(file=f, all_threads=True)
+    stop.set()
+    t.join()
+    text = path.read_text()
+    assert "test_real_faulthandler_dump_has_every_thread_and_no_values" in text
+    assert text.count("Thread 0x") + text.count("Current thread 0x") >= 2
+    assert secret not in text
+
+
+def test_large_log_is_rotated(tmp_path):
+    log = tmp_path / "ui-stalls.log"
+    log.write_text("x" * (stallwatch.MAX_BYTES + 1))
+    fakes = Fakes()
+    w = watch(tmp_path, fakes)
+    w.start()
+    w.stop()
+    assert (tmp_path / "ui-stalls.log.1").stat().st_size > stallwatch.MAX_BYTES
+    assert log.stat().st_size == 0
+
+
+def test_cant_open_log_leaves_the_app_alone(tmp_path):
+    fakes = Fakes()
+    w = stallwatch.StallWatch(path=str(tmp_path / "missing" / "ui-stalls.log"), arm=fakes.arm,
+                              cancel=fakes.cancel)
+    assert w.start() is False and fakes.armed == []
+    w.stop()
+
+
+def test_off_in_tests_and_never_touches_the_suite_hang_guard(monkeypatch):
+    assert os.environ.get("VIZGUI_NO_STALLWATCH")
+    assert stallwatch.start(QApplication.instance()) is None
