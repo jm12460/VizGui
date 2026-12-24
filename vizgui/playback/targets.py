@@ -345,6 +345,26 @@ class CastTarget(PlaybackTarget):
         return d
 
 
+def parked(player, path):
+    """Whether ``player`` still has ``path`` loaded, paused: a player left
+    for another screen may since have been closed, used or played on."""
+    st = player.status()
+    if not isinstance(st, dict) or st.get("idle") or st.get("state") != "PAUSED":
+        return False
+    has = st.get("path") or ""
+    return not has or os.path.normcase(os.path.normpath(has)) == os.path.normcase(
+        os.path.normpath(path))
+
+
+def seek_parked(player, path, pos):
+    """Move a paused player on to the newest place in ``path``."""
+    if not parked(player, path):
+        return False
+    log.info("paused player moved on to %ss, where it was watched to elsewhere", pos)
+    player.seek_to(int(pos))
+    return True
+
+
 class VlcTarget(PlaybackTarget):
     name = "VLC"
     capabilities = TargetCapabilities(

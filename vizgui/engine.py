@@ -37,6 +37,7 @@ from .webremote import web_path_ok
 from .playback import (TARGET_FACTORIES, CastTarget, VlcTarget, PlaybackTarget,
                        TargetCapabilities, UnavailableTarget)
 from .playback import media
+from .playback.targets import seek_parked
 
 
 def run_sync(fn, on_done=None):
@@ -157,6 +158,17 @@ class Engine:
         self._left = None                # what still plays on the TV we switched away from
         self._moving = None              # token of a "Continue here" still stopping that TV
         self._still_playing = ""         # the TV that couldn't be stopped for it
+        # Who may write a file's place: whoever last started it or took it
+        # further (see _record). The engine's own turn gets a new name each
+        # time it starts something.
+        self._writers = {}
+        self._starts = {}                # other computers: (last start's number, file)
+        self._turn = 0
+        self._writer = "server:0"
+        self._parked = None              # the item VLC here was paused at when left
+        self._awaiting = None            # [place a start asked for, since when]: see _settled
+        self._started_by = ()            # the computers whose session this playback is
+        self._played_for = {}            # computer -> last file played here for it
         self._handoff = None             # what a computer's own VLC was left at, to go on here
         self._remote_plays = {}          # each desktop player's "VLC on this PC" from here
 
@@ -256,21 +268,25 @@ class Engine:
                               if 0 <= self.target_index < len(targets) else {},
                               "content_id": self._receiver_content_id,
                               "handle": getattr(self.active, "handle", None),
+                              "writer": self._writer, "by": self._started_by,
                               "path": self._now_path, "title": self.now_title or "",
                               "base": self._resume_base, "live": self.now_live,
                               "dur": self.source_duration() or (0 if self.now_live else self._np_dur),
                               "media": self._media, "audio": self._audio, "sub": self._sub}
-            elif self.target == "vlc" and self._np_state == "PLAYING":
+            elif self.target == "vlc":
                 # VLC stays open when another target is picked; pause it at the
                 # saved place so it doesn't play on unwatched (and untracked).
+                self._park()
                 pause = getattr(self.active, "pause_only", None)
-                if pause is not None:
+                if pause is not None and self._np_state == "PLAYING":
                     log.info("target changed: pausing VLC at %ss", self.playback_position())
                     self._run(pause, lambda _: None)
             self._let_go()
+            self._started_by = ()
         self.target_index = i
         self._apply_target(targets[i])
         log.info("target -> %s (%s)", self.target, targets[i].get("name"))
+        self._back_to_parked()
         self.now_title = None
         self._changed()
         self.poll_cast()
@@ -295,6 +311,146 @@ class Engine:
         self._audio = None
         self._sub = None
         self._message = None
+        self._awaiting = None
+
+    # ── whose place counts ─────────────────────────────────────────────────
+
+    WRITERS_MAX = 200
+
+    def _record(self, path, pos, dur, title, writer=None):
+        """Save a place, unless it's an old one: a player paused when the
+        file was continued elsewhere still knows where it was, and says so
+        when it's closed, resumed or looked at. Only the file's current
+        writer may move its place back; anyone may take it further, and then
+        becomes the writer. -> saved?"""
+        writer = writer or self._writer
+        owner = self._writers.get(os.path.normcase(os.path.normpath(path)))
+        if owner not in (None, writer):
+            newest = history.place(path)
+            if newest is not None and pos < newest["pos"]:
+                return False
+        self._claim(path, writer)
+        history.record(path, pos, dur, title)
+        return True
+
+    def _claim(self, path, writer):
+        """``writer`` starts this file: from now on its place counts."""
+        key = os.path.normcase(os.path.normpath(path))
+        self._writers.pop(key, None)
+        self._writers[key] = writer
+        while len(self._writers) > self.WRITERS_MAX:
+            self._writers.pop(next(iter(self._writers)))
+
+    def _new_turn(self, path):
+        self._turn += 1
+        self._writer = f"server:{self._turn}"
+        self._claim(path, self._writer)
+        for player in self._started_by:
+            self._played_for[player] = path
+
+    def _moved_on(self, path, pos, writer=None):
+        """The newest place of ``path`` if it was watched elsewhere since a
+        player here was paused at ``pos``, or None."""
+        owner = self._writers.get(os.path.normcase(os.path.normpath(path)))
+        newest = history.place(path)
+        if (owner in (None, writer or self._writer) or newest is None or newest["finished"]
+                or abs(newest["pos"] - pos) <= 3):
+            return None
+        return newest["pos"]
+
+    # ── VLC here, paused when another screen was picked ────────────────────
+
+    def _park(self):
+        if self._now_path:
+            self._parked = {"path": self._now_path, "pos": self.playback_position(),
+                            "writer": self._writer, "by": self._started_by,
+                            "turn": self._turn, "hidden": False}
+
+    def _back_to_parked(self):
+        """VLC is picked again. If anything played since, what it was paused
+        at isn't where things are: it's not shown as current (going on from
+        the last screen is offered instead), and the same file is moved on to
+        its newest place, for whoever presses Play in VLC itself."""
+        parked = self._parked
+        if self.target != "vlc" or parked is None:
+            return
+        parked["hidden"] = parked["hidden"] or parked["turn"] != self._turn
+        self._move_parked_on()
+
+    def _move_parked_on(self, pos=None):
+        parked = self._parked
+        if pos is None:
+            pos = self._moved_on(parked["path"], parked["pos"], parked["writer"])
+        if pos is not None and abs(pos - parked["pos"]) > 3:
+            vlc, path = self.active, parked["path"]
+            self._run(lambda: seek_parked(vlc, path, pos), lambda _: None)
+
+    def _still_parked(self, st):
+        """VLC's answer is about an item kept hidden (see _back_to_parked)."""
+        parked = self._parked
+        if self.target != "vlc" or parked is None or self._now_path:
+            return False
+        same = not st.get("path") or _same_file(st["path"], parked["path"])
+        if parked["hidden"] and same and st.get("state") == "PAUSED":
+            return True
+        self._parked = None
+        if same:                                 # shown again, or played on in VLC
+            self._writer, self._started_by = parked["writer"], parked["by"]
+        return False
+
+    # ── a computer's own VLC ("VLC on this PC") ────────────────────────────
+
+    @staticmethod
+    def _player_id(p):
+        player = p.get("player") if isinstance(p, dict) else None
+        ok = (isinstance(player, str) and 0 < len(player) <= 64
+              and all(c.isalnum() or c in "-_" for c in player))
+        return player if ok else ""
+
+    def _arrive(self, p):
+        """A computer picked its own VLC. What it had this server play is
+        paused if that's VLC (a TV plays on: someone may be watching it).
+        Says what that was, and the newest place in the file the computer's
+        VLC was left at (``path``), so it doesn't go on from an old one."""
+        out, player = {"ok": True}, self._player_id(p)
+        if not player or self.playback_role == "observer":
+            return out
+        ours = bool(self._now_path) and player in self._started_by
+        if ours and self.target == "vlc" and self._np_state == "PLAYING":
+            log.info("a computer went on to its own VLC: pausing VLC at %ss",
+                     self.playback_position())
+            self.remember()
+            pause = getattr(self.active, "pause_only", None)
+            if pause is not None:
+                self._poll_generation += 1       # a poll already out still says PLAYING
+                self._np_state, self._np_playing = "PAUSED", False
+                self._run(pause, lambda _: self.poll_cast())
+                self._changed()
+        last = self._played_for.get(player)
+        if last:
+            out["last"] = {"path": last, "there": ours}
+        path = p.get("path")
+        if isinstance(path, str) and path and web_path_ok(path):
+            newest = history.place(path)
+            if newest is not None:
+                owner = self._writers.get(os.path.normcase(os.path.normpath(path))) or ""
+                out["place"] = dict(newest, yours=owner.startswith(f"player:{player}:"))
+        return out
+
+    def _starters(self, p, path):
+        """The computers this start is for: the one that asked, and the one
+        whose place is being continued."""
+        by, offer = {self._player_id(p)}, self._handoff
+        if offer is not None and _same_file(offer["path"], path):
+            by.add(offer["player"])
+        return tuple(sorted(by - {""}))
+
+    def _cast_for(self, by, path, resume):
+        before, self._started_by = self._started_by, by
+        if self.cast(path, resume):
+            return True
+        self._started_by = before
+        return False
 
     def _readopt(self, st):
         """Back on a TV that still plays what we left on it: track it again."""
@@ -306,12 +462,14 @@ class Engine:
             return
         self._now_path, self.now_title = left["path"], left["title"]
         self._resume_base = left["base"]
+        self._writer, self._started_by = left["writer"], left["by"]
+        self._turn += 1                          # this counts as playing since VLC was left
         self._media, self._audio, self._sub = left["media"], left["audio"], left["sub"]
         self._user_stopped = False
         history.set_current(left["path"], left["title"], left["base"])
         log.info("back on a TV still playing %s", left["title"])
 
-    def _move_here(self, path, resume, move_from):
+    def _move_here(self, path, resume, move_from, by=()):
         """"Continue here": stop the TV we left playing ``path`` and play on
         from the place it has reached by now. False when there is no such TV,
         or this target couldn't play it (then the TV isn't touched)."""
@@ -332,11 +490,11 @@ class Engine:
             pos = resume
             if st.get("stopped") and st.get("pos"):
                 pos = st["pos"] + (left["base"] if left["live"] or st.get("live") else 0)
-                history.record(path, pos, left["dur"], left["title"])
+                self._record(path, pos, left["dur"], left["title"], left["writer"])
             if self._moving is not token:
                 return                           # Stop, or something else picked, since
             self._moving = None
-            if self.cast(path, pos) and st.get("error"):
+            if self._cast_for(by, path, pos) and st.get("error"):
                 log.warning("couldn't stop %s: %s", name, st["error"])
                 self._still_playing = name
                 self._status(f"{name} didn't answer, so it may still be playing")
@@ -350,12 +508,21 @@ class Engine:
         """A computer switched here from its own VLC ("VLC on this PC"), which
         this server only hears about: keep its place, so every window can
         offer to go on from there."""
-        if not isinstance(left, dict) or self._now_path or self.playback_role == "observer":
+        if not isinstance(left, dict) or self.playback_role == "observer":
             return
         path, pos = left.get("path"), left.get("pos")
         if not isinstance(path, str) or type(pos) is not int or pos < 0 or not web_path_ok(path):
             return
+        if self.target == "vlc" and self._now_path and self._np_state == "PAUSED":
+            self._park()                         # VLC here was left behind
+            self._let_go()
+        if self._now_path:
+            return                               # something plays here
+        if self.target == "vlc" and self._parked is not None:
+            self._parked["hidden"] = True
+            self._move_parked_on(pos if _same_file(path, self._parked["path"]) else None)
         self._handoff = {"id": secrets.token_hex(8), "path": path, "pos": pos,
+                         "player": self._player_id(left),
                          "title": os.path.basename(path), "at": time.monotonic()}
         self._changed()
 
@@ -382,8 +549,8 @@ class Engine:
     def remember(self):
         """Record where the current file stopped. For a live stream the reported
         pos is relative to the resume point, so add the base."""
-        if self._cast_observer():
-            return
+        if self._cast_observer() or self._awaiting is not None:
+            return                       # (still opening at the place asked for)
         # Some receivers report position before duration. A known position is
         # sufficient for history, which supports an unknown duration (zero).
         if self._now_path and (self._np_dur > 0 or self.now_live or self._np_pos > 0):
@@ -393,9 +560,23 @@ class Engine:
             # Those values must not be used together to decide it finished;
             # the source file's probed length is absolute, so prefer it.
             duration = self.source_duration() or (0 if self.now_live else self._np_dur)
-            history.record(self._now_path, self._np_pos + base, duration,
-                           self.now_title or "")
+            self._record(self._now_path, self._np_pos + base, duration,
+                         self.now_title or "")
             self._last_save = time.time()
+
+    SETTLE_S = 20             # a start is given this long to reach the place asked for
+
+    def _settled(self):
+        """A player asked to start at 5:30 says 0:00 until it gets there.
+        Saving that would erase the place (see history.record)."""
+        if self._awaiting is None:
+            return
+        want, since = self._awaiting
+        if since is None and self._np_state == "PLAYING":
+            since = self._awaiting[1] = time.monotonic()
+        if (self.playback_position() >= want - 15
+                or (since is not None and time.monotonic() - since > self.SETTLE_S)):
+            self._awaiting = None
 
     EARLY_STOP_WINDOW = 30 * 60      # seconds
     EARLY_STOP_HINT = 2              # early stops within the window before the hint
@@ -563,6 +744,10 @@ class Engine:
         self.remember()                  # save position of the file we're leaving
         self._now_path = path
         self._resume_base = resume
+        if self.target == "vlc":
+            self._parked = None          # replaced there by this
+        self._awaiting = [int(resume), None] if resume else None
+        self._new_turn(path)
         # A new cast supersedes a session recovered at startup: don't later
         # "reattach" to it (that restarted this cast from its first seconds).
         self._recovered_cast_session = False
@@ -833,6 +1018,7 @@ class Engine:
         if not self._supports("seek"):
             return self._unsupported("seek")
         self._fallback_disallowed = True
+        self._awaiting = None
         secs = int(secs)
         if self.now_live and self._now_path:
             self.cast(self._now_path, secs, audio=self._audio, sub=self._sub)
@@ -914,6 +1100,14 @@ class Engine:
         self._fallback_disallowed = True
         if fn == self.stop:
             self._moving = None
+        if fn in (self.rewind, self.forward):
+            self._awaiting = None
+        if fn == self.playpause and self._np_state == "PAUSED" and self._now_path:
+            newest = self._moved_on(self._now_path, self.playback_position())
+            if newest is not None:
+                log.info("watched to %ss elsewhere since: going on from there", newest)
+                self.cast(self._now_path, newest, audio=self._audio, sub=self._sub)
+                return
         if (fn == self.stop and self._playback_request
                 and self._playback_request.get("state") in ("accepted", "starting")):
             # Invalidate a worker that may still be preparing a cast before
@@ -1226,6 +1420,8 @@ class Engine:
             self._changed()
             return
         self._receiver_idle = False
+        if self._still_parked(st):
+            return
         if self.target == "cast" and self._other_sender(st):
             self._show_other_sender(st)
             return
@@ -1243,7 +1439,9 @@ class Engine:
                 # path and position.
                 self.remember()
                 self._resume_base = 0
+                self._awaiting = None
                 self.now_title = os.path.basename(reported_path.rstrip(os.sep)) or reported_path
+                self._new_turn(reported_path)
             self._now_path = reported_path
         if self.target == "vlc":
             title = st.get("file") or self.now_title or "VLC"
@@ -1257,6 +1455,7 @@ class Engine:
         self._np_dur = st.get("dur", 0)
         self._np_state = st.get("state", "")
         self._np_playing = self._np_state in ("PLAYING", "")
+        self._settled()
         if type(st.get("pos")) is int and st["pos"] >= 0:
             self._receiver_confirmed_position = self.playback_position()
         if st.get("content_id") and self._np_state == "PLAYING" and not self._receiver_content_conflict:
@@ -1538,14 +1737,29 @@ class Engine:
         plays = self._remote_plays
         for key in [k for k, r in plays.items() if now - r["at"] > self.REMOTE_PLAY_KEEP]:
             del plays[key]
-        key = self._remote_player_key(p, path)
+        key, player = self._remote_player_key(p, path), self._player_id(p)
         seq = p.get("seq")
         seq = seq if isinstance(seq, int) and not isinstance(seq, bool) and seq >= 0 else None
         last = plays.get(key)
         if seq is not None and last is not None and last["seq"] is not None and seq <= last["seq"]:
             return False
+        # A new start on that computer (each has a number; older versions: a
+        # file it wasn't on before) makes it the one whose place counts.
+        session = p.get("session")
+        session = session if type(session) is int and session >= 0 else None
+        writer = f"player:{player}:{session or 0}" if player else key
+        started = self._starts.pop(key, None)    # kept longer than plays: it may be left for hours
+        if (started is None or (path != started[1] if session is None
+                                else session > (started[0] or 0))):
+            self._claim(path, writer)
+            self._played_for.pop(player, None)
+            started = (session, path)
+        self._starts[key] = started
+        while len(self._starts) > self.WRITERS_MAX:
+            self._starts.pop(next(iter(self._starts)))
         plays.pop(key, None)
         plays[key] = {"title": title or os.path.basename(path), "path": path, "pos": pos,
+                      "writer": writer,
                       "dur": dur, "at": now, "seq": seq, "playing": bool(p.get("playing"))}
         while len(plays) > self.REMOTE_PLAYERS_MAX:
             plays.pop(next(iter(plays)))
@@ -1600,6 +1814,7 @@ class Engine:
             "remote_playing": self.remote_playing(),
             "still_playing": self._still_playing,
             "handoff": self.handoff(),
+            "started_by": list(self._started_by),
             "volume": self.has_tv_keys() or self.volume_via_target(),
             # source_dur: the file's own length. A live (converted) stream's
             # receiver reports only what it has buffered as "dur".
@@ -1669,7 +1884,12 @@ class Engine:
             # the server under it, though no cast of its own is running.
             if not self._note_remote_play(p, path, title, pos, dur):
                 return {"ok": True, "stale": True}     # a newer report came first
-            history.record(path, pos, dur, title)
+            if pos < history._MIN_POS:
+                return {"ok": True}      # just opened: not a place, and saving it erases one
+            writer = self._remote_plays[self._remote_player_key(p, path)]["writer"]
+            if not self._record(path, pos, dur, title, writer):
+                log.info("place %ss from another computer is older than the newest: not saved", pos)
+                return {"ok": True, "stale": True}
             return {"ok": True}
         found = media.next_file(path) if int(p.get("step") or 1) > 0 else media.prev_file(path)
         return {"ok": True, "path": found if found and web_path_ok(found) else ""}
@@ -1686,6 +1906,8 @@ class Engine:
             return self.retry_cast_compatibility(p.get("request_id"))
         if kind in ("progress", "neighbor"):
             return self._remote_player(kind, p)
+        if kind == "arrive":
+            return self._arrive(p)
         if self.playback_role == "observer" and kind in ("forget", "clear"):
             return
         try:
@@ -1718,9 +1940,10 @@ class Engine:
                 path = p.get("path", "")
                 if (path.lower().endswith(tuple(g[1:] for g in VIDEO_GLOBS))
                         and web_path_ok(path)):
-                    if self._move_here(path, int(p.get("resume", 0) or 0), p.get("move_from")):
+                    by, resume = self._starters(p, path), int(p.get("resume", 0) or 0)
+                    if self._move_here(path, resume, p.get("move_from"), by):
                         return {"ok": True, "state": "accepted"}
-                    if not self.cast(path, int(p.get("resume", 0) or 0)):
+                    if not self._cast_for(by, path, resume):
                         return {"ok": False, "error": self._message or "Playback not allowed"}
                     return self._playback_accepted()
                 else:

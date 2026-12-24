@@ -154,6 +154,15 @@ def record(path, pos, dur, title="", now=None):
     _save(d)
 
 
+def place(path):
+    """The newest recorded {pos, dur, finished} of ``path``, or None."""
+    e = load().get(os.path.abspath(path or ""))
+    if not isinstance(e, dict):
+        return None
+    return {"pos": int(e.get("pos") or 0), "dur": int(e.get("dur") or 0),
+            "finished": bool(e.get("finished"))}
+
+
 def resume_pos(path):
     """Seconds to resume `path` from, or 0 if nothing worth resuming."""
     e = load().get(os.path.abspath(path or ""))

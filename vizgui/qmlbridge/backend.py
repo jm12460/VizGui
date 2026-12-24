@@ -77,6 +77,7 @@ class RemoteBackend(Backend):
         self.controller = controller
         self._server_status = {}
         self._local_on = False
+        self._left_paused = False        # the server's VLC pauses, as we left it for ours
         self._switching = None           # (server target just picked, until when): see mixed()
         self._clock = clock
         self.local = local
@@ -142,7 +143,8 @@ class RemoteBackend(Backend):
             out.update(target_index=len(targets), now=dict(self.local.now),
                        playback_request=dict(self.local.request or {}),
                        capabilities=dict(self.LOCAL_CAPS), audio={}, subs={}, chapters=[],
-                       receiver_unreachable=False, volume=True)
+                       receiver_unreachable=False, volume=True, handoff=None,
+                       left_paused=self._left_paused)
         elif self._switching is not None:
             index, until = self._switching
             if out.get("target_index") == index or self._clock() > until:
@@ -158,16 +160,27 @@ class RemoteBackend(Backend):
         left = self._left_here() if kind == "target" else None
         if self.local is not None and self._local_command(kind, payload):
             return
+        if self.local is not None and kind == "cast":
+            payload["player"] = self.local.player    # so it's paused if we go on here
         if left:
             payload["left"] = left           # so the server's other windows can go on from it
         self.controller.command(kind, **payload)
+
+    def _pauses_when_left(self):
+        """Whether the server's target is its VLC, playing for this computer:
+        the server pauses that when we pick our own (Engine._arrive)."""
+        status = self._server_status
+        targets, index = status.get("targets") or [], status.get("target_index")
+        return (isinstance(index, int) and 0 <= index < len(targets)
+                and targets[index].get("type") == "vlc"
+                and self.local.player in (status.get("started_by") or []))
 
     def _left_here(self):
         """{path, pos} of what this computer's VLC has while it's the target."""
         now = self.local.now if self.local is not None and self._local_on else {}
         if not now.get("path") or now.get("state") not in ("PLAYING", "PAUSED"):
             return None
-        return {"path": now["path"], "pos": int(now.get("pos") or 0)}
+        return {"path": now["path"], "pos": int(now.get("pos") or 0), "player": self.local.player}
 
     def _local_command(self, kind, payload):
         """Handle a command for "VLC on this PC"; False: send it to the server."""
@@ -176,6 +189,7 @@ class RemoteBackend(Backend):
             if picked != self._local_on:
                 self._switching = None
                 if picked:
+                    self._left_paused = self._pauses_when_left()
                     self.local.enter()
                 else:
                     self.local.leave()

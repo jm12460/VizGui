@@ -211,7 +211,7 @@ class FakeClient:
     def command(self, kind, **payload):
         self.raw.append((kind, payload))
         self.commands.append((kind, {k: v for k, v in payload.items()
-                                     if k not in ("player", "seq")}))
+                                     if k not in ("player", "seq", "session")}))
         if kind == "neighbor":
             return {"ok": True, "path": self.next_path}
         return {"ok": True}
@@ -372,9 +372,11 @@ def test_picking_vlc_here_plays_here_and_the_rest_still_reaches_the_server():
     assert controller.sent == [("key", {"cmd": "power"})]
     assert local.auto_next is True                          # the server's setting
     b.command("target", index=0)                            # back to the TV
-    assert controller.sent[-1] == ("target", {"index": 0, "left": {"path": "/media/e01.mkv", "pos": 61}})
+    assert controller.sent[-1] == ("target", {"index": 0, "left": {
+        "path": "/media/e01.mkv", "pos": 61, "player": local.player}})
     b.command("cast", path="/media/e02.mkv", resume=0)
-    assert controller.sent[-1] == ("cast", {"path": "/media/e02.mkv", "resume": 0})
+    assert controller.sent[-1] == ("cast", {"path": "/media/e02.mkv", "resume": 0,
+                                            "player": local.player})
 
 
 # ── a desktop playing from the server counts as playing ───────────────────
@@ -837,7 +839,7 @@ def test_vlc_here_names_itself_and_counts_its_reports():
     assert len(sent[0]["player"]) == 16 and sent[1]["seq"] > sent[0]["seq"]
     from vizgui.qmlbridge.localplay import LocalPlayer
     other = LocalPlayer(FakeClient(), run=sync, vlc=FakeVlc(), relay=FakeRelay())
-    assert other._player != p._player                       # every run its own
+    assert other.player != p.player                       # every run its own
 
 
 @pytest.fixture
