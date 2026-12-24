@@ -153,6 +153,7 @@ class PlaybackModel(QObject):
         self._ticker.setInterval(1000)
         self._ticker.timeout.connect(self.advance)
         self._connected = backend.connected
+        self._asked = 0                  # a newer choice supersedes one still being looked up
         backend.statusChanged.connect(self._update)
         backend.connectionChanged.connect(self._connection)
 
@@ -223,6 +224,8 @@ class PlaybackModel(QObject):
 
     @Slot(str)
     def transport(self, action):
+        if action == "stop":
+            self._asked += 1
         if action in TRANSPORT:
             self._backend.command("transport", action=action)
 
@@ -267,7 +270,12 @@ class PlaybackModel(QObject):
     def requestPlay(self, path):
         """Play a file, first offering its saved position if it has one (as
         the classic window does for files picked from a folder or search)."""
+        self._asked += 1
+        asked = self._asked
+
         def found(items):
+            if asked != self._asked:
+                return                    # another file, or Stop, since: that one counts
             pos = next((int(i.get("pos") or 0) for i in items or []
                         if isinstance(i, dict) and i.get("path") == path
                         and not i.get("finished")), 0)
@@ -288,4 +296,5 @@ class PlaybackModel(QObject):
 
     @Slot(str, int)
     def play(self, path, resume):
+        self._asked += 1
         self._backend.command("cast", path=path, resume=int(resume))

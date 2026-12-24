@@ -882,3 +882,40 @@ def test_each_computer_pairs_with_the_tv_under_its_own_id(monkeypatch):
     assert smartcast.sc_pair_finish("192.0.2.21", "7345", token, "1234", challenge) == "key"
     assert sent[0]["DEVICE_ID"] == sent[1]["DEVICE_ID"] == "vizgui-wintest"
     assert sent[0]["DEVICE_NAME"] == "VizGui on wintest"
+
+
+# ── the latest choice counts on the desktop too ────────────────────────────
+
+def test_only_the_last_file_asked_for_plays_or_offers_its_place():
+    backend = FakeBackend()
+    answers = []
+    backend.history = answers.append
+    model = PlaybackModel(backend)
+    offers = []
+    model.resumeOffer.connect(lambda path, pos, name: offers.append(path))
+    model.requestPlay("/a.mkv")
+    model.requestPlay("/b.mkv")
+    answers[1]([])
+    answers[0]([{"path": "/a.mkv", "pos": 500}])             # A's place comes last
+    assert backend.sent == [("cast", {"path": "/b.mkv", "resume": 0})] and offers == []
+    model.requestPlay("/c.mkv")
+    model.transport("playpause")                             # pausing isn't a new choice
+    model.transport("stop")
+    answers[2]([])
+    assert [k for k, _ in backend.sent] == ["cast", "transport", "transport"]
+
+
+def test_an_older_library_load_never_undoes_a_newer_one():
+    jobs = []
+    titles = iter(["Old name", "New name"])
+
+    class Provider:
+        def overview(self, refresh=False):
+            return {"ok": True, "continue": [], "movies": [], "shows": [
+                {"key": "k", "kind": "show", "title": next(titles), "next": None}]}
+    model = qlib.LibraryModel(Provider(), run=lambda fn, done: jobs.append((fn(), done)))
+    model.reload()
+    model.reload()                                           # after a rename
+    for result, done in reversed(jobs):
+        done(result)
+    assert [s["title"] for s in model.shows] == ["New name"] and not model.loading

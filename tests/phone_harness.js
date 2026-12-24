@@ -103,13 +103,23 @@ function load(opts) {
   }
 
   const server = { mode: opts.mode || 'ok', status: opts.status || STATUS, routes: {} };
-  const calls = [];
+  const calls = [], holds = [];
   function fetch_(url, o) {
     o = o || {};
     const p = String(url).split('?')[0];
     calls.push({ url: String(url), path: p, opts: o, at: now });
+    // h.hold(text): this reply waits until the test sends it (or it's aborted)
+    const held = holds.find(x => !x.used && String(url).includes(x.text));
+    if (held) {
+      held.used = true;
+      return new Promise((resolve, reject) => {
+        held.send = (body, status) => { resolve(respond(status || 200, body)); return flush(); };
+        held.fail = () => { reject(new TypeError('Failed to fetch')); return flush(); };
+        if (o.signal) o.signal.addEventListener('abort', () => { held.aborted = true; reject(new Error('aborted')); });
+      });
+    }
     if (server.routes[p]) {
-      const r = server.routes[p](o, server.mode);
+      const r = server.routes[p](o, server.mode, String(url));
       if (r) return Promise.resolve(respond(r.status || 200, r.body));
     }
     switch (server.mode) {
@@ -156,6 +166,8 @@ function load(opts) {
 
   return {
     ctx, server, calls, intervals, store, advance, flush,
+    hold(text) { const x = { text, used: false }; holds.push(x); return x; },
+    sent: kind => calls.filter(c => c.path === '/api/cmd').map(c => JSON.parse(c.opts.body)).filter(b => !kind || b.kind === kind),
     $: id => document.getElementById(id),
     run: code => vm.runInContext(code, ctx),
     statusPolls: () => calls.filter(c => c.path === '/api/status').length,
