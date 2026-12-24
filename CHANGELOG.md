@@ -54,6 +54,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now, commands reach VLC in the order given, and returning to VLC on this PC
   shows what VLC is doing now. Stop near the end no longer plays the next
   episode, and a stream VLC never starts says so after a minute.
+- **Up Next could suggest another show's episode.** It looked for the playing
+  file's name in whichever show was open, so two shows with an `S01E01.mkv`
+  were mixed up, a second release of an episode was listed as the next one,
+  and nothing was shown unless the show's page was open. It now lists exactly
+  what Next would play, from any page, files opened from Files included.
 - **"Continue here" from a TV played the episode on both screens.** The TV
   is now stopped first, including when continuing on VLC on this PC. If it
   doesn't answer, a banner names the TV that may still be playing.

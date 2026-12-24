@@ -16,8 +16,8 @@ ApplicationWindow {
     property string page: "home"
     property var trail: []
     readonly property bool narrow: width < 1000
-    // Re-read when the open show changes too, not only when playback does.
-    readonly property var upNext: (library.currentShow, library.upNextAfter(playback.fileName))
+    readonly property var upNext: library.upNext
+    Binding { target: library; property: "playingPath"; value: playback.filePath }
 
     // Empty Shows / Movies → Settings, scrolled to Media sources (this
     // computer's, or the connected server's).

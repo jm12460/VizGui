@@ -41,6 +41,10 @@ class Provider:
     def show(self, key):
         return SHOW
 
+    def up_next(self, path):
+        at = [e["path"] for e in EP].index(path)
+        return {"ok": True, "path": path, "episodes": EP[at + 1:at + 4]}
+
     def movie(self, key):
         return {"ok": True, "key": "m1", "kind": "movie", "title": "Alien", "year": 1979,
                 "path": "/m/Alien.mkv", "pos": 600, "dur": 7000, "finished": False, "src": 0,
@@ -84,8 +88,8 @@ class FakeBackend(Backend):
             "targets": [{"name": "Basement TV", "selectable": True}], "target_index": 0,
             "tv": "TV On · HDMI 2", "tv_keys": True, "volume": True, "auto_next": True,
             "sources": [{"i": 0, "name": "media"}],
-            "now": {"title": "King.of.the.Hill.S05E02.mkv", "pos": 60, "dur": 1300,
-                    "state": "PLAYING"}})
+            "now": {"title": "King.of.the.Hill.S05E02.mkv", "path": EP[1]["path"],
+                    "pos": 60, "dur": 1300, "state": "PLAYING"}})
 
     def command(self, kind, **payload):
         self.sent.append((kind, payload))
@@ -687,3 +691,15 @@ def test_settings_page_reads_each_getter_once_per_refresh(interface):
         ui.playback.changed.emit()
         settle(20)
     assert max(counts.values()) <= 10 + 2 and warnings == []
+
+
+def test_up_next_shows_without_opening_the_show(interface):
+    ui, root, warnings = interface
+    assert ui.library.currentShow == {}                      # nothing opened, playing S05E02
+    assert [e["number"] for e in root.property("upNext")] == ["3", "4"]
+    ui.library.openShow("k1")
+    settle()
+    assert [e["number"] for e in root.property("upNext")] == ["3", "4"]
+    ui.playback._backend._set_status({"now": {}})            # stopped
+    settle()
+    assert root.property("upNext") == [] and not warnings

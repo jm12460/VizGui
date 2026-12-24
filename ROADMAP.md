@@ -29,6 +29,36 @@ works today), then Windows and macOS.
 
 ---
 
+## Release plan (agreed 2026-12-24)
+
+Goals, not promises: a release ships when its items are done, and the order
+can change with what testers find. The phases further down keep the detail.
+
+**The aim: watch the server's library on any device in the house.**
+
+- **0.10.0, playback reliability.** R1–R7 below, then release. Windows stays
+  labelled experimental and doesn't hold it up.
+- **From 0.10.0 on, outside testers.** Other people's TVs, networks and
+  libraries, before 1.0 rather than during it, with a short redacted
+  bug-report path.
+- **0.11, first use and keyboard.** First-run setup, every main action
+  reachable and named for keyboard and screen readers, server-side
+  diagnostics (Test connection from the machine that does the work).
+- **0.12, reading and phone comfort.** Text size, contrast and reduced
+  motion settings, narrow windows, phone remote accessibility.
+- **0.13, more devices and a queue.** Wider device support first (AirPlay if
+  the experiments hold up, other TV types by demand), and a play queue the
+  phone can edit. Then subtitle preferences, a playback information panel,
+  favorites and a watchlist, local artwork, a mini player.
+- **Before the 1.0 freeze.** Decide whether VizGui is renamed (every new user
+  makes it harder) and retire the classic interface; neither belongs in a
+  release candidate.
+- **1.0 release candidates.** Feature freeze, clean install and upgrade tests
+  on each platform, performance baselines, documentation, packaging.
+- **After 1.0.** Profiles, Couch Mode, playlists, translations.
+
+---
+
 ## Reliability review, 2026-12-23 (R1–R7)
 
 An outside review of `main` at 73d9a86 listed seven reliability problems,
@@ -40,7 +70,7 @@ evidence noted: tests use fakes and loopback; no physical TV or phone yet.
 | R1 | Late work wins: an older start, Next answer or poll could reach VLC, play the wrong item or record its place against the new one | `qmlbridge/localplay.py` | **Fixed** for VLC on this PC (generations, one-at-a-time VLC commands, stale-poll rejection, refresh on return, 60 s start limit). 17 ordering tests fail on 73d9a86, pass now. Still open: a Retry button for a stalled start; the server's own engine paths were not re-audited |
 | R2 | Stop near the end counted as finishing and auto-played the next episode | `qmlbridge/localplay.py` | **Partly fixed** with R1: Stop no longer advances, and Stop during startup records no place. Not yet tested at mid-file, for very short files, repeated idle or communication loss |
 | R3 | One desktop stopping cleared the "a computer is playing" record of another, and an unreadable server status still allowed the post-update restart | `engine.py`, `updates.py`, `qmlbridge/localplay.py` | **Fixed**: each desktop player reports a random per-run id and a count; the server tracks each one with its own 60 s expiry and drops late reports (older desktops: one record per file). A paused desktop counts as playing. The update restarts the server only on a clear "nothing plays"; no answer, refusal or unreadable status keeps it running. Settings → Restart is unchanged. Tests: engine, update check, and two desktops over the real HTTP handler. Not yet run against a real second computer |
-| R4 | Up Next matched the playing file by name alone, so another show's `S01E01` could suggest the wrong episode; duplicate releases listed twice | `qmlbridge/library.py` `upNextAfter` (test expects `/somewhere/else/...` to match) | Reproduced by reading the code; open |
+| R4 | Up Next matched the playing file by name alone, so another show's `S01E01` could suggest the wrong episode; duplicate releases listed twice; nothing suggested unless the show's page was open | `qmlbridge/library.py`, `webremote.py`, `library.py`, `playback/media.py` | **Fixed**: the server answers `/api/library/next` for the playing file's whole path, from the same order Next, Previous, auto-play and the VLC queue use. Late answers are dropped, and the list clears as soon as the file changes. Desktops connected to a server older than this suggest nothing. Tested with synthetic libraries, over loopback HTTP and in the QML window; not yet against a real library |
 | R5 | Phone folder and show views had no request sequencing: a slow folder or show could replace a newer one | `remote.html` `browse`, `openShow` | Reproduced by reading the code; open |
 | R6 | The phone gave up on TV scans after 6 s, while the server's scan takes up to 8 s plus a 2.6 s fallback | `remote.html` `REQUEST_MS`, `chromecast.SCAN_TIMEOUT`, `mdns.WAIT` | Reproduced by reading the code; open |
 | R7 | With Phone / AirPlay chosen, Resume and Start over both played from the start, and Recent always cast to the TV | `remote.html` `playItem`, `castFile`, `resumeItem` | Reproduced by reading the code; open |

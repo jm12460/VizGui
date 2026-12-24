@@ -41,7 +41,7 @@ Glass {
                     Rectangle {
                         Layout.leftMargin: 6
                         width: 56; height: 32; radius: 6; color: Theme.subtle
-                        Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "E" + row.modelData.number; color: Theme.textFaint
+                        Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: row.modelData.number ? "E" + row.modelData.number : ""; color: Theme.textFaint
                                font.family: Theme.font; font.pixelSize: 11; font.weight: Font.ExtraBold }
                     }
                     Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: row.modelData.title; color: Theme.text; elide: Text.ElideRight
