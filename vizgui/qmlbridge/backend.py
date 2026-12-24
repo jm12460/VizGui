@@ -155,7 +155,7 @@ class RemoteBackend(Backend):
         if not self._local_on:
             return False
         if kind == "cast":
-            self.local.play(payload.get("path"), int(payload.get("resume") or 0))
+            self.local.play(payload.get("path"), self._take_over(payload))
         elif kind == "transport":
             self.local.transport(payload.get("action"))
         elif kind == "jump":
@@ -167,6 +167,20 @@ class RemoteBackend(Backend):
         else:
             return False
         return True
+
+    def _take_over(self, payload):
+        """Where to start. "Continue here" (``move_from``: the server's target
+        it was on) moves playback: the server stops it there, and it goes on
+        from the place reached by now. The server was never told another
+        target was picked, so its target still plays."""
+        resume, path = int(payload.get("resume") or 0), payload.get("path")
+        now = self._server_status.get("now") or {}
+        if (payload.get("move_from") is None or not path or now.get("path") != path
+                or payload["move_from"] != self._server_status.get("target_index")):
+            return resume
+        # path: only if that's still what it plays when the server gets this
+        self.controller.command("transport", action="stop", path=path)
+        return int(now.get("pos") or 0) or resume
 
     def refresh(self):
         self.controller.refresh()

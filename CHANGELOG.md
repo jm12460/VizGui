@@ -8,8 +8,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 - **Continue on the new screen:** pick another TV or player while something
-  is playing and a banner offers to continue it there, from the same place
-  (the old one is paused). One press moves it; "Not now" leaves it.
+  is playing and a banner offers to continue it there, from the same place.
+  VLC is paused when you switch away from it; a TV plays on, since someone
+  may be watching it. "Continue here" stops the TV and carries on from where
+  it is by then; "Not now" leaves it playing.
 - **Watch the server's library on any computer:** a desktop connected to a
   VizGui server on another computer gets **VLC on this PC** as a target. The
   file streams from the server (any format VLC plays) through a relay that
@@ -52,6 +54,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now, commands reach VLC in the order given, and returning to VLC on this PC
   shows what VLC is doing now. Stop near the end no longer plays the next
   episode, and a stream VLC never starts says so after a minute.
+- **"Continue here" from a TV played the episode on both screens.** The TV
+  is now stopped first, including when continuing on VLC on this PC. If it
+  doesn't answer, a banner names the TV that may still be playing.
+- **Switching away from a playing target confused it with the new one:** a
+  false "The TV stopped playback before the end", the first TV's stream cut
+  off when switching to a second TV, and, close to an episode's end, the next
+  one starting by itself on the new target. Going back to a TV that still
+  plays now picks it up again.
 - **An update no longer restarts the server under someone watching on
   another computer.** With two computers playing from the server, one
   stopping made the server forget the other, and if the update couldn't

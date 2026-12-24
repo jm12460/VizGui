@@ -154,6 +154,9 @@ class Engine:
         self._message = None             # transient now-playing message (error/result)
         self._display_title = ""         # now-playing title while a file is playing
         self._unknown_stream_logged = False   # "transcode source unknown" said for this stream
+        self._left = None                # what still plays on the TV we switched away from
+        self._moving = None              # token of a "Continue here" still stopping that TV
+        self._still_playing = ""         # the TV that couldn't be stopped for it
         self._remote_plays = {}          # each desktop player's "VLC on this PC" from here
 
     def _supports(self, capability):
@@ -239,22 +242,106 @@ class Engine:
             return
         if i != self.target_index:
             self._cancel_playback_request("Playback start cancelled: target changed")
+            self._moving, self._still_playing = None, ""
+            self.remember()
             if self.target == "airplay":
                 self.active.shutdown()
+            elif self.target == "cast" and self._now_path and self._saw_playing:
+                # A TV plays on: someone may be watching it. Keep what it takes
+                # to stop it if this is continued elsewhere (_move_here), or to
+                # track it again when it's picked again (_readopt).
+                self._left = {"index": self.target_index,
+                              "target": dict(targets[self.target_index])
+                              if 0 <= self.target_index < len(targets) else {},
+                              "content_id": self._receiver_content_id,
+                              "handle": getattr(self.active, "handle", None),
+                              "path": self._now_path, "title": self.now_title or "",
+                              "base": self._resume_base, "live": self.now_live,
+                              "dur": self.source_duration() or (0 if self.now_live else self._np_dur),
+                              "media": self._media, "audio": self._audio, "sub": self._sub}
             elif self.target == "vlc" and self._np_state == "PLAYING":
                 # VLC stays open when another target is picked; pause it at the
                 # saved place so it doesn't play on unwatched (and untracked).
-                self.remember()
                 pause = getattr(self.active, "pause_only", None)
                 if pause is not None:
                     log.info("target changed: pausing VLC at %ss", self.playback_position())
                     self._run(pause, lambda _: None)
+            self._let_go()
         self.target_index = i
         self._apply_target(targets[i])
         log.info("target -> %s (%s)", self.target, targets[i].get("name"))
         self.now_title = None
         self._changed()
         self.poll_cast()
+
+    def _let_go(self):
+        """Forget the item of the target being left (its place is saved). The
+        next target's first answer is about that target: taken for this item,
+        "idle" meant it had stopped early, or had ended and the next episode
+        was due."""
+        if self.target == "cast" and self._now_path and not self._cast_observer():
+            history.clear_current()      # nothing known yet (startup): recovery needs it
+        self._settle_playback_request("stopped")
+        self._now_path = None
+        self.now_title = None
+        self.now_live = False
+        self._resume_base = 0
+        self._recovered_cast_session = False
+        self._saw_playing = False
+        self._np_playing = False
+        self._np_pos = 0; self._np_dur = 0; self._np_state = ""
+        self._media = {"audio": [], "subs": [], "chapters": []}
+        self._audio = None
+        self._sub = None
+        self._message = None
+
+    def _readopt(self, st):
+        """Back on a TV that still plays what we left on it: track it again."""
+        left = self._left
+        if left is None or left["index"] != self.target_index:
+            return
+        self._left = None
+        if not left["content_id"] or st.get("content_id") != left["content_id"]:
+            return
+        self._now_path, self.now_title = left["path"], left["title"]
+        self._resume_base = left["base"]
+        self._media, self._audio, self._sub = left["media"], left["audio"], left["sub"]
+        self._user_stopped = False
+        history.set_current(left["path"], left["title"], left["base"])
+        log.info("back on a TV still playing %s", left["title"])
+
+    def _move_here(self, path, resume, move_from):
+        """"Continue here": stop the TV we left playing ``path`` and play on
+        from the place it has reached by now. False when there is no such TV,
+        or this target couldn't play it (then the TV isn't touched)."""
+        left = self._left
+        stop_left = getattr(self.targets.get("cast"), "stop_left", None)
+        if (left is None or stop_left is None or type(move_from) is not int
+                or left["index"] != move_from or not _same_file(left["path"], path)
+                or self._observer_blocked() or unreadable_media(path)
+                or not self.active.available()[0]):
+            return False
+        self._left = None
+        token = self._moving = object()
+        name = left["target"].get("name") or "The TV"
+        log.info("continuing %s here: stopping it on %s", left["title"], name)
+
+        def done(st):
+            st = st if isinstance(st, dict) else {}
+            pos = resume
+            if st.get("stopped") and st.get("pos"):
+                pos = st["pos"] + (left["base"] if left["live"] or st.get("live") else 0)
+                history.record(path, pos, left["dur"], left["title"])
+            if self._moving is not token:
+                return                           # Stop, or something else picked, since
+            self._moving = None
+            if self.cast(path, pos) and st.get("error"):
+                log.warning("couldn't stop %s: %s", name, st["error"])
+                self._still_playing = name
+                self._status(f"{name} didn't answer, so it may still be playing")
+                self._changed()
+        self._run(lambda: stop_left(left["target"], left["content_id"], left["handle"]), done)
+        return True
 
     def active_target_name(self):
         targets = config.CFG.get("targets", [])
@@ -409,6 +496,9 @@ class Engine:
             self._status(problem)
             self._changed()
             return False
+        self._moving, self._still_playing = None, ""
+        if self.target == "cast":
+            self._left = None            # one Cast stream at a time: this one replaces it
         self._network_recovery = None
         self._receiver_content_id = None
         self._receiver_content_conflict = False
@@ -798,6 +888,8 @@ class Engine:
             return
         self._network_recovery = None
         self._fallback_disallowed = True
+        if fn == self.stop:
+            self._moving = None
         if (fn == self.stop and self._playback_request
                 and self._playback_request.get("state") in ("accepted", "starting")):
             # Invalidate a worker that may still be preparing a cast before
@@ -1114,6 +1206,8 @@ class Engine:
             self._show_other_sender(st)
             return
         self._message = None
+        if self.target == "cast" and not self._now_path:
+            self._readopt(st)
         if self.target == "cast" and not self._now_path:
             self.recover_cast_item(st)
         self.now_live = st.get("live", False)
@@ -1480,6 +1574,7 @@ class Engine:
             "tv_keys": self.has_tv_keys(),
             "tv_problem": self._tv_text.startswith("TV: ") and self.has_tv_keys(),
             "remote_playing": self.remote_playing(),
+            "still_playing": self._still_playing,
             "volume": self.has_tv_keys() or self.volume_via_target(),
             # source_dur: the file's own length. A live (converted) stream's
             # receiver reports only what it has buffered as "dur".
@@ -1577,6 +1672,9 @@ class Engine:
                     self.go_next()
                 elif act == "prev":
                     self.go_prev()
+                elif (act == "stop" and p.get("path")
+                      and not (self._now_path and _same_file(p["path"], self._now_path))):
+                    log.info("stop ignored: something else is playing now")
                 else:
                     fn = {"rewind": self.rewind, "playpause": self.playpause,
                           "forward": self.forward, "stop": self.stop}.get(act)
@@ -1594,6 +1692,8 @@ class Engine:
                 path = p.get("path", "")
                 if (path.lower().endswith(tuple(g[1:] for g in VIDEO_GLOBS))
                         and web_path_ok(path)):
+                    if self._move_here(path, int(p.get("resume", 0) or 0), p.get("move_from")):
+                        return {"ok": True, "state": "accepted"}
                     if not self.cast(path, int(p.get("resume", 0) or 0)):
                         return {"ok": False, "error": self._message or "Playback not allowed"}
                     return self._playback_accepted()

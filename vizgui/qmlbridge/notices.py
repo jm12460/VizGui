@@ -39,7 +39,8 @@ class NoticesModel(QObject):
         self._interrupt_seen = set()
         self._confirm_restart = False
         self._playing = None          # what played where, for the handoff offer
-        self._handoff = None          # the offer shown: {path, pos, to}
+        self._handoff = None          # the offer shown: {path, pos, to, from}
+        self._still = ""              # the TV reported as possibly still playing
         backend.statusChanged.connect(self._status)
 
     banners = Property("QVariantList", lambda self: list(self._banners.values()), notify=changed)
@@ -94,6 +95,7 @@ class NoticesModel(QObject):
 
     def _status(self, status):
         self._offer_handoff(status or {})
+        self._note_still_playing((status or {}).get("still_playing") or "")
         entry = (status or {}).get("interrupted")
         server = (status or {}).get("server") or {}
         if (not isinstance(entry, dict) or not isinstance(entry.get("id"), str)
@@ -114,8 +116,9 @@ class NoticesModel(QObject):
     # ── continue on the newly picked target ────────────────────────────────
 
     def _offer_handoff(self, status):
-        """Another target was picked while something played (the old one is
-        paused at its place): offer to continue it there, from that place."""
+        """Another target was picked while something played: offer to continue
+        it there. VLC was paused at its place; a TV plays on (someone may be
+        watching), and is stopped only if it's continued on the new target."""
         index = status.get("target_index")
         index = index if isinstance(index, int) else -1
         targets = status.get("targets") or []
@@ -132,17 +135,36 @@ class NoticesModel(QObject):
             name = str(targets[index].get("name", "")) if index < len(targets) else ""
             from .names import display_name
             line = display_name(played["title"])["line"] or played["title"]
-            self._handoff = {"path": played["path"], "pos": played["pos"], "to": index}
+            self._handoff = {"path": played["path"], "pos": played["pos"], "to": index,
+                             "from": played["index"]}
             self._playing = None
+            picked = targets[index].get("type") if index < len(targets) else ""
+            still = played["running"] and (played["type"] == "cast" or picked == "local_vlc")
             self._set(_banner("handoff", "info", f"Continue {line}" + (f" on {name}?" if name else "?"),
+                              f"It's still playing on {played['on']}. Continuing here stops it "
+                              "there and carries on from the same place." if still else
                               f"From {fmt_time(played['pos'])}, where it was on {played['on']}.",
                               (("continue", "Continue here", True), ("dismiss", "Not now", False))))
             return
         if busy and now.get("path") and index >= 0:
             self._playing = {"index": index, "path": now["path"], "title": now["title"],
+                             "running": state != "PAUSED",
+                             "type": targets[index].get("type") if index < len(targets) else "",
                              "pos": int(now.get("pos") or 0),
                              "on": str(targets[index].get("name", "")) if index < len(targets)
                              else "the other target"}
+
+    def _note_still_playing(self, name):
+        """The server couldn't stop the TV something was moved from."""
+        if name == self._still:
+            return
+        self._still = name
+        if name:
+            self._set(_banner("still_playing", "warn", f"{name} may still be playing",
+                              "It didn't answer when VizGui tried to stop it. "
+                              "Stop it with its own remote.", (("dismiss", "OK", False),)))
+        else:
+            self._drop("still_playing")
 
     # ── updates ────────────────────────────────────────────────────────────
 
@@ -238,7 +260,8 @@ class NoticesModel(QObject):
         elif bid == "handoff" and action == "continue" and self._handoff:
             offer, self._handoff = self._handoff, None
             self._drop("handoff")
-            self._backend.command("cast", path=offer["path"], resume=offer["pos"])
+            self._backend.command("cast", path=offer["path"], resume=offer["pos"],
+                                  move_from=offer["from"])
         elif bid == "update":
             self._update_action(action)
 
