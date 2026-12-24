@@ -40,6 +40,8 @@ class NoticesModel(QObject):
         self._confirm_restart = False
         self._playing = None          # what played where, for the handoff offer
         self._handoff = None          # the offer shown: {path, pos, to, from}
+        self._offered = None          # (path, target) this window offered by itself
+        self._given = None            # id of the server's last offer handled
         self._still = ""              # the TV reported as possibly still playing
         backend.statusChanged.connect(self._status)
 
@@ -130,21 +132,33 @@ class NoticesModel(QObject):
         if offer is not None and (index != offer["to"] or busy or request in ("accepted", "starting")):
             self._handoff = None              # moved on: another switch, or it's playing here
             self._drop("handoff")
+        if self._offered is not None and (busy or index != self._offered[1]):
+            self._offered = None
         played = self._playing
+        if played is not None and index == played["index"] and not busy:
+            # It ended or was stopped there. Its place goes stale (it may be
+            # watched further elsewhere), so a later switch offers nothing.
+            self._playing = played = None
+        given = status.get("handoff")
+        if (isinstance(given, dict) and given.get("id") != self._given and index >= 0
+                and not busy and request not in ("accepted", "starting")):
+            # Another computer switched here from its own VLC.
+            self._given, self._playing = given.get("id"), None
+            path, pos = str(given.get("path") or ""), int(given.get("pos") or 0)
+            if path and self._offered != (path, index):
+                self._show_handoff(path, given.get("title") or path, pos, index, targets, None,
+                                   f"From {fmt_time(pos)}, where it was on another computer.")
+            return
         if played is not None and index >= 0 and index != played["index"] and not busy:
-            name = str(targets[index].get("name", "")) if index < len(targets) else ""
-            from .names import display_name
-            line = display_name(played["title"])["line"] or played["title"]
-            self._handoff = {"path": played["path"], "pos": played["pos"], "to": index,
-                             "from": played["index"]}
             self._playing = None
+            self._offered = (played["path"], index)
             picked = targets[index].get("type") if index < len(targets) else ""
             still = played["running"] and (played["type"] == "cast" or picked == "local_vlc")
-            self._set(_banner("handoff", "info", f"Continue {line}" + (f" on {name}?" if name else "?"),
-                              f"It's still playing on {played['on']}. Continuing here stops it "
-                              "there and carries on from the same place." if still else
-                              f"From {fmt_time(played['pos'])}, where it was on {played['on']}.",
-                              (("continue", "Continue here", True), ("dismiss", "Not now", False))))
+            self._show_handoff(played["path"], played["title"], played["pos"], index, targets,
+                               played["index"],
+                               f"It's still playing on {played['on']}. Continuing here stops it "
+                               "there and carries on from the same place." if still else
+                               f"From {fmt_time(played['pos'])}, where it was on {played['on']}.")
             return
         if busy and now.get("path") and index >= 0:
             self._playing = {"index": index, "path": now["path"], "title": now["title"],
@@ -153,6 +167,14 @@ class NoticesModel(QObject):
                              "pos": int(now.get("pos") or 0),
                              "on": str(targets[index].get("name", "")) if index < len(targets)
                              else "the other target"}
+
+    def _show_handoff(self, path, title, pos, index, targets, move_from, body):
+        from .names import display_name
+        name = str(targets[index].get("name", "")) if index < len(targets) else ""
+        line = display_name(title)["line"] or title
+        self._handoff = {"path": path, "pos": pos, "to": index, "from": move_from}
+        self._set(_banner("handoff", "info", f"Continue {line}" + (f" on {name}?" if name else "?"),
+                          body, (("continue", "Continue here", True), ("dismiss", "Not now", False))))
 
     def _note_still_playing(self, name):
         """The server couldn't stop the TV something was moved from."""

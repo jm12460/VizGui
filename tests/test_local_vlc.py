@@ -372,7 +372,7 @@ def test_picking_vlc_here_plays_here_and_the_rest_still_reaches_the_server():
     assert controller.sent == [("key", {"cmd": "power"})]
     assert local.auto_next is True                          # the server's setting
     b.command("target", index=0)                            # back to the TV
-    assert controller.sent[-1] == ("target", {"index": 0})
+    assert controller.sent[-1] == ("target", {"index": 0, "left": {"path": "/media/e01.mkv", "pos": 61}})
     b.command("cast", path="/media/e02.mkv", resume=0)
     assert controller.sent[-1] == ("cast", {"path": "/media/e02.mkv", "resume": 0})
 

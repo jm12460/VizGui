@@ -62,6 +62,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **"Continue here" from a TV played the episode on both screens.** The TV
   is now stopped first, including when continuing on VLC on this PC. If it
   doesn't answer, a banner names the TV that may still be playing.
+- **Switching from VLC on this PC to one of the server's screens** lost the
+  "Continue here" banner on the computer that switched, while VizGui on the
+  server's computer could offer an old place, from where a TV had been
+  stopped earlier. The place now goes along with the switch, so every open
+  window offers the right one, and something stopped on a screen is no longer
+  offered from there later.
 - **Switching away from a playing target confused it with the new one:** a
   false "The TV stopped playback before the end", the first TV's stream cut
   off when switching to a second TV, and, close to an episode's end, the next

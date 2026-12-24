@@ -1,16 +1,20 @@
 """Switching target while a TV plays, and "Continue here": playback moves, it
 is never doubled. Fake players and a fake go-chromecast only: no real TV, VLC
 or user history."""
+import json
 import os
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication
 
 from vizgui import engine as E, history
 from vizgui.playback import targets as T
-from test_local_vlc import SERVER, Steps, backend
-from test_qml_notices import ids, model
+from vizgui.qmlbridge.localplay import LocalPlayer
+from test_local_vlc import SERVER, FakeClient, FakeRelay, FakeVlc, Steps, backend, sync
+from test_qml_notices import Appearance, Updates, ids, model
 
 EP, NEXT = "/media/e04.mkv", "/media/e05.mkv"
 TARGETS = [{"type": "cast", "name": "Den TV", "addr": "192.0.2.1", "cast_port": "8009"},
@@ -351,3 +355,152 @@ def test_a_tv_that_couldnt_be_stopped_gets_a_banner_until_it_clears():
     assert m.banners == []                                   # said once
     b.statusChanged.emit(seen(1))
     assert m.banners == []
+
+
+# ── from one computer's own VLC to the server's target ────────────────────
+# The server only hears about "VLC on this PC", so the computer hands over
+# its place with the switch. Two windows on one engine, with the server's
+# answers delivered when the test says so.
+
+class Link(QObject):
+    """A window's connection to the rig's engine."""
+    status_changed, connection_changed = Signal(dict), Signal(bool)
+    error, server_restarted = Signal(str), Signal()
+
+    def __init__(self, engine):
+        super().__init__()
+        self.engine, self.client = engine, FakeClient()
+
+    def command(self, kind, **payload):
+        self.engine.web_do(kind, json.loads(json.dumps(payload)))
+
+    def poll(self, status=None):
+        self.status_changed.emit(dict(status or self.engine.web_status(),
+                                      server={"name": "nas"}))
+
+
+@pytest.fixture
+def two(rig):
+    """The laptop (its own VLC, local index 3) and the server's own computer."""
+    from vizgui.qmlbridge.backend import RemoteBackend
+    from vizgui.qmlbridge.notices import NoticesModel
+    from vizgui.qmlbridge.playback import PlaybackModel
+    e, log, said = rig
+    now = [0.0]
+
+    def window(local):
+        link = Link(e)
+        link.client.local = not local
+        player = LocalPlayer(link.client, run=sync, vlc=FakeVlc(), relay=FakeRelay()) if local else None
+        b = RemoteBackend(link, local=player, clock=lambda: now[0])
+        m = NoticesModel(b, PlaybackModel(b), run=sync, updates=Updates(), appearance=Appearance())
+        link.poll()
+        return SimpleNamespace(link=link, b=b, m=m, local=player)
+    laptop, host = window(True), window(False)
+    laptop.b.command("target", index=3)
+    laptop.m.act("handoff", "continue")                      # off the TV at 820
+    e.targets["cast"].state = {"idle": True, "busy": False}
+    e.poll_cast()
+    laptop.link.poll()
+    host.link.poll()
+    laptop.local._vlc.state = {"idle": False, "state": "PLAYING", "pos": 1000, "dur": 1300}
+    laptop.local.poll()                                      # and watched on to 1000
+    log.clear()
+    return SimpleNamespace(e=e, log=log, laptop=laptop, host=host, now=now)
+
+
+def offers(window):
+    return [b for b in window.m.banners if b["id"] == "handoff"]
+
+
+def test_the_computer_switching_keeps_its_offer_while_the_server_catches_up(two):
+    old = two.e.web_status()                                 # still on the Den TV
+    two.laptop.b.command("target", index=1)
+    assert offers(two.laptop)[0]["title"].endswith("on VLC on nas?")
+    assert "16:40" in offers(two.laptop)[0]["body"]
+    two.laptop.link.poll(old)                                # an answer from before the switch
+    assert offers(two.laptop) and two.laptop.b.status["target_index"] == 1
+    two.laptop.link.poll()
+    assert len(offers(two.laptop)) == 1
+    two.laptop.m.act("handoff", "continue")
+    assert two.log == [("vlc", "start", EP, 1000)]
+
+
+def test_the_servers_own_window_offers_the_same_place_not_the_tvs(two):
+    two.laptop.b.command("target", index=1)
+    two.host.link.poll()
+    offer = offers(two.host)[0]
+    assert "16:40" in offer["body"] and "another computer" in offer["body"]
+    two.host.m.act("handoff", "continue")
+    assert two.log == [("vlc", "start", EP, 1000)]
+    two.host.link.poll()
+    two.laptop.link.poll()
+    assert two.e.web_status()["handoff"] is None             # taken: gone everywhere
+    assert not offers(two.host) and not offers(two.laptop)
+
+
+def test_not_now_isnt_asked_again_by_the_servers_copy(two):
+    two.laptop.b.command("target", index=1)
+    two.laptop.m.act("handoff", "dismiss")
+    two.laptop.link.poll()
+    two.laptop.link.poll()
+    assert not offers(two.laptop)
+
+
+def test_a_tv_still_playing_isnt_mistaken_for_what_the_computer_left(two):
+    two.e.web_do("cast", {"path": NEXT, "resume": 0})        # someone uses the TV meanwhile
+    two.e.targets["cast"].state = {"idle": False, "state": "PLAYING", "pos": 50, "dur": 1300}
+    two.e.poll_cast()
+    two.laptop.link.poll()
+    two.laptop.b.command("target", index=1)
+    two.laptop.m.act("handoff", "continue")
+    assert two.log[-1] == ("vlc", "start", EP, 1000)
+    assert not any(c[1] == "stop_left" for c in two.log)     # their TV is left alone
+
+
+def test_a_pick_the_server_never_takes_stops_being_shown(two):
+    two.laptop.link.command = lambda kind, **payload: None   # lost on the way
+    two.laptop.b.command("target", index=1)
+    two.laptop.link.poll()
+    assert two.laptop.b.status["target_index"] == 1
+    two.now[0] += 11
+    two.laptop.link.poll()
+    assert two.laptop.b.status["target_index"] == 0
+    two.laptop.b.command("target", index=3)
+    two.laptop.b.command("target", index=1)
+    two.laptop.link.error.emit("Command failed")
+    two.laptop.link.poll()
+    assert two.laptop.b.status["target_index"] == 0
+
+
+def test_something_stopped_on_a_screen_isnt_offered_later_at_its_old_place():
+    m, b, _, _ = model()
+    b.statusChanged.emit(seen(0, {"title": "e04.mkv", "path": EP, "pos": 820, "state": "PLAYING"}))
+    b.statusChanged.emit(seen(0))                            # stopped there
+    b.statusChanged.emit(seen(1))
+    assert m.banners == []
+
+
+@pytest.mark.parametrize("left", [None, "x", {}, {"path": "/etc/passwd", "pos": 5}, {"path": EP},
+                                  {"path": EP, "pos": -1}, {"path": EP, "pos": "9"}, {"path": 7, "pos": 9}])
+def test_only_a_library_file_with_a_place_can_be_handed_over(rig, left):
+    e, log, said = rig
+    e.web_do("target", {"index": 1, "left": left})
+    assert e.target_index == 1 and e.web_status()["handoff"] is None
+
+
+def test_an_offer_ends_when_something_plays_another_target_is_picked_or_with_time(rig, monkeypatch):
+    e, log, said = rig
+    good = {"index": 1, "left": {"path": EP, "pos": 1000}}
+    e.web_do("target", good)
+    assert e.web_status()["handoff"]["pos"] == 1000
+    e.web_do("target", {"index": 2})
+    assert e.web_status()["handoff"] is None
+    e.web_do("target", good)
+    e.web_do("cast", {"path": NEXT, "resume": 0})
+    assert e.web_status()["handoff"] is None
+    e.web_do("target", {"index": 2})
+    e.web_do("target", good)
+    later = E.time.monotonic() + E.Engine.HANDOFF_TTL + 1
+    monkeypatch.setattr(E.time, "monotonic", lambda: later)
+    assert e.web_status()["handoff"] is None
