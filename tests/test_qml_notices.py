@@ -224,7 +224,7 @@ def test_switching_target_while_playing_offers_to_continue_there():
     assert banner["body"] == "From 13:40, where it was on VLC on cachyos."
     assert actions == ["continue", "dismiss"]
     m.act("handoff", "continue")
-    assert backend.sent[-1] == ("cast", {"path": EP4, "resume": 820})
+    assert backend.sent[-1] == ("cast", {"path": EP4, "resume": 820, "move_from": 0})
     assert not any(b["id"] == "handoff" for b in m.banners)
 
 

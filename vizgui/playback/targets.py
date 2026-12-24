@@ -276,6 +276,27 @@ class CastTarget(PlaybackTarget):
                 pass
         return True, ""
 
+    def stop_left(self, device, content_id=None, handle=None):
+        """End our session on a TV that is no longer the active target.
+        -> {"stopped": bool, "pos", "live"} with the place it had reached, or
+        {"error"}. Another sender's session there is left alone."""
+        ok, out = gc("status", timeout=8, device=device)
+        if not ok:
+            return {"stopped": False, "error": out or "no answer"}
+        line = out.splitlines()[0] if out else ""
+        if not line or "Idle" in line or "Backdrop" in line:
+            return {"stopped": False}            # it ended by itself
+        st = parse_status(line)
+        content = st.get("content_id")
+        if content_id and content and content != content_id:
+            return {"stopped": False}
+        if handle is not None and self.handle is handle:
+            self._kill()                         # not a newer cast's stream
+        ok, out = gc("stop", device=device)
+        if not ok:
+            return {"stopped": False, "error": out or "it didn't stop"}
+        return {"stopped": True, "pos": st.get("pos"), "live": st.get("file") == "pipe_output"}
+
     def shutdown(self):
         self._kill()
 

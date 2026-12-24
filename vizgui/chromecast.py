@@ -34,12 +34,15 @@ def discovered(addr, clock=time.monotonic):
     return dict(found[0])
 
 
-def gc(*args, timeout=15):
-    """Run go-chromecast against the active Cast device, return (ok, output)."""
-    if not config.TV_IP:
+def gc(*args, timeout=15, device=None):
+    """Run go-chromecast against the active Cast device, or the target dict
+    ``device``; return (ok, output)."""
+    addr = device.get("addr") if device else config.TV_IP
+    port = (device.get("cast_port") or "8009") if device else config.CAST_PORT
+    if not addr:
         return False, "no cast device configured"
     try:
-        p = subprocess.run([GC, "--addr", config.TV_IP, "--port", config.CAST_PORT, *args],
+        p = subprocess.run([GC, "--addr", addr, "--port", str(port), *args],
                            capture_output=True, text=True, timeout=timeout, **platforms.no_window())
         out = (p.stdout + p.stderr).strip()
         if args and args[0] != "status":
