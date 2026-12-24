@@ -142,7 +142,7 @@ def test_vlc_isnt_polled_where_there_is_no_vlc(monkeypatch):
     monkeypatch.setattr(targets, "vlc_any_status", lambda: calls.append(1) or {"error": "x"})
     monkeypatch.setattr(targets.platforms, "supports_mpris", lambda: False)
     monkeypatch.setattr(targets.platforms, "has_vlc", lambda: False)
-    assert t.status() == {"idle": True, "busy": False} and calls == []
+    assert t.status() == {"idle": True, "busy": False, "closed": True} and calls == []
     monkeypatch.setattr(targets.platforms, "has_vlc", lambda: True)
     t.status()
     assert calls == [1]

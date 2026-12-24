@@ -229,11 +229,12 @@ nav .ico{display:block;width:56px;margin:0 auto 3px;padding:4px 0;border-radius:
 <div id="v-browse" class="view">
  <div class="card">
   <label for="playmode">Play videos using</label>
-  <select id="playmode" style="width:100%"><option value="cast">Current VizGui target</option><option value="phone">Phone / AirPlay</option></select>
+  <select id="playmode" onchange="playSeq++" style="width:100%"><option value="cast">Current VizGui target</option><option value="phone">Phone / AirPlay</option></select>
   <div id="phoneplayer" hidden>
    <video id="phonevideo" controls playsinline webkit-playsinline x-webkit-airplay="allow" style="width:100%;margin-top:10px"></video>
-   <div class="msg">Press play, then choose AirPlay in the video controls. MP4, M4V and MOV only; the TV must support the video's codecs.</div>
+   <div class="msg">Press play, then choose AirPlay in the video controls. MP4, M4V and MOV only; the TV must support the video's codecs. Your place isn't saved while it plays on the phone.</div>
   </div>
+  <div id="pmsg" class="msg" role="status" aria-live="polite"></div>
   <select id="source" onchange="browse(this.value,'')" style="width:100%" aria-label="Media source"></select>
   <input id="bsearch" class="srch" type="search" placeholder="Search videos in this source…" aria-label="Search videos in this source" oninput="onSearch()" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
   <div id="crumb" class="crumb"></div>
@@ -273,7 +274,7 @@ nav .ico{display:block;width:56px;margin:0 auto 3px;padding:4px 0;border-radius:
  <div class="set-row"><div class="sect">AUTO-PLAY NEXT</div>
   <button id="anbtn" onclick="toggleAN()">Auto-next: …</button></div>
  <div class="set-row"><div class="sect">CAST DEVICE</div>
-  <button onclick="scanCast()">Rescan for TVs</button>
+  <button id="scanbtn" onclick="scanCast()">Rescan for TVs</button>
   <div id="devs"></div></div>
  <div class="set-row"><div class="sect">MEDIA SOURCE (for Browse)</div>
   <select id="setsrc" onchange="pickSource(this.value)" aria-label="Media source for Browse"></select></div>
@@ -300,7 +301,10 @@ nav .ico{display:block;width:56px;margin:0 auto 3px;padding:4px 0;border-radius:
 
 <script>
 let curSrc=0, curSub="", anState=true, lastTargets=null, lastSources=null, CHAPTERS=[], AUDIO={tracks:[],current:null}, SUBS={tracks:[],current:null}, compatRequest=null, CAPS={};
-let searchT=null, searchSeq=0;
+/* The folder list, its breadcrumb, message and search share one view, and so
+   do the parts of the detail page, Recent, and "what to play": in each, the
+   latest action owns it, and a reply to an older one is dropped. */
+let searchT=null, browseSeq=0, detailSeq=0, recentSeq=0, playSeq=0, TARGET='';
 let recoveryContext=null, recoverySeen=new Set(), pollSeq=0;
 const I_PLAY='M8 5v14l11-7z', I_PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
 if(location.hash.indexOf('t=')>=0){try{localStorage.setItem('viztoken',decodeURIComponent(location.hash.split('t=')[1]));history.replaceState(null,'',location.pathname);}catch(e){}}
@@ -312,6 +316,8 @@ function $(id){return document.getElementById(id);}
    Polls run one at a time (setTimeout chain, never overlapping), pause while
    the page is hidden, and back off while VizGui is unreachable. */
 const POLL_MS=1500, LOST_AFTER=3, BACKOFF_MS=[3000,5000,10000], REQUEST_MS=6000;
+/* A TV scan runs up to 8 s on the server, then up to 2.6 s more for its second way of asking. */
+const SCAN_MS=15000;
 const NET_MSG="Can't reach VizGui. Make sure its computer is on and this phone is on the same Wi\u2011Fi. Retrying\u2026";
 const LOGIN_FIRST='Scan the QR, or enter the pairing PIN \u2014 both are in the VizGui app on the computer: \u2699 Settings \u2192 Server and phone \u2192 Pair a phone.';
 const LOGIN_EXPIRED="This phone isn't paired any more (its pairing was removed or replaced). Enter the current PIN from \u2699 Settings \u2192 Server and phone \u2192 Pair a phone in the VizGui app, or scan its QR again.";
@@ -326,12 +332,16 @@ function setLost(on,text){lost=on;const c=$('conn');
 function toast(m){const t=$('toast');clearTimeout(toastT);
  if(!(t.textContent===m&&t.classList.contains('on'))){t.textContent=m;t.classList.add('on');}
  toastT=setTimeout(()=>t.classList.remove('on'),4000);}
-async function request(p,o,ms){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms||REQUEST_MS);
- try{return await fetch(p,Object.assign({},o,{signal:ac.signal}));}finally{clearTimeout(t);}}
+async function request(p,o,ms){o=Object.assign({},o);const cancel=o.cancel,ac=new AbortController();delete o.cancel;
+ let late=false;const t=setTimeout(()=>{late=true;ac.abort();},ms||REQUEST_MS);
+ if(cancel)cancel.addEventListener('abort',()=>ac.abort());
+ try{return await fetch(p,Object.assign(o,{signal:ac.signal}));}
+ catch(e){throw Object.assign(new Error('request failed'),{late});}finally{clearTimeout(t);}}
 /* Every reply is an object with ok. __net: VizGui couldn't be reached (or is
-   restarting); __401: this phone's pairing isn't valid. */
-async function api(p,o){o=o||{};o.headers=Object.assign({'X-Viz-Token':TOKEN},o.headers||{});
- let r;try{r=await request(p,o);}catch(e){return{ok:false,__net:true,error:"Can't reach VizGui."};}
+   restarting), __late: because it didn't answer in time; __401: this phone's
+   pairing isn't valid. */
+async function api(p,o,ms){o=o||{};o.headers=Object.assign({'X-Viz-Token':TOKEN},o.headers||{});
+ let r;try{r=await request(p,o,ms);}catch(e){return{ok:false,__net:true,__late:!!e.late,error:"Can't reach VizGui."};}
  if(r.status===401){authExpired();return{ok:false,__401:true,error:'This phone needs to be paired again.'};}
  let d=null;try{d=await r.json();}catch(e){}
  if(r.status>=500&&!(d&&d.ok))return{ok:false,__net:true,error:(d&&d.error)||'VizGui is restarting. Try again in a moment.'};
@@ -409,6 +419,7 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  const tsel=$('target'),ts=JSON.stringify(d.targets);
  if(ts!==lastTargets){lastTargets=ts;tsel.replaceChildren(...d.targets.map(t=>opt(t.i,t.name,t.selectable===false)));}
  tsel.value=d.target_index;
+ const on=d.targets.find(t=>t.i===d.target_index);TARGET=on?on.name:'';
  CAPS=d.capabilities||{};
  $('rplaypause').disabled=CAPS.pause===false;$('rstop').disabled=CAPS.stop===false;
  $('rrewind').disabled=CAPS.seek===false;$('rforward').disabled=CAPS.seek===false;
@@ -459,10 +470,20 @@ async function openSettings(){const d=await api('/api/status');if(d.__401)return
  if(d.__net){toast("Can't reach VizGui. Settings need a connection.");return;}
  const s=$('setsrc');s.replaceChildren(...(d.sources||[]).map(x=>opt(x.i,x.name)));s.value=curSrc;
  $('devs').replaceChildren();$('settings').classList.add('on');}
-function closeSettings(){$('settings').classList.remove('on');}
-async function scanCast(){const box=$('devs');box.replaceChildren(msgDiv('Scanning…'));
- const d=await api('/api/scan');const devs=(d&&d.devices)||[];
- if(!devs.length){box.replaceChildren(msgDiv(d.message||(d.ok===false&&d.error)||"No TVs found. Make sure it's on and on the same Wi-Fi."));return;}
+function closeSettings(){$('settings').classList.remove('on');endScan();}
+let scan=null;                                     // the running scan; its button cancels it
+function endScan(){if(scan)scan.abort();scan=null;$('scanbtn').textContent='Rescan for TVs';}
+const BY_ADDRESS=' If you know its IP address, add it on the computer: VizGui \u2192 \u2699 Settings \u2192 TVs \u2192 Add by address.';
+async function scanCast(){const box=$('devs');
+ if(scan){endScan();box.replaceChildren(msgDiv('Scan cancelled.'));return;}
+ const me=scan=new AbortController();$('scanbtn').textContent='Cancel scan';
+ box.replaceChildren(msgDiv('Looking for TVs… this can take up to 15 seconds.'));
+ const d=await api('/api/scan',{cancel:me.signal},SCAN_MS);
+ if(scan!==me)return;                              // cancelled, or Settings closed
+ endScan();const devs=(d&&d.devices)||[];
+ if(!devs.length){box.replaceChildren(msgDiv(
+  d.__late?"The scan didn't finish. Try again; if it keeps happening, check VizGui on the computer.":
+  d.message||(d.ok===false&&d.error)||"No TVs found. Make sure it's on and on the same Wi-Fi."+BY_ADDRESS));return;}
  box.replaceChildren();
  for(const v of devs){const b=document.createElement('button');b.textContent=`${v.name} (${v.addr})`;
   b.addEventListener('click',()=>addCast(v));box.appendChild(b);}}
@@ -471,32 +492,37 @@ async function addCast(v){const r=await cmd({kind:'addcast',name:v.name,addr:v.a
  setTimeout(poll,300);closeSettings();}
 function pickSource(i){curSrc=+i;curSub="";closeSettings();tab('browse');}
 /* ---- browse ---- */
-async function loadSources(){const d=await api('/api/status');const s=$('source');
+async function loadSources(){const seq=++browseSeq;clearTimeout(searchT);
+ const d=await api('/api/status');const s=$('source');
+ if(seq!==browseSeq){                               // a folder or search was opened meanwhile
+  if(d.ok){s.replaceChildren(...(d.sources||[]).map(x=>opt(x.i,x.name)));s.value=curSrc;}return;}
  if(!d.ok){if(!d.__401)$('bmsg').textContent=d.error||'Could not load sources.';return;}
  s.replaceChildren(...(d.sources||[]).map(x=>opt(x.i,x.name)));
  if((d.sources||[]).length){s.value=curSrc;browse(curSrc,curSub);}else{$('bmsg').textContent=NO_FOLDERS;$('list').replaceChildren();}
 }
 async function browse(src,sub){curSrc=+src;curSub=sub;
- searchSeq++;clearTimeout(searchT);                 // cancel any pending search
+ const seq=++browseSeq;clearTimeout(searchT);       // cancels any pending search too
  const sb=$('bsearch');if(sb&&document.activeElement!==sb)sb.value='';
+ const list=$('list'),msg=$('bmsg');msg.textContent='Opening…';
  const d=await api('/api/browse?src='+src+'&sub='+encodeURIComponent(sub));
- const list=$('list'),msg=$('bmsg');msg.textContent='';
+ if(seq!==browseSeq)return;                         // another folder, source or search since
+ msg.textContent='';$('crumb').textContent='/'+(sub||'');
  if(!d.ok){list.replaceChildren();msg.textContent=d.error||'Could not open source.';return;}
- $('crumb').textContent='/'+(sub||'');
  list.replaceChildren();
  if(d.up!==null)list.appendChild(listRow('up','Up one folder',()=>browse(src,d.up)));
  for(const e of d.entries){
   if(e.dir)list.appendChild(listRow('folder',e.name,()=>browse(src,e.rel)));
-  else list.appendChild(listRow('video',e.name,()=>castFile(e.path,e.name)));}
+  else list.appendChild(listRow('video',e.name,()=>playFile(e.path,e.name)));}
  if(!list.children.length)list.appendChild(msgDiv('Empty.'));
 }
 function onSearch(){clearTimeout(searchT);const q=$('bsearch').value.trim();
  if(!q){browse(curSrc,curSub);return;}
+ browseSeq++;$('bmsg').textContent='Searching…';    // what's still loading is for the old text
  searchT=setTimeout(()=>runSearch(q),300);}        // debounce typing
-async function runSearch(q){const seq=++searchSeq;
+async function runSearch(q){const seq=++browseSeq;
  const list=$('list'),msg=$('bmsg');msg.textContent='Searching…';
  const d=await api('/api/search?src='+curSrc+'&q='+encodeURIComponent(q));
- if(seq!==searchSeq)return;                         // a newer search superseded this
+ if(seq!==browseSeq)return;                         // a newer search or folder superseded this
  if(!d.ok){list.replaceChildren();msg.textContent=d.error||'Search failed.';return;}
  msg.textContent='';$('crumb').textContent='Search: '+q;
  list.replaceChildren();
@@ -511,7 +537,7 @@ function resultRow(e){const b=document.createElement('button');
  const f=document.createElement('span');f.className='fd';f.textContent=e.folder||'/';
  col.appendChild(n);col.appendChild(f);b.appendChild(ic);b.appendChild(col);
  // a folder match opens that folder (browse() clears the search); a file casts
- b.addEventListener('click',e.dir?(()=>browse(curSrc,e.rel)):(()=>castFile(e.path,e.name)));
+ b.addEventListener('click',e.dir?(()=>browse(curSrc,e.rel)):(()=>playFile(e.path,e.name)));
  return b;}
 /* ── library ── */
 let LIB=null, libSeq=0, ARTS={}, artQ=null;
@@ -576,10 +602,54 @@ function renderLibrary(){const body=$('lbody');body.replaceChildren();if(!LIB)re
  if(!body.children.length&&LIB.scanning&&!q.length)return;   // first scan: titles appear as they're found
  if(!body.children.length)body.appendChild(msgDiv(q.length?'No matches.':(LIB.sources||[]).length?
   'No videos found yet. Add a media folder on the computer (VizGui \u2192 \u2699 Settings \u2192 Media sources), or copy videos in and tap \u27f3 to rescan.':NO_FOLDERS));}
-function playItem(path,resume,name){closeDetail();
- if($('playmode').value==='phone'){tab('browse');castFile(path,name);return;}
- cmd({kind:'cast',path:path,resume:resume||0});setTimeout(poll,400);tab('remote');}
-function closeDetail(){$('detail').classList.remove('on');}
+/* ---- playing: Library, Browse, search and Recent all end up here, so the same
+   file goes to the same screen from the same place wherever it was picked. ---- */
+function onPhone(){return $('playmode').value==='phone';}
+function targetName(){return TARGET||'the current VizGui target';}
+function screenNote(){const m=document.createElement('div');m.className='dmeta';
+ m.textContent='Plays on '+(onPhone()?'this phone (change it under Browse)':targetName());return m;}
+function playItem(path,resume,name){closeDetail();closeContinue();
+ if(onPhone()){if(!$('v-browse').classList.contains('on'))tab('browse');return playHere(path,resume||0,name);}
+ tab('remote');return castTo(path,resume||0,name);}
+function castTo(path,resume,name){playSeq++;$('pmsg').replaceChildren();
+ setTimeout(poll,400);return cmd({kind:'cast',path:path,resume:resume});}
+/* A file from a folder or search: like the desktop, offer its saved place first. */
+async function playFile(path,name){const seq=++playSeq,d=await api('/api/history');if(seq!==playSeq)return;
+ const it=(d.items||[]).find(x=>x.path===path&&!x.finished&&x.pos>30);
+ if(it)return offerResume(path,it.pos,name);
+ if(onPhone())return playHere(path,0,name);
+ toast('Starting '+name+' on '+targetName());return castTo(path,0,name);}
+function offerResume(path,pos,name){detailSeq++;const d=$('dbody'),t=document.createElement('h2');t.textContent=name;
+ const a=document.createElement('div');a.className='dact';
+ a.appendChild(actBtn('Resume '+fmt(pos),'ac',()=>playItem(path,pos,name)));
+ a.appendChild(actBtn('Start over','',()=>playItem(path,0,name)));
+ d.replaceChildren(t,screenNote(),a);$('detail').classList.add('on');$('detail').scrollTop=0;}
+const PHONE_FILES=['mp4','m4v','mov'];
+function extOf(path){return (/\.([^./\\]+)$/.exec(path)||[])[1]||'';}
+/* It can't play on the phone: say why, and offer the other screen by name. */
+function notHere(why,path,resume,name){const m=$('pmsg');m.replaceChildren(document.createTextNode(why+' '));
+ m.appendChild(actBtn((resume?'Resume':'Play')+' on '+targetName()+' instead','',()=>{tab('remote');castTo(path,resume,name);}));}
+async function playHere(path,resume,name){const seq=++playSeq,m=$('pmsg'),ext=extOf(path).toLowerCase();
+ if(!PHONE_FILES.includes(ext)){notHere('Phones can play MP4, M4V and MOV files, and '+name+' is '+(ext?ext.toUpperCase():'another kind')+'.',path,resume,name);return;}
+ m.textContent='Opening '+name+'…';
+ const d=await api('/api/media',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path})});
+ if(seq!==playSeq)return;                           // something else was picked meanwhile
+ if(!d.ok){m.textContent=d.error||'Could not open video.';return;}
+ const v=$('phonevideo');let tries=0,settled=!resume;
+ /* Go to the saved place once the video is ready, and check it got there: some
+    phones ignore that until playback starts, so it's tried once more then. */
+ const there=()=>v.currentTime>=resume-10;
+ const go=()=>{tries++;v.currentTime=resume;};
+ v.onloadedmetadata=()=>{if(seq===playSeq&&!settled&&!tries)go();};
+ v.onseeked=()=>{if(seq===playSeq&&!settled&&there()){settled=true;m.textContent=name+' is at '+fmt(resume)+'. Press play above, then choose AirPlay.';}};
+ v.onplaying=()=>{if(seq!==playSeq||settled)return;
+  if(there()){settled=true;return;}
+  if(tries<2){go();return;}
+  settled=true;m.textContent="This phone couldn't go to "+fmt(resume)+'. Drag the time bar there instead.';};
+ v.onerror=()=>{if(seq===playSeq)notHere("This phone can't play "+name+'.',path,resume,name);};
+ v.src=d.url;v.load();$('phoneplayer').hidden=false;
+ m.textContent=(resume?'Going to '+fmt(resume)+' in '+name+'. ':name+' is ready. ')+'Press play above, then choose AirPlay.';}
+function closeDetail(){detailSeq++;$('detail').classList.remove('on');}
 function detailHead(it,meta,overview){const h=document.createElement('div');h.className='dhead';h.appendChild(posterBox(it,0,''));
  const r=document.createElement('div');const t=document.createElement('h2');t.textContent=it.title;r.appendChild(t);
  const m=document.createElement('div');m.className='dmeta';m.textContent=meta;r.appendChild(m);h.appendChild(r);
@@ -587,14 +657,15 @@ function detailHead(it,meta,overview){const h=document.createElement('div');h.cl
  if(overview){const o=document.createElement('div');o.className='dover';o.textContent=overview;o.onclick=()=>o.classList.toggle('open');f.appendChild(o);}
  return f;}
 function actBtn(label,cls,fn){const b=document.createElement('button');b.textContent=label;if(cls)b.className=cls;b.addEventListener('click',fn);return b;}
-function openMovie(m){const d=$('dbody');d.replaceChildren(detailHead(m,[m.year,srcName(m.src),m.finished?'Watched':(m.pos?'Stopped at '+fmt(m.pos):'')].filter(Boolean).join(' · '),''));
+function openMovie(m){detailSeq++;const d=$('dbody');d.replaceChildren(detailHead(m,[m.year,srcName(m.src),m.finished?'Watched':(m.pos?'Stopped at '+fmt(m.pos):'')].filter(Boolean).join(' · '),''));
  const a=document.createElement('div');a.className='dact';
  if(m.pos&&!m.finished){a.appendChild(actBtn('Resume '+fmt(m.pos),'ac',()=>playItem(m.path,m.pos,m.title)));a.appendChild(actBtn('Start over','',()=>playItem(m.path,0,m.title)));}
  else a.appendChild(actBtn('Play','ac',()=>playItem(m.path,0,m.title)));
- d.appendChild(a);$('detail').classList.add('on');$('detail').scrollTop=0;}
+ d.appendChild(screenNote());d.appendChild(a);$('detail').classList.add('on');$('detail').scrollTop=0;}
 let SHOW=null;
-async function openShow(key){const d=$('dbody');d.replaceChildren(msgDiv('Loading…'));$('detail').classList.add('on');$('detail').scrollTop=0;
+async function openShow(key){const seq=++detailSeq;const d=$('dbody');d.replaceChildren(msgDiv('Loading…'));$('detail').classList.add('on');$('detail').scrollTop=0;
  const s=await api('/api/library/show?key='+encodeURIComponent(key));
+ if(seq!==detailSeq)return;                         // closed, or another title opened since
  if(!s.ok){d.replaceChildren(msgDiv(s.error||'Could not load show.'));return;}
  SHOW=s;const meta=[s.year,s.seasons.length+(s.seasons.length===1?' season':' seasons'),s.source||srcName(s.src),s.watched+'/'+s.total+' watched'].filter(Boolean).join(' · ');
  d.replaceChildren(detailHead({key:s.key,title:s.title},meta,s.overview));
@@ -602,7 +673,7 @@ async function openShow(key){const d=$('dbody');d.replaceChildren(msgDiv('Loadin
  if(n){const label=n.pos&&!n.finished?'Resume '+n.label+' · '+fmt(n.pos):(s.state==='new'?'Start '+n.label:'Play '+n.label);
   a.appendChild(actBtn(label,'ac',()=>playItem(n.path,n.finished?0:n.pos,epLabel(n))));}
  else a.appendChild(actBtn('All watched','',()=>{}));
- d.appendChild(a);
+ d.appendChild(screenNote());d.appendChild(a);
  const chips=document.createElement('div');chips.id='seasons';d.appendChild(chips);
  const list=document.createElement('div');list.id='eplist';d.appendChild(list);
  const nextSeason=n?s.seasons.findIndex(x=>x.season===n.season):0;
@@ -620,16 +691,6 @@ function showSeason(i){const s=SHOW;if(!s)return;const chips=$('seasons').childr
   b.appendChild(body);
   if(e.finished){const c=document.createElement('span');c.className='es';c.textContent='✓';b.appendChild(c);}
   b.addEventListener('click',()=>playItem(e.path,e.finished?0:e.pos,epLabel(e)));list.appendChild(b);}}
-async function castFile(path,name){const b=$('bmsg');
- if($('playmode').value==='phone'){
-  b.textContent='Opening '+name+'…';
-  const d=await api('/api/media',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path})});
-  if(!d.ok){b.textContent=d.error||'Could not open video.';return;}
-  const player=$('phonevideo');player.src=d.url;player.load();$('phoneplayer').hidden=false;
-  b.textContent='Press play above, then choose AirPlay.';return;
- }
- b.textContent='Casting '+name+'…';
- await cmd({kind:'cast',path:path});setTimeout(poll,400);}
 async function resetCompatibility(){const request=compatRequest;if(!request||!request.id)return;
  const b=$('compatbtn');b.disabled=true;
  const result=await cmd({kind:'compatibility_reset',request_id:request.id},true);
@@ -671,7 +732,7 @@ function closeSubs(){$('subs').classList.remove('on');}
 function selectSub(i){cmd({kind:'sub',i:i});closeSubs();setTimeout(poll,900);}
 /* ---- continue watching (overlay, like settings) ---- */
 function openContinue(){loadContinue();$('continue').classList.add('on');}
-function closeContinue(){$('continue').classList.remove('on');}
+function closeContinue(){recentSeq++;$('continue').classList.remove('on');}
 function contRow(it){
  const wrap=document.createElement('div');wrap.className='crow';
  const main=document.createElement('button');main.className='cmain';
@@ -689,14 +750,16 @@ function contRow(it){
  x.addEventListener('click',()=>forgetItem(it.path));
  wrap.appendChild(main);wrap.appendChild(x);return wrap;
 }
-async function loadContinue(){const d=await api('/api/history');const items=(d&&d.items)||[];
+async function loadContinue(){const seq=++recentSeq,d=await api('/api/history');if(seq!==recentSeq)return;
+ const items=(d&&d.items)||[];
  const list=$('clist'),msg=$('cmsg');msg.textContent='';list.replaceChildren();
  if(!d.ok){$('cclear').style.display='none';msg.textContent=d.error||'Could not load recent watching.';return;}
  $('cclear').style.display=items.length?'':'none';
  if(!items.length){msg.textContent='Nothing to continue yet — play something and it\'ll show up here.';return;}
+ list.appendChild(screenNote());
  for(const it of items)list.appendChild(contRow(it));
 }
-function resumeItem(it){cmd({kind:'cast',path:it.path,resume:it.finished?0:(it.pos||0)});setTimeout(poll,400);closeContinue();}
+function resumeItem(it){return playItem(it.path,it.finished?0:(it.pos||0),it.title||'this video');}
 async function forgetItem(path){await cmd({kind:'forget',path:path});loadContinue();}
 async function clearContinue(){await cmd({kind:'clear'});loadContinue();}
 /* Already paired? Then a re-scanned QR doesn't pair again. Unreachable: poll

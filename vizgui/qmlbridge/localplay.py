@@ -36,7 +36,7 @@ from ..qtasync import run_async
 
 NAME = "VLC on this PC"
 REPORT_S = 15          # send the place to the server this often while playing
-END_SLACK = 10         # stopped this close to the end: it finished
+END_SLACK = 10         # stopped this close to the end: it finished (less for short clips)
 SEEK_S = 30            # the rewind/forward step, as on other targets
 SETTLE_S = 20          # a start or move is given this long to reach the place asked for
 START_S = 60           # VLC hasn't played the stream this long after opening it: say so
@@ -79,6 +79,8 @@ class LocalPlayer(QObject):
         self._played = False                 # this item reached PLAYING
         self._advance = False                # an end now may play the next one
         self._want = None                    # [place asked for, since when, back?]: see _settled
+        self._stopped = False                # Stop was pressed: its end isn't an end
+        self._away = False                   # another target is picked
         self._entering = False               # picked again, the server not heard yet
         self._hidden = False                 # paused here, but offered from another screen
         self._last_report = 0.0
@@ -102,7 +104,7 @@ class LocalPlayer(QObject):
         self._item = gen
         self.path, self.title = path, os.path.basename(path)
         self._played, self._last, self.now, self._url = False, {}, {}, None
-        self._advance = self._entering = self._hidden = False
+        self._advance = self._entering = self._hidden = self._stopped = self._away = False
         self._want = [int(resume), None, False] if resume else None
         self._session += 1
         self._started_at = self._clock()
@@ -178,8 +180,8 @@ class LocalPlayer(QObject):
 
     def poll(self):
         gen, item, vlc = self._gen, self._item, self._vlc
-        if not self.path or self._issued != item or self._entering:
-            return                           # VLC isn't playing this item (yet)
+        if not self.path or self._issued != item or self._entering or self._away:
+            return                           # VLC isn't playing this item (yet), or not for us
 
         def done(status):
             if gen != self._gen or item != self._item or self._issued != item:
@@ -214,11 +216,12 @@ class LocalPlayer(QObject):
             self.now, self._played = {}, False      # ended: a later idle isn't another end
             self._timer.stop()
             if self.path and self._want is None:    # (else closed before it got to its place)
-                finished = dur > 0 and pos >= dur - END_SLACK
+                finished = dur > 0 and pos >= dur - min(END_SLACK, max(4, dur // 10))
                 log.info("VLC on this PC: %s ended at %ss of %ss (%s)", self.title, pos, dur,
                          "finished" if finished else "VLC closed or stopped")
                 self._report(pos=dur if finished else pos, dur=dur, force=True, playing=False)
-                if finished and self.auto_next and self._advance:
+                if (finished and self.auto_next and self._advance and not self._stopped
+                        and not status.get("closed")):
                     self.step(1)
             self.changed.emit()
             return
@@ -321,7 +324,9 @@ class LocalPlayer(QObject):
                 "forward": lambda: vlc.seek(SEEK_S)}.get(action)
         if call is None or self._starting():
             return                           # nothing of ours in VLC to control yet
-        if action != "playpause":
+        if action == "playpause":
+            self._stopped = False            # played on after a Stop
+        else:
             self._want = None
         self._command(call, lambda _: self.poll())
 
@@ -332,7 +337,9 @@ class LocalPlayer(QObject):
         if not starting:
             self._report(force=True, playing=False)
         gen = self._supersede()
-        self.request, self._advance = None, False   # a stop near the end isn't an end
+        # A stop near the end isn't an end, even if VLC says it plays a
+        # moment longer: only playing something again changes that.
+        self.request, self._stopped = None, True
         if starting:                         # never started: no place to record
             self.path, self.now = None, {}
             self.changed.emit()
@@ -393,7 +400,7 @@ class LocalPlayer(QObject):
         item, starting = self._item, self._starting()
         self._report(playing=False)
         self._supersede()
-        self._entering = False
+        self._entering, self._away = False, True
         if starting:
             self.request = None
         vlc = self._vlc
@@ -409,7 +416,7 @@ class LocalPlayer(QObject):
         (it may have been paused, played on, or closed meanwhile). First the
         server says what was played there since and where this file is by now;
         it also pauses its own VLC if that was playing for this computer."""
-        self.now, self._advance, self._hidden = {}, False, False
+        self.now, self._advance, self._hidden, self._away = {}, False, False, False
         gen, client, player = self._gen, self._client, self.player
         held = self.path if self.path and self._issued == self._item else ""
         self._entering = True                # nothing is shown or reported until then

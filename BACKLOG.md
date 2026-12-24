@@ -116,6 +116,10 @@ deferred if they are not worth pursuing.
 
 ## Ideas
 
+- **Save the place while a video plays on the phone** — Open. Phone / AirPlay
+  resumes from the saved place but doesn't report progress, so Continue
+  watching stays where it was. The report that desktops send ("progress")
+  would fit; do it with profiles, so it counts for the right person.
 - **Play on another computer's VLC** — Requested 2026-12-24. "VLC on this PC"
   is known only to the app on that computer; every window should be able to
   pick it by the computer's name ("VLC on laptop"). Rules agreed so far:

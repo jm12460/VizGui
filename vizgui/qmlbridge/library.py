@@ -234,6 +234,7 @@ class LibraryModel(QObject):
         self._rescan_poll.setInterval(1500)
         self._rescan_poll.timeout.connect(self.reload)
         self._loading = False
+        self._load_seq = 0
         self._data = {"continue": [], "shows": [], "movies": [], "sources": []}
         self._show = {}
         self._show_seq = 0
@@ -304,8 +305,11 @@ class LibraryModel(QObject):
     def load(self, refresh=False):
         self._loading = True
         self.changed.emit()
-        provider = self._provider
-        self._run(lambda: provider.overview(refresh), self._loaded)
+        self._load_seq += 1
+        provider, seq = self._provider, self._load_seq
+        # An older load (from before a rename, say) must not undo a newer one.
+        self._run(lambda: provider.overview(refresh),
+                  lambda result: self._loaded(result) if seq == self._load_seq else None)
 
     def _loaded(self, result):
         self._loading = False

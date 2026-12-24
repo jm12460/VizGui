@@ -62,6 +62,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **"Continue here" from a TV played the episode on both screens.** The TV
   is now stopped first, including when continuing on VLC on this PC. If it
   doesn't answer, a banner names the TV that may still be playing.
+- **The next episode could start after you had stopped.** Stop in the last
+  seconds, closing VLC during the credits, or stopping the TV with its own
+  remote there counted as reaching the end. The next one now starts only when
+  an episode really plays to its end; it's still marked watched as before.
+- **Phone page: the same video now plays on the screen you chose, from where
+  you left off, wherever you pick it.** With Phone / AirPlay chosen, Resume
+  started from the beginning and Recent cast to the TV anyway; Browse and its
+  search ignored the saved place everywhere. Each now says which screen it
+  will play on, and a file the phone can't play offers the TV by name.
+- **Phone page: a slow folder, show or search could replace the one opened
+  after it,** and so could a late error. The latest one counts.
+- **Phone page: scanning for TVs gave up after 6 seconds,** before the server
+  had finished. It now waits long enough and can be cancelled.
 - **Going back to a paused player resumed its old place, and could save it
   over newer progress.** Watched on a computer, continued on the server's
   screen and taken back, a file went on from where the first player had been
