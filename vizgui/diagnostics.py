@@ -161,7 +161,7 @@ def _source_reachable(source):
         pool.shutdown(wait=False)
 
 
-def _setup(cfg):
+def _setup(cfg, phone_by=""):
     lines = []
     targets = cfg.get("targets", []) or []
     kinds = {}
@@ -174,9 +174,12 @@ def _setup(cfg):
     for i, source in enumerate(sources, 1):
         lines.append(f"  {i}. {_source_reachable(source)}")
     web = cfg.get("web") or {}
-    lines.append(f"- phone remote: {'on' if web.get('enabled', True) else 'off'}, "
-                 f"port {web.get('port', 8950)}, "
-                 f"{len(web.get('devices', []) or [])} paired device(s)")
+    if phone_by:                 # this app doesn't listen: the settings here aren't in use
+        lines.append(f"- phone remote: not served by this app, but by {phone_by}")
+    else:
+        lines.append(f"- phone remote: {'on' if web.get('enabled', True) else 'off'}, "
+                     f"port {web.get('port', 8950)}, "
+                     f"{len(web.get('devices', []) or [])} paired device(s)")
     lines.append(f"- server VLC: {'on' if (cfg.get('server') or {}).get('vlc') else 'off'}")
     lines.append(f"- library settings: TMDB key {'set' if (cfg.get('library') or {}).get('tmdb_key') else 'not set'}, "
                  f"{len((cfg.get('library') or {}).get('overrides', {}) or {})} renamed title(s)")
@@ -222,8 +225,9 @@ def _history():
     return [f"- damaged watch history kept as: {', '.join(kept)}"] if kept else []
 
 
-def collect(mode="standalone", cfg=None, log_lines=60, caster_lines=20):
-    """The full report (already redacted)."""
+def collect(mode="standalone", cfg=None, log_lines=60, caster_lines=20, phone_by=""):
+    """The full report (already redacted). ``phone_by``: who serves the phone
+    remote when it isn't this app."""
     cfg = cfg if cfg is not None else config.CFG
     commit = _commit()
     lines = [
@@ -241,7 +245,7 @@ def collect(mode="standalone", cfg=None, log_lines=60, caster_lines=20):
         session = os.environ.get("XDG_SESSION_TYPE", "?")
         lines.append(f"- desktop: {desktop} ({session})")
     lines += ["", "## Tools"] + _tools()
-    lines += ["", "## Setup"] + _setup(cfg) + _service() + _library() + _history()
+    lines += ["", "## Setup"] + _setup(cfg, phone_by) + _service() + _library() + _history()
     lines += ["", f"## Recent log (last {log_lines} lines)", "```"]
     lines += _tail(LOG_PATH, log_lines) + ["```"]
     lines += ["", f"## Player output (last {caster_lines} lines)", "```"]

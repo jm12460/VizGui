@@ -107,7 +107,7 @@ AppWindow {
         }
         Choice {
             text: "Run standalone"
-            detail: "Play on this PC only. The server keeps the TV; you'll see what it's playing."
+            detail: "Play on this PC only, in VLC. The server keeps the TVs: to cast, connect to it instead."
             glyph: "monitor"
             onClicked: startup.choose("standalone", remember.checked)
         }

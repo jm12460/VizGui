@@ -209,9 +209,13 @@ def apply_update(module_file=None, run=subprocess.run):
     return {"ok": False, "changed": False, "message": how_to_update(module_file)}
 
 
-def relaunch_command(module_file=None):
-    """(argv, cwd) to start this desktop app again after an update."""
-    return [sys.executable, "-m", "vizgui", *sys.argv[1:]], _package_root(module_file)
+def relaunch_command(module_file=None, connect=False):
+    """(argv, cwd) to start this desktop app again after an update;
+    ``connect``: straight into the running server, without asking."""
+    args = [a for a in sys.argv[1:] if a != "--connect"] + (["--connect"] if connect else [])
+    # An installer build is its own program, not Python with a module to run.
+    run = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "vizgui"]
+    return [*run, *args], _package_root(module_file)
 
 
 UNSURE = ("Couldn't check whether the background server is playing, so it keeps the old "

@@ -94,7 +94,8 @@ class QmlInterface(QObject):
         self.notices = NoticesModel(backend, self.playback, self)
         self.recent = RecentModel(backend, self)
         self.recent.forgotten.connect(self.library.reload)
-        self.notices.restartRequested.connect(self.restart)
+        self.notices.restartRequested.connect(lambda: self.restart())
+        self.notices.connectRequested.connect(lambda: self.restart(connect=True))
         self.setup.saved.connect(self.library.reload)
         self.setup.saved.connect(self.files.reload)
         self.settings.restartRequested.connect(lambda: self.restart())
@@ -174,14 +175,15 @@ class QmlInterface(QObject):
         return root
 
     @Slot()
-    def restart(self):
+    def restart(self, connect=False):
         """Start a fresh VizGui once this one has exited (so the phone remote's
-        port is free), then quit. Used after an update."""
+        port is free), then quit. Used after an update, and with ``connect``
+        to become a window of the running server."""
         import atexit
         import subprocess
         from PySide6.QtWidgets import QApplication
         from .. import platforms, updates
-        argv, cwd = updates.relaunch_command()
+        argv, cwd = updates.relaunch_command(connect=connect)
         atexit.register(lambda: subprocess.Popen(argv, cwd=cwd, start_new_session=True,
                                                  **platforms.no_window()))
         self.close()

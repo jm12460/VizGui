@@ -173,15 +173,21 @@ Item {
                             implicitHeight: 48
                             enabled: modelData.selectable
                             hoverEnabled: true
-                            Accessible.name: modelData.name
+                            Accessible.name: modelData.name + (modelData.note ? ", " + modelData.note : "")
                             onClicked: { playback.selectTarget(index); picker.close() }
                             background: Rectangle { radius: 10; color: choice.index === playback.targetIndex ? Theme.hover
                                                                    : choice.hovered ? Theme.subtle : "transparent" }
                             contentItem: RowLayout {
                                 spacing: 12
                                 Icon { Layout.leftMargin: 10; name: "tv"; size: 18 }
-                                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: choice.modelData.name; color: Theme.text
-                                       font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold; elide: Text.ElideRight }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 1
+                                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: choice.modelData.name; color: Theme.text
+                                           font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold; elide: Text.ElideRight }
+                                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; visible: text !== ""; text: choice.modelData.note
+                                           color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12; elide: Text.ElideRight }
+                                }
                                 Icon { Layout.rightMargin: 10; visible: choice.index === playback.targetIndex
                                        name: "check"; color: Theme.accentSoft; size: 16 }
                             }
@@ -194,8 +200,11 @@ Item {
                         spacing: 8
                         Icon { name: "lock"; size: 14; color: playback.connected ? Theme.ok : Theme.error }
                         Text { textFormat: Text.PlainText;
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
                             text: playback.mode === "connected"
                                   ? (playback.connected ? "VizGui server · encrypted" : "Server not reachable")
+                                  : playback.tvsAt ? "Playing from this PC. The TVs belong to " + playback.tvsAt + "."
                                   : "Playing from this PC"
                             color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12
                         }

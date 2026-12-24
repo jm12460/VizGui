@@ -62,6 +62,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **"Continue here" from a TV played the episode on both screens.** The TV
   is now stopped first, including when continuing on VLC on this PC. If it
   doesn't answer, a banner names the TV that may still be playing.
+- **Standalone beside a running server: casting failed with only "Playback
+  not allowed".** The server has the TVs then. VizGui now says so, with where
+  the server is, and offers to connect or to play on VLC here instead. The
+  startup question says it before you choose, TVs are marked "Controlled by
+  the server" in the picker, and it starts on VLC. Every refused play is
+  logged with its reason. The diagnostics report no longer claims a phone
+  remote this app isn't serving.
 - **The next episode could start after you had stopped.** Stop in the last
   seconds, closing VLC during the credits, or stopping the TV with its own
   remote there counted as reaching the end. The next one now starts only when

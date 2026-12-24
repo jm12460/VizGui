@@ -22,6 +22,7 @@ def _banner(bid, tone, title, body="", actions=()):
 class NoticesModel(QObject):
     changed = Signal()
     restartRequested = Signal()       # the app restarts itself (see app.py)
+    connectRequested = Signal()       # ... as a window of the running server
 
     def __init__(self, backend, playback, parent=None, run=run_async, updates=None,
                  health=None, history_module=None, appearance=None, open_url=None):
@@ -43,7 +44,9 @@ class NoticesModel(QObject):
         self._offered = None          # (path, target) this window offered by itself
         self._given = None            # id of the server's last offer handled
         self._still = ""              # the TV reported as possibly still playing
+        self._refusal = None          # the play a server's TV was refused for: {path, resume}
         backend.statusChanged.connect(self._status)
+        backend.refused.connect(self._refused)
 
     banners = Property("QVariantList", lambda self: list(self._banners.values()), notify=changed)
 
@@ -149,7 +152,8 @@ class NoticesModel(QObject):
                 self._show_handoff(path, given.get("title") or path, pos, index, targets, None,
                                    f"From {fmt_time(pos)}, where it was on another computer.")
             return
-        if played is not None and index >= 0 and index != played["index"] and not busy:
+        if (played is not None and index >= 0 and index != played["index"] and not busy
+                and not (index < len(targets) and targets[index].get("note"))):   # the server's TV
             self._playing = None
             self._offered = (played["path"], index)
             picked = targets[index].get("type") if index < len(targets) else ""
@@ -176,6 +180,25 @@ class NoticesModel(QObject):
         self._handoff = {"path": path, "pos": pos, "to": index, "from": move_from}
         self._set(_banner("handoff", "info", f"Continue {line}" + (f" on {name}?" if name else "?"),
                           body, (("continue", "Continue here", True), ("dismiss", "Not now", False))))
+
+    # ── a TV that's the server's ───────────────────────────────────────────
+
+    def _vlc_index(self):
+        targets = (self._backend.status or {}).get("targets") or []
+        return next((i for i, t in enumerate(targets) if t.get("type") == "vlc"), None)
+
+    def _refused(self, result):
+        if result.get("reason") != "server_tv":
+            return
+        status = self._backend.status or {}
+        index, targets = status.get("target_index"), status.get("targets") or []
+        tv = targets[index]["name"] if isinstance(index, int) and 0 <= index < len(targets) else "This TV"
+        self._refusal = {"path": result.get("path"), "resume": int(result.get("resume") or 0)}
+        actions = [("connect", "Connect to the server", True)]
+        if self._vlc_index() is not None:
+            actions.append(("vlc", "Play on VLC here", False))
+        self._set(_banner("server_tv", "warn", f"{tv} is controlled by the server",
+                          str(result.get("error") or ""), (*actions, ("dismiss", "Dismiss", False))))
 
     def _note_still_playing(self, name):
         """The server couldn't stop the TV something was moved from."""
@@ -285,6 +308,14 @@ class NoticesModel(QObject):
             self._drop("handoff")
             self._backend.command("cast", path=offer["path"], resume=offer["pos"],
                                   move_from=offer["from"])
+        elif bid == "server_tv" and self._refusal:
+            refusal, self._refusal = self._refusal, None
+            self._drop(bid)
+            if action == "connect":
+                self.connectRequested.emit()
+            elif action == "vlc" and self._vlc_index() is not None:
+                self._backend.command("target", index=self._vlc_index())
+                self._backend.command("cast", path=refusal["path"], resume=refusal["resume"])
         elif bid == "update":
             self._update_action(action)
 

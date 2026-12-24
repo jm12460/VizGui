@@ -27,6 +27,10 @@ class Backend(QObject):
     connectionChanged = Signal(bool)
     message = Signal(str, str)          # tone ("info" | "warn" | "error" | "ok"), text
 
+    # A play that was refused, with its "reason" (see Engine.web_do), so the
+    # window can offer what to do instead.
+    refused = Signal(dict)
+
     mode = ""                            # "standalone" | "connected"
 
     def __init__(self, parent=None):
@@ -261,7 +265,7 @@ class EngineBackend(Backend):
     CAST_POLL_MS = 3000
     TICK_MS = 1000
 
-    def __init__(self, engine_factory=None, playback_role="owner", parent=None):
+    def __init__(self, engine_factory=None, playback_role="owner", parent=None, server_name=""):
         super().__init__(parent)
         if engine_factory is None:
             from ..engine import Engine
@@ -269,7 +273,9 @@ class EngineBackend(Backend):
         self.engine = engine_factory(run_async=run_async, on_change=self._changed,
                                      on_status=self._engine_status,
                                      playback_role=playback_role)
+        self.engine.server_name = server_name
         self.connected = True
+        self._said = ""                  # the engine's last message, to say it once
         self._timers = []
         self.phone_error = ""
         # The phone web server (webremote) talks to its "window" through these.
@@ -283,6 +289,7 @@ class EngineBackend(Backend):
 
     def _engine_status(self, text):
         if text:
+            self._said = str(text)
             self.message.emit(tone_of(text), str(text))
 
     def start(self):
@@ -323,9 +330,13 @@ class EngineBackend(Backend):
         self._changed()
 
     def command(self, kind, **payload):
+        self._said = ""
         result = self.engine.web_do(kind, payload)
         if isinstance(result, dict) and result.get("ok") is False and result.get("error"):
-            self.message.emit("error", str(result["error"]))
+            if str(result["error"]) != self._said:
+                self.message.emit("error", str(result["error"]))
+            if result.get("reason"):
+                self.refused.emit(result)
         elif isinstance(result, dict) and result.get("message"):
             self.message.emit("info", str(result["message"]))
         self._changed()

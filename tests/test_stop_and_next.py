@@ -198,12 +198,23 @@ def test_a_tvs_real_end_plays_the_next_one_once(tv):
     assert starts(screen) == 2
 
 
-def test_stopped_with_the_tvs_own_remote_during_the_credits(tv):
+def test_stopped_with_the_tvs_own_remote_during_the_credits(tv, caplog):
     """The TV only says it's idle. At 940 of 1000 that's watched, not an end."""
     e, screen, poll = tv
+    caplog.set_level("INFO")
     poll(at(940), ENDED)
     assert starts(screen) == 1 and history.place(EP)["finished"]
     assert (e._playback_request or {}).get("state") != "interrupted"   # nothing went wrong
+    assert "watched, but not played to its end" in caplog.text
+
+
+def test_an_ordinary_stop_isnt_logged_as_watched(tv, caplog):
+    e, screen, poll = tv
+    caplog.set_level("INFO")
+    poll(at(524))
+    e.web_do("transport", {"action": "stop"})
+    poll(ENDED)
+    assert "watched" not in caplog.text and not history.place(EP)["finished"]
 
 
 @pytest.mark.parametrize("lost", [{"idle": True, "busy": True, "error": "no route"}, CLOSED,

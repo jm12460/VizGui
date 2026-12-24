@@ -76,7 +76,7 @@ def test_connected_checks_the_servers_tvs_from_here_and_says_what_it_cant(monkey
     model.test()
     assert seen == [([], [{"name": "Basement TV"}])]
     assert model.results[-1]["name"] == "The server's folders and shares"
-    monkeypatch.setattr("vizgui.diagnostics.collect", lambda mode: f"report ({mode})")
+    monkeypatch.setattr("vizgui.diagnostics.collect", lambda mode, **k: f"report ({mode})")
     model.collect()
     assert model.report == "report (connected desktop)\n\n# Server\n\nserver report"
 
@@ -84,7 +84,7 @@ def test_connected_checks_the_servers_tvs_from_here_and_says_what_it_cant(monkey
 def test_report_copy_save_and_logs(monkeypatch):
     from PySide6.QtGui import QGuiApplication
     from vizgui.qmlbridge.diagnostics import DiagnosticsModel
-    monkeypatch.setattr("vizgui.diagnostics.collect", lambda mode: "the report")
+    monkeypatch.setattr("vizgui.diagnostics.collect", lambda mode, **k: "the report")
     saved, opened = [], []
     model = DiagnosticsModel(Standalone(), run=sync, save=lambda text: saved.append(text) or "/tmp/r.txt",
                              open_logs=lambda: opened.append(True))
@@ -100,7 +100,7 @@ def test_report_copy_save_and_logs(monkeypatch):
 
 
 def test_a_server_that_cant_report_is_noted_in_the_report(monkeypatch):
-    monkeypatch.setattr("vizgui.diagnostics.collect", lambda mode: "here")
+    monkeypatch.setattr("vizgui.diagnostics.collect", lambda mode, **k: "here")
 
     def broken():
         raise RuntimeError("offline")

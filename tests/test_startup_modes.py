@@ -164,7 +164,7 @@ with patch('vizgui.appearance.apply_startup'), \\
 def _fake_backends(monkeypatch):
     from vizgui.qmlbridge import backend
     class Engine:
-        def __init__(self, playback_role="owner"):
+        def __init__(self, playback_role="owner", server_name=""):
             self._role = playback_role
     class Remote:
         def __init__(self, controller):

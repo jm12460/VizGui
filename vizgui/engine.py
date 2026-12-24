@@ -155,6 +155,7 @@ class Engine:
         self._message = None             # transient now-playing message (error/result)
         self._display_title = ""         # now-playing title while a file is playing
         self._unknown_stream_logged = False   # "transcode source unknown" said for this stream
+        self.server_name = ""            # observer: where the server is ("" = on this computer)
         self._left = None                # what still plays on the TV we switched away from
         self._moving = None              # token of a "Continue here" still stopping that TV
         self._still_playing = ""         # the TV that couldn't be stopped for it
@@ -186,14 +187,32 @@ class Engine:
         """Never operate on a Cast receiver owned by another engine."""
         return self.playback_role == "observer" and self.target == "cast"
 
-    def _observer_blocked(self):
-        if self.playback_role == "observer" and self.target == "airplay":
-            self._status("Network playback is managed by the VizGui server. Connect to control it.")
-            return True
-        if self._cast_observer():
-            self._status("Chromecast is managed by the VizGui server. Connect to control it.")
-            return True
-        return False
+    SERVER_TARGETS = ("cast", "airplay")     # an observer leaves these to the server
+
+    def _server_has(self, kind):
+        """A VizGui server runs, and this kind of target is its to play on."""
+        return self.playback_role == "observer" and kind in self.SERVER_TARGETS
+
+    def server_label(self):
+        return f"your VizGui server at {self.server_name}" if self.server_name else (
+            "the VizGui server on this computer")
+
+    def _observer_blocked(self, to_cast=False):
+        """Refuse, saying why, what only the server may do (see _server_has)."""
+        if not self._server_has(self.target):
+            return False
+        who = self.server_label()
+        reason = f"{who[0].upper()}{who[1:]} controls this TV. "
+        if not to_cast:
+            reason += "Connect to the server to control it."
+        elif any(t.get("type") == "vlc" for t in config.CFG.get("targets", [])):
+            reason += "Connect to the server to cast, or pick VLC on this PC."
+        else:
+            reason += "Connect to the server to cast."
+        log.info("left to the server (%s): %s", self.active_target_name(), reason)
+        self._message = reason
+        self._status(reason)
+        return True
 
     # ---- view hooks ----
     def _changed(self):
@@ -213,7 +232,10 @@ class Engine:
         if not targets:
             self.target_index = -1
             return
-        self.target_index = next((i for i, t in enumerate(targets) if self._usable(t)), 0)
+        usable = [i for i, t in enumerate(targets) if self._usable(t)]
+        # With a server running, start on what this app can play on itself.
+        own = [i for i in usable if not self._server_has(targets[i].get("type", "cast"))]
+        self.target_index = (own or usable or [0])[0]
         self._apply_target(targets[self.target_index])
         if self.target != "cast":
             # The TV's remote keys and status still use the first TV: read its
@@ -697,7 +719,8 @@ class Engine:
 
     def cast(self, path, resume=0, audio=None, sub=None, *, _compatibility=False,
              _request_id=None, _compatibility_origin=None, _force_original=False):
-        if self._observer_blocked():
+        if self._observer_blocked(to_cast=True):
+            log.warning("cast refused (%s): %s", self._message, path)
             return False
         problem = unreadable_media(path)
         if problem:
@@ -765,6 +788,8 @@ class Engine:
         self._user_stopped = False
         ok, msg = self.active.available()
         if not ok:
+            msg = msg or f"{self.active_target_name()} can't be used right now"
+            log.warning("cast refused (%s): %s", msg, path)
             self._playback_request.update(state="failed", error=str(msg))
             self._message = msg
             self._changed()
@@ -1391,7 +1416,7 @@ class Engine:
                                 self.source_duration() or self._np_dur,
                                 os.path.basename(self._now_path or ""))
                 ended = self._reached_end() and not st.get("closed")
-                if not (paused or early or ended):
+                if not (paused or early or ended or self._user_stopped):
                     log.info("stopped at %ss of %ss: watched, but not played to its end, so the "
                              "next one isn't started", self.playback_position(),
                              self.source_duration() or self._np_dur)
@@ -1800,6 +1825,8 @@ class Engine:
                           target.get("type") == "cast")
             targets.append({"i": i, "name": tname(target), "type": target.get("type", "cast"),
                             "addr": str(target.get("addr") or ""),
+                            "note": ("Controlled by the server"
+                                     if self._server_has(target.get("type", "cast")) else ""),
                             "selectable": bool(selectable)})
         sources = [{"i": i, "name": s.get("name") or s.get("path", "?")}
                    for i, s in enumerate(config.CFG.get("sources", []))]
@@ -1829,6 +1856,7 @@ class Engine:
             "still_playing": self._still_playing,
             "handoff": self.handoff(),
             "started_by": list(self._started_by),
+            "tvs_at": self.server_label() if self.playback_role == "observer" else "",
             "volume": self.has_tv_keys() or self.volume_via_target(),
             # source_dur: the file's own length. A live (converted) stream's
             # receiver reports only what it has buffered as "dur".
@@ -1958,7 +1986,14 @@ class Engine:
                     if self._move_here(path, resume, p.get("move_from"), by):
                         return {"ok": True, "state": "accepted"}
                     if not self._cast_for(by, path, resume):
-                        return {"ok": False, "error": self._message or "Playback not allowed"}
+                        answer = {"ok": False, "error": self._message or (
+                            "VizGui couldn't start this, and doesn't know why. Diagnostics "
+                            "has the log")}
+                        if self._server_has(self.target):
+                            answer.update(reason="server_tv", path=path, resume=resume)
+                        elif not self._message:
+                            log.error("cast refused without a reason: %s", path)
+                        return answer
                     return self._playback_accepted()
                 else:
                     log.warning("web cast refused (outside sources): %s", path)

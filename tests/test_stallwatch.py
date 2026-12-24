@@ -113,3 +113,41 @@ def test_real_arm_repeats_while_stuck(tmp_path, monkeypatch):
     w.stop()
     (seconds, kw), = calls
     assert seconds == stallwatch.STALL_S and kw["repeat"] is True and kw["exit"] is False
+
+
+class FakePulse:
+    def __init__(self, worst):
+        self.worst = worst
+
+    def take(self):
+        return self.worst
+
+    def stop(self):
+        pass
+
+
+@pytest.mark.parametrize("others,said", [(0.6, "kept running"), (6.3, "whole computer was paused")])
+def test_a_stall_says_whether_the_rest_stopped_too(tmp_path, others, said):
+    """A 6.4 s stall with no CPU used and nothing in the stacks (2026-12-24)
+    could have been the window or the whole virtual machine."""
+    now = [100.0]
+    w = stallwatch.StallWatch(path=str(tmp_path / "s.log"), clock=lambda: now[0], arm=lambda *a: None,
+                              cancel=lambda: None, cpu=lambda: 0.0, pulse=FakePulse(others))
+    assert w.start()
+    now[0] += 6.4
+    w.beat()
+    w.stop()
+    assert said in (tmp_path / "s.log").read_text(encoding="utf-8")
+
+
+def test_the_pulse_counts_a_pause_that_is_still_going_on():
+    now = [0.0]
+    p = stallwatch.Pulse(clock=lambda: now[0])
+    now[0] = 0.5
+    p.tick()
+    now[0] = 7.0                                             # not woken yet, but the window is
+    assert p.take() == 6.5
+    p.tick()
+    now[0] = 7.5
+    p.tick()
+    assert p.take() == 6.5 and p.take() == 0.0
