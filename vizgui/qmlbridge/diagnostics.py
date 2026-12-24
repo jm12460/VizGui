@@ -38,6 +38,10 @@ class DiagnosticsModel(QObject):
     def _connected(self):
         return self._backend.mode == "connected"
 
+    def _tvs_at(self):
+        """The server that has the TVs while this app runs beside it, or ""."""
+        return (getattr(self._backend, "status", None) or {}).get("tvs_at") or ""
+
     @Slot()
     def show(self):
         self._open = True
@@ -60,7 +64,7 @@ class DiagnosticsModel(QObject):
             return
         self._testing = True
         self.changed.emit()
-        connected = self._connected()
+        connected, tvs_at = self._connected(), self._tvs_at()
         controller = getattr(self._backend, "controller", None)
         check = self._check
 
@@ -72,7 +76,10 @@ class DiagnosticsModel(QObject):
                     raise RuntimeError((setup or {}).get("error", "the server didn't answer"))
                 return check([], setup.get("targets") or []) + [shared.server_note()]
             from .. import config
-            return check(config.CFG.get("sources", []), config.CFG.get("targets", []))
+            targets = config.CFG.get("targets", [])
+            has_tv = any(t.get("type") in ("cast", "airplay") for t in targets)
+            return check(config.CFG.get("sources", []), targets) + (
+                [shared.tvs_note(tvs_at)] if tvs_at and has_tv else [])
 
         def safe():
             try:
@@ -95,7 +102,7 @@ class DiagnosticsModel(QObject):
             return
         self._collecting = True
         self._say("")
-        connected = self._connected()
+        connected, tvs_at = self._connected(), self._tvs_at()
         controller = getattr(self._backend, "controller", None)
 
         def work():
@@ -103,7 +110,7 @@ class DiagnosticsModel(QObject):
                 fetch = (shared.server_report_from(controller.client,
                                                    (controller.snapshot or {}).get("server"))
                          if connected and controller is not None else None)
-                return shared.report(connected, fetch)
+                return shared.report(connected, fetch, tvs_at)
             except Exception as exc:                  # noqa: BLE001 - shown in the window
                 return f"Couldn't collect the report: {exc}"
 

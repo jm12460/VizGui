@@ -118,7 +118,9 @@ def main():
                     # The server owns the TV; this app plays on this PC only
                     # and shows what the TV is doing (as the classic window does).
                     from .qmlbridge.backend import EngineBackend
-                    if _start_qml(app, EngineBackend(playback_role="observer")) is not None:
+                    server = "" if getattr(client, "local", True) else str(client.host)
+                    if _start_qml(app, EngineBackend(playback_role="observer",
+                                                     server_name=server)) is not None:
                         return
                 window = MainWindow(playback_role="observer", observer_client=client)
             else:
@@ -128,7 +130,8 @@ def main():
             window.show()
 
         from .appearance import startup_choice
-        remembered = startup_choice()            # Settings → Server and phone
+        # "Connect to the server" in a standalone window restarts with --connect.
+        remembered = "connect" if "--connect" in sys.argv[1:] else startup_choice()
         if remembered in ("connect", "standalone"):
             proceed(remembered)
         elif not (use_qml and _ask_startup(app, where, proceed)):

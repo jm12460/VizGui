@@ -399,6 +399,7 @@ class MainWindow(QMainWindow):
 
     def _start_observer(self, client):
         from ..remote_controller import RemoteController
+        self.engine.server_name = "" if getattr(client, "local", True) else str(client.host)
         self.observer_controller = RemoteController(client, self)
         self.observer_controller.status_changed.connect(self._observer_status)
         self.observer_controller.connection_changed.connect(

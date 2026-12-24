@@ -116,6 +116,13 @@ deferred if they are not worth pursuing.
 
 ## Ideas
 
+- **Window stuck for 6.4 s in the Windows VM** — Open, cause unknown (dev13,
+  2026-12-24 03:26, connected, about 5 s before closing). No CPU used and the
+  interface thread waiting inside Qt; the host PC ran normally. Either the
+  whole VM stopped or a wait inside Qt, such as the display driver. The relay
+  thread writing to a paused VLC is normal and can't hold up the window. The
+  stall log now says whether VizGui's other threads stopped too, which tells
+  the two apart next time.
 - **Save the place while a video plays on the phone** — Open. Phone / AirPlay
   resumes from the saved place but doesn't report progress, so Continue
   watching stays where it was. The report that desktops send ("progress")

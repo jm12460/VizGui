@@ -87,7 +87,9 @@ def describe(status):
         **timeline(pos, dur, live),
         "statusTone": tone,
         "statusText": text,
-        "targets": [{"name": t.get("name", "?"), "selectable": bool(t.get("selectable", True))}
+        "tvsAt": status.get("tvs_at") or "",
+        "targets": [{"name": t.get("name", "?"), "selectable": bool(t.get("selectable", True)),
+                     "note": t.get("note") or ""}
                     for t in targets],
         "targetIndex": index,
         "targetName": target,
@@ -203,6 +205,7 @@ class PlaybackModel(QObject):
     statusTone = Property(str, _get("statusTone"), notify=changed)
     statusText = Property(str, _get("statusText"), notify=changed)
     targets = Property("QVariantList", _get("targets"), notify=changed)
+    tvsAt = Property(str, _get("tvsAt"), notify=changed)     # "" unless a server has the TVs
     targetIndex = Property(int, _get("targetIndex"), notify=changed)
     targetName = Property(str, _get("targetName"), notify=changed)
     tvText = Property(str, _get("tvText"), notify=changed)

@@ -24,11 +24,21 @@ def server_note():
             "Media sources to see that they open.")
 
 
-def report(connected, server_report=None):
+def tvs_note(server):
+    """Standalone beside a server: the TVs answer, but aren't this app's."""
+    return (setupcheck.WARN, "Casting from this app",
+            f"Off: {server} controls the TVs. Connect to the server to cast; VLC on this PC "
+            "works either way.")
+
+
+def report(connected, server_report=None, tvs_at=""):
     """The redacted report. ``server_report()`` (connected) returns the
-    server's report text, or raises why it can't."""
+    server's report text, or raises why it can't. ``tvs_at``: standalone
+    beside a server, which has the TVs and the phone remote."""
     from .. import diagnostics
-    text = diagnostics.collect("connected desktop" if connected else "standalone")
+    mode = ("connected desktop" if connected
+            else f"standalone, TVs controlled by {tvs_at}" if tvs_at else "standalone")
+    text = diagnostics.collect(mode, phone_by="the server" if connected else tvs_at)
     if connected and server_report is not None:
         try:
             text += "\n\n# Server\n\n" + server_report()
