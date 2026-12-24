@@ -125,3 +125,96 @@ def test_fresh_vlc_without_a_desktop_says_so_instead_of_launching(monkeypatch):
     assert result.startswith("No desktop to show VLC on")
     launch.assert_not_called()
 
+
+
+# ── watching a start instead of waiting blindly ────────────────────────────
+
+from vizgui.playback import targets  # noqa: E402 - the tests above import it themselves
+
+class _Clock:
+    """time for the targets module: sleeping moves it, nothing waits."""
+    def __init__(self):
+        self.now = 0.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+def _start(monkeypatch, says, exits_at=None, superseded_at=None, old=None):
+    """A CastTarget start whose TV answers says(seconds since launch).
+    -> (result, seconds the start took, seconds of status calls)."""
+    clock = _Clock()
+    monkeypatch.setattr(targets, "time", clock)
+    launched = []
+
+    class Caster:
+        pid, returncode = 1, 1
+
+        def poll(self):
+            return 1 if exits_at is not None and clock.now - launched[0] >= exits_at else None
+
+        def terminate(self):
+            pass
+    asked = []
+
+    def gc(*args, **kw):
+        if args[0] != "status":
+            return True, ""
+        clock.now += 0.1
+        if not launched:
+            return True, old or "Idle"
+        asked.append(clock.now - launched[0])
+        return says(clock.now - launched[0])
+    monkeypatch.setattr(targets, "gc", gc)
+    monkeypatch.setattr(targets.platforms, "launch_caster",
+                        lambda *a, **k: launched.append(clock.now) or Caster())
+    monkeypatch.setattr(targets.media, "probe_media", lambda p: None)
+    monkeypatch.setattr(targets.media, "symlink_serve", lambda p: p)
+    monkeypatch.setattr(targets, "cast_plan", lambda codec, ext: "direct")
+    t = targets.CastTarget()
+    result = t.start("/m/a.mp4", [], False,
+                     current=lambda: superseded_at is None or not launched
+                     or clock.now - launched[0] < superseded_at)
+    return result, clock.now - launched[0], asked
+
+
+def _tv(state, content="http://192.0.2.9:1/new"):
+    return True, f"Default Media Receiver ({state}), [{content}], time remaining=1s/100s"
+
+
+def test_a_start_is_over_as_soon_as_the_tv_plays(monkeypatch, caplog):
+    caplog.set_level("INFO")
+    result, took, _ = _start(monkeypatch, lambda t: _tv("PLAYING" if t > 1.5 else "BUFFERING"))
+    assert result == "playing" and 1.5 <= took < 2.3          # it used to be 5 s, always
+    assert "the TV says BUFFERING" in caplog.text and "the TV says PLAYING" in caplog.text
+
+
+def test_a_slow_tv_is_still_given_its_time_then_left_to_the_polls(monkeypatch):
+    result, took, asked = _start(monkeypatch, lambda t: _tv("BUFFERING"))
+    assert result == "playing" and 5 <= took < 6 and len(asked) <= 10
+
+
+def test_a_tv_not_answering_during_a_start_changes_nothing(monkeypatch):
+    result, took, _ = _start(monkeypatch, lambda t: (False, "context deadline exceeded"))
+    assert result == "playing" and took >= 5
+
+
+def test_a_caster_that_gives_up_is_noticed_at_once(monkeypatch):
+    result, took, _ = _start(monkeypatch, lambda t: _tv("BUFFERING"), exits_at=1)
+    assert result == targets.LAUNCH_FAILED and took < 1.6
+
+
+def test_a_second_skip_doesnt_wait_behind_the_first(monkeypatch):
+    result, took, _ = _start(monkeypatch, lambda t: _tv("BUFFERING"), superseded_at=1)
+    assert "superseded" in result["error"] and took < 1.6
+
+
+def test_what_played_before_isnt_taken_for_the_new_start(monkeypatch):
+    before = "http://192.0.2.9:1/old"
+    result, took, _ = _start(
+        monkeypatch, lambda t: _tv("PLAYING", before if t < 3 else "http://192.0.2.9:1/new"),
+        old=_tv("PLAYING", before)[1])
+    assert result == "playing" and 3 <= took < 4

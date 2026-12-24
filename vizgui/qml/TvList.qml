@@ -85,11 +85,16 @@ ColumnLayout {
                         }
                         Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: tv.modelData.detail
                                elide: Text.ElideRight; color: Theme.textDim; font.family: Theme.mono; font.pixelSize: 12 }
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; visible: text !== ""
+                               text: (playback.targets[tv.index] || {}).note || ""
+                               color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
                     }
                     PillButton {
                         visible: !list.compact && !tv.playing && !tv.renaming
                         enabled: (playback.targets[tv.index] || {}).selectable !== false
                         text: "Play here"; pillHeight: 38; onClicked: playback.selectTarget(tv.index)
+                        Accessible.name: "Play here: " + tv.modelData.name
+                                         + ((playback.targets[tv.index] || {}).note ? ", " + playback.targets[tv.index].note : "")
                     }
                     PillButton {
                         visible: tv.modelData.canPair && !tv.modelData.paired && !tv.renaming && !setup.readOnly

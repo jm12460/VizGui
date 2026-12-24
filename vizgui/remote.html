@@ -417,7 +417,7 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  fails=0;if(lost){setLost(false);toast('Reconnected to VizGui.');}
  syncRecovery(d);if(!d.ok)return;
  const tsel=$('target'),ts=JSON.stringify(d.targets);
- if(ts!==lastTargets){lastTargets=ts;tsel.replaceChildren(...d.targets.map(t=>opt(t.i,t.name,t.selectable===false)));}
+ if(ts!==lastTargets){lastTargets=ts;tsel.replaceChildren(...d.targets.map(t=>opt(t.i,t.name+(t.selectable===false&&t.note?' ('+t.note+')':''),t.selectable===false)));}
  tsel.value=d.target_index;
  const on=d.targets.find(t=>t.i===d.target_index);TARGET=on?on.name:'';
  CAPS=d.capabilities||{};

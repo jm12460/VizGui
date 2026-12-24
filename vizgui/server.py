@@ -78,6 +78,7 @@ class HeadlessController:
         self.stop_event = threading.Event()
         self.workers = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vizgui-io")
         self.engine = Engine(run_async=self.run_async, on_status=self.on_status)
+        self.engine.headless = True
         # One manager (and revision) for local-socket and network administration.
         self.source_manager = source_admin.SourceManager(self)
         self._admin_attempts = AttemptLimiter()

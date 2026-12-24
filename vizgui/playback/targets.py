@@ -67,14 +67,47 @@ class CastTarget(PlaybackTarget):
 
     def _wait_idle(self, budget=4.0):
         """Wait (time-budgeted) for the receiver to report idle, so a replacement
-        session starts from a clean slate instead of racing the old one."""
-        deadline = time.monotonic() + budget
+        session starts from a clean slate instead of racing the old one.
+        -> the content still on it when time ran out, or None."""
+        deadline, content = time.monotonic() + budget, None
         while time.monotonic() < deadline:
             time.sleep(0.4)
             ok, out = gc("status", timeout=3)
             line = out.splitlines()[0] if out else ""
             if not line or "Idle" in line or "Backdrop" in line:
-                return
+                return None
+            content = parse_status(line).get("content_id")
+        return content
+
+    SETTLE_S = 5.0            # how long a start is watched before the normal polls take over
+    SETTLE_STEP_S = 0.25
+
+    def _watch_start(self, handle, old_content, current):
+        """After launching the caster: wait until the TV plays, the caster
+        gives up, or SETTLE_S. -> False when a newer request took over (its
+        start mustn't queue behind the rest of this wait)."""
+        launched, state = time.monotonic(), ""
+        for step in range(int(self.SETTLE_S / self.SETTLE_STEP_S)):
+            if current is not None and not current():
+                log.info("Cast start left after %.1fs: a newer request took over",
+                         time.monotonic() - launched)
+                return False
+            if handle.poll() is not None or time.monotonic() - launched >= self.SETTLE_S:
+                break
+            time.sleep(self.SETTLE_STEP_S)
+            if step % 2 == 0:
+                continue
+            ok, out = gc("status", timeout=3)
+            st = parse_status(out.splitlines()[0]) if ok and out else {}
+            if st.get("content_id") and st["content_id"] == old_content:
+                continue                         # still what played before
+            if st.get("state") and st["state"] != state:
+                state = st["state"]
+                log.info("Cast start: the TV says %s %.1fs after launch", state,
+                         time.monotonic() - launched)
+            if state == "PLAYING":
+                break
+        return True
 
     def start_guarded(self, path, items, auto_next, resume=0, audio=None, sub=None, *, current,
                       max_height=None, request_id=None, generation=None,
@@ -173,7 +206,7 @@ class CastTarget(PlaybackTarget):
         gc("stop")                 # end the receiver session cleanly
         stopped = time.monotonic()
         idle_started = time.monotonic()
-        self._wait_idle()          # let the receiver fully reset before a new
+        old_content = self._wait_idle()   # let the receiver fully reset before a new
                                    # session, or go-chromecast's app-switch handshake
                                    # times out ("context deadline exceeded") on re-cast
         idle = time.monotonic()
@@ -225,17 +258,17 @@ class CastTarget(PlaybackTarget):
                  preparation_done - preparation_started, stopped - stop_started,
                  idle - idle_started, wrapper_done - wrapper_started,
                  launched - launch_at)
-        settle_started = time.monotonic()
-        time.sleep(5)              # let it establish + the TV start
-        settle_done = time.monotonic()
+        handle, settle_started = self.handle, time.monotonic()
+        if not self._watch_start(handle, old_content, current):
+            return {"error": "Playback request superseded"}
         log.info("Cast receiver startup settle request=%s elapsed=%.2fs (engine wait; "
                  "not a measurement of first visible frame)",
-                 request_id or "unknown", settle_done - settle_started)
-        alive = self.handle.poll() is None
-        log.info("caster pid=%s alive=%s (%s) resume=%s", self.handle.pid, alive, what, resume)
+                 request_id or "unknown", time.monotonic() - settle_started)
+        alive = handle.poll() is None
+        log.info("caster pid=%s alive=%s (%s) resume=%s", handle.pid, alive, what, resume)
         if alive:
             return "playing"
-        log.warning("go-chromecast exited early (rc=%s); see %s", self.handle.returncode, CASTER_LOG)
+        log.warning("go-chromecast exited early (rc=%s); see %s", handle.returncode, CASTER_LOG)
         return LAUNCH_FAILED
 
     @staticmethod

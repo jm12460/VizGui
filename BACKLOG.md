@@ -59,7 +59,9 @@ deferred if they are not worth pursuing.
   the new key, then compare startup on a distinct matching file. Keep default
   behavior unchanged until that hardware result and sender-speed attribution
   are convincing.
-- **Live transcode seeks reload** — Observed. A 30-second jump took about five
+- **Live transcode seeks reload** — Observed; measured again 2026-12-24 (6.2 to
+  6.6 s per seek on Windows, of which 5 s was a fixed wait, now replaced by
+  watching the TV; the log's "the TV says PLAYING" gives the TV's own share). A 30-second jump took about five
   seconds on the latest test and reloaded the video. A temporary HLS prototype
   sought into a previously ungenerated section and felt faster; it is not a
   VizGui playback path. Next:
