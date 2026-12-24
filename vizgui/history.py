@@ -140,6 +140,8 @@ def record(path, pos, dur, title="", now=None):
         return
     key = os.path.abspath(path)
     pos, dur = int(pos or 0), int(dur or 0)
+    if dur > 0:
+        pos = min(pos, dur)      # a converted stream's clock can run a little past the end
     d, writable = _read()
     if not writable:
         return

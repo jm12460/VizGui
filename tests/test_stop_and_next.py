@@ -263,3 +263,56 @@ def test_vlc_tells_closed_from_ended(monkeypatch):
     vlc.proc = type("P", (), {"poll": lambda self: None})()       # ours, alive, not answering
     monkeypatch.setattr(T, "vlc_status", lambda: {"error": "timed out"})
     assert vlc.status() == {"idle": True, "busy": True}
+
+
+# ── from a standalone run on Windows, 2026-12-24 ──────────────────────────
+
+LOST = {"idle": True, "busy": True, "error": "context deadline exceeded"}
+
+
+def test_a_seek_that_restarts_the_stream_isnt_a_network_failure(tv, monkeypatch, caplog):
+    e, screen, poll = tv
+    caplog.set_level("INFO")
+    noted = []
+    monkeypatch.setattr(e, "_record_format_observation", lambda *a, **k: noted.append((a, k)))
+    poll(dict(at(100), live=True))
+    noted.clear()
+    e._run = Steps()                                            # the restart is on its way
+    e.jump_to(300)
+    assert e._casting
+    e._poll_done(dict(LOST))
+    assert not e._receiver_unreachable and noted == []
+    assert "not armed" not in caplog.text
+    e._casting = False                                          # started, and still no answer
+    e._poll_done(dict(LOST))
+    assert e._receiver_unreachable
+
+
+def test_a_seek_in_a_converted_stream_says_what_it_does(tv, caplog):
+    e, screen, poll = tv
+    caplog.set_level("INFO")
+    poll(dict(at(100), live=True))
+    e.jump_to(300)
+    assert "seek ahead from 100s to 300s: restarting the converted stream" in caplog.text
+    screen.state = dict(at(5), live=True)
+    e.poll_cast()
+    e.jump_to(120)
+    assert "seek back from 305s to 120s" in caplog.text
+
+
+@pytest.mark.parametrize("auto,nxt,said", [(True, None, "no next file"), (False, NEXT, "auto-next is off")])
+def test_the_last_one_says_it_finished(tv, monkeypatch, caplog, auto, nxt, said):
+    e, screen, poll = tv
+    caplog.set_level("INFO")
+    monkeypatch.setattr(E.media, "next_file", lambda p: nxt)
+    e.auto_next = auto
+    poll(at(998), ENDED)
+    assert f"finished e01.mkv; {said}" in caplog.text and starts(screen) == 1
+
+
+def test_a_place_never_runs_past_the_end(tv):
+    e, screen, poll = tv
+    poll(at(183, 180), ENDED)
+    assert history.place(EP) == {"pos": 180, "dur": 180, "finished": True}
+    history.record("/media/x.mkv", 50, 0)                       # length unknown: as it is
+    assert history.place("/media/x.mkv")["pos"] == 50

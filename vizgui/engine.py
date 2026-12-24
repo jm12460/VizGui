@@ -155,6 +155,7 @@ class Engine:
         self._message = None             # transient now-playing message (error/result)
         self._display_title = ""         # now-playing title while a file is playing
         self._unknown_stream_logged = False   # "transcode source unknown" said for this stream
+        self.headless = False            # the background server: see _why_not_selectable
         self.server_name = ""            # observer: where the server is ("" = on this computer)
         self._left = None                # what still plays on the TV we switched away from
         self._moving = None              # token of a "Continue here" still stopping that TV
@@ -192,6 +193,23 @@ class Engine:
     def _server_has(self, kind):
         """A VizGui server runs, and this kind of target is its to play on."""
         return self.playback_role == "observer" and kind in self.SERVER_TARGETS
+
+    def _why_not_selectable(self, target):
+        """Why ``target`` can't be picked, or "". A headless server may have
+        no desktop to show VLC on, so it plays only where it owns the whole
+        session; in a desktop app every kind it knows can be picked, by its
+        window and by a phone paired with it."""
+        kind = target.get("type", "cast")
+        adapter = self.targets.get(kind)
+        if adapter is None:
+            return "This version of VizGui can't play on it"
+        caps = getattr(adapter, "capabilities", None)
+        owned = (caps.server_owned_session if isinstance(caps, TargetCapabilities)
+                 else kind == "cast")
+        if not self.headless or owned:
+            return ""
+        return ("Off: turn on “Play VLC on the server computer” in Settings" if kind == "vlc"
+                else "The server can't play on it")
 
     def server_label(self):
         return f"your VizGui server at {self.server_name}" if self.server_name else (
@@ -1053,6 +1071,9 @@ class Engine:
         self._awaiting = None
         secs = int(secs)
         if self.now_live and self._now_path:
+            at = self.playback_position()
+            log.info("seek %s from %ss to %ss: restarting the converted stream there",
+                     "back" if secs < at else "ahead", at, secs)
             self.cast(self._now_path, secs, audio=self._audio, sub=self._sub)
         else:
             self._run(lambda: self.active.seek_to(secs), lambda _: self.poll_cast())
@@ -1244,6 +1265,12 @@ class Engine:
             if unknown_duration_live_end:
                 history.mark_finished(old_path)
             return
+        if finished and old_path and not self._user_stopped:
+            log.info("finished %s; %s", os.path.basename(old_path),
+                     "auto-next is off" if not self.auto_next else
+                     "the next one isn't started" if not allow_auto_next else
+                     "VLC goes on by itself" if not self.active.needs_advance_on_end() else
+                     "no next file")
         history.clear_current()
         if unknown_duration_live_end:
             history.mark_finished(old_path)
@@ -1283,6 +1310,12 @@ class Engine:
             self._message = st["error"]
             self._status(st["error"])
             self._changed()
+            return
+        if self.target == "cast" and st.get("error") and self._casting:
+            # Between two sessions (a seek restarts a converted stream) the TV
+            # may not answer. That's our doing, not the network's or the
+            # format's; a TV that is really gone fails the start or a later poll.
+            log.info("Cast status unavailable while starting: ignored")
             return
         if self.target == "cast" and st.get("error"):
             self._receiver_status_content_id = None
@@ -1818,16 +1851,13 @@ class Engine:
             return base
         targets = []
         for i, target in enumerate(config.CFG.get("targets", [])):
-            adapter = self.targets.get(target.get("type"))
-            caps = getattr(adapter, "capabilities", None)
-            selectable = (caps.server_owned_session
-                          if isinstance(caps, TargetCapabilities) else
-                          target.get("type") == "cast")
+            why_not = self._why_not_selectable(target)
             targets.append({"i": i, "name": tname(target), "type": target.get("type", "cast"),
                             "addr": str(target.get("addr") or ""),
-                            "note": ("Controlled by the server"
-                                     if self._server_has(target.get("type", "cast")) else ""),
-                            "selectable": bool(selectable)})
+                            "note": why_not or (
+                                "Controlled by the server"
+                                if self._server_has(target.get("type", "cast")) else ""),
+                            "selectable": not why_not})
         sources = [{"i": i, "name": s.get("name") or s.get("path", "?")}
                    for i, s in enumerate(config.CFG.get("sources", []))]
         capabilities = getattr(self.active, "capabilities", None)

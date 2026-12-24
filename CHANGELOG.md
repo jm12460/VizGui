@@ -62,6 +62,18 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **"Continue here" from a TV played the episode on both screens.** The TV
   is now stopped first, including when continuing on VLC on this PC. If it
   doesn't answer, a banner names the TV that may still be playing.
+- **Starting and seeking on a TV show as playing sooner.** VizGui waited a
+  fixed 5 seconds after launching before looking at the TV; it now watches and
+  goes on as soon as the TV plays. Skipping again no longer waits behind the
+  first skip.
+- **Seeking in a converted video was taken for a network failure** when the TV
+  didn't answer between the two streams, and noted against the format. Saved
+  places no longer run past the end, and the log says when an episode
+  finished with nothing next, and what a seek does.
+- **Standalone: VLC on this PC couldn't be picked again after a TV.** A rule
+  meant for the background server, which may have no screen for VLC, was
+  applied to the desktop app too, in the top picker, in Settings → TVs and on
+  a phone paired with it. A target that really can't be picked now says why.
 - **Standalone beside a running server: casting failed with only "Playback
   not allowed".** The server has the TVs then. VizGui now says so, with where
   the server is, and offers to connect or to play on VLC here instead. The
