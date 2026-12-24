@@ -601,6 +601,13 @@ class Engine:
             return False
         return self.playback_position() < duration * history._FINISHED
 
+    def _reached_end(self):
+        """True when the item ended at its end (or its length is unknown).
+        Watched is not enough to play the next one: a TV stopped with its own
+        remote during the credits only says that it's idle."""
+        duration = self.source_duration() or (0 if self.now_live else self._np_dur)
+        return duration <= 0 or self.playback_position() >= duration - min(30, max(4, duration // 10))
+
     def _other_sender(self, st):
         """True when the receiver is playing another sender's session (another
         computer or phone cast to the TV). The first time, our item is released
@@ -1100,6 +1107,8 @@ class Engine:
         self._fallback_disallowed = True
         if fn == self.stop:
             self._moving = None
+            if self._supports("stop"):
+                self._user_stopped = True    # now: it may end before the player hears of it
         if fn in (self.rewind, self.forward):
             self._awaiting = None
         if fn == self.playpause and self._np_state == "PAUSED" and self._now_path:
@@ -1381,7 +1390,12 @@ class Engine:
                                 "treating as interrupted, not finished: %s", at,
                                 self.source_duration() or self._np_dur,
                                 os.path.basename(self._now_path or ""))
-                self.on_ended(allow_auto_next=not (paused or early),
+                ended = self._reached_end() and not st.get("closed")
+                if not (paused or early or ended):
+                    log.info("stopped at %ss of %ss: watched, but not played to its end, so the "
+                             "next one isn't started", self.playback_position(),
+                             self.source_duration() or self._np_dur)
+                self.on_ended(allow_auto_next=ended and not (paused or early),
                               finished=not (paused or early))
                 if early:
                     message = (f"The TV stopped playback at {fmt_time(at)}, before the "

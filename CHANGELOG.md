@@ -62,6 +62,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **"Continue here" from a TV played the episode on both screens.** The TV
   is now stopped first, including when continuing on VLC on this PC. If it
   doesn't answer, a banner names the TV that may still be playing.
+- **The next episode could start after you had stopped.** Stop in the last
+  seconds, closing VLC during the credits, or stopping the TV with its own
+  remote there counted as reaching the end. The next one now starts only when
+  an episode really plays to its end; it's still marked watched as before.
 - **Phone page: the same video now plays on the screen you chose, from where
   you left off, wherever you pick it.** With Phone / AirPlay chosen, Resume
   started from the beginning and Recent cast to the TV anyway; Browse and its

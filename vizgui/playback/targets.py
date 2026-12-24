@@ -520,7 +520,7 @@ class VlcTarget(PlaybackTarget):
             # No VLC to ask (Windows, macOS; Linux can follow a hand-opened
             # VLC over MPRIS, e.g. a Flatpak one): on Windows each refused
             # connection to VLC's port ties up a worker for about 2 s, every poll.
-            return {"idle": True, "busy": False}
+            return {"idle": True, "busy": False, "closed": True}
         if self._own():
             s = vlc_status()                 # our VLC -> trust HTTP; don't flip to MPRIS
             if "error" in s:
@@ -532,7 +532,7 @@ class VlcTarget(PlaybackTarget):
         else:
             s = vlc_any_status()
             if not isinstance(s, dict) or "error" in s:
-                return {"idle": True, "busy": False}
+                return {"idle": True, "busy": False, "closed": True}   # not "it ended"
             self.mode = s.get("_mode", self.mode)
         if s.get("state") == "STOPPED":
             return {"idle": True, "busy": False}
