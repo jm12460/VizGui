@@ -819,3 +819,32 @@ def test_non_ascii_secrets_are_refused_not_crashed_on(session, tls, monkeypatch)
     with pytest.raises(urllib.error.HTTPError) as denied:
         post(secure + "/api/admin", {"action": "list"}, {"X-Viz-Admin": "é"})
     assert denied.value.code == 401
+
+
+def test_each_desktop_playing_from_the_server_is_tracked_over_http(session, monkeypatch, tmp_path):
+    """R3 over the real handler: two desktops' VLC on this PC report through
+    their own ServerClient; one stopping, or a report arriving late, never
+    hides the other from the post-update restart check."""
+    from vizgui import service, updates
+    monkeypatch.setattr(engine, "web_path_ok", lambda p: p.startswith(str(tmp_path)))
+    a, b = str(tmp_path / "a.mkv"), str(tmp_path / "b.mkv")
+    identity = session.first.connection_status()["server"]
+
+    def report(client, player, path, pos, playing, seq):
+        return client.command_for_server(identity, "progress", path=path, pos=pos, dur=3000,
+                                         title=path.rsplit("/", 1)[-1], playing=playing,
+                                         player=player, seq=seq)
+    assert report(session.first, "desk-a", a, 100, True, 1)["ok"]
+    assert report(session.second, "desk-b", b, 200, True, 1)["ok"]
+    assert report(session.second, "desk-b", b, 205, False, 2)["ok"]
+    assert session.phone()["remote_playing"]["title"] == "a.mkv"
+    late = report(session.first, "desk-a", a, 90, True, 0)    # an older report, late
+    assert late == {"ok": True, "stale": True}
+    assert history.resume_pos(a) == 100                      # not wound back to 90
+
+    monkeypatch.setattr(service, "supported", lambda: True)
+    monkeypatch.setattr(service, "status", lambda: {"active": "active"})
+    restarted = []
+    monkeypatch.setattr(service, "control", lambda action: restarted.append(action) or (True, ""))
+    assert "A computer is playing" in updates.restart_server_if_idle(connect=session.client)
+    assert restarted == []

@@ -214,26 +214,37 @@ def relaunch_command(module_file=None):
     return [sys.executable, "-m", "vizgui", *sys.argv[1:]], _package_root(module_file)
 
 
-def restart_server_if_idle():
+UNSURE = ("Couldn't check whether the background server is playing, so it keeps the old "
+          "version until it restarts (Settings → Server and phone → Background server → "
+          "Restart).")
+
+
+def restart_server_if_idle(connect=None):
     """After an update: restart the background service so it runs the new
-    code, unless it's playing something. Returns a note for the user, or ""."""
+    code, unless it's playing something. Only a clear answer that nothing
+    plays restarts it: no answer, a refusal or a reply it can't read keeps
+    it running. Returns a note for the user, or ""."""
     from . import service
-    from .server_client import ServerClient
     try:
         if not service.supported() or service.status().get("active") != "active":
             return ""
-        status = None
+        if connect is None:
+            from .server_client import ServerClient
+            connect = lambda: ServerClient(timeout=2)      # noqa: E731
         try:
-            status = ServerClient(timeout=2).connection_status()
-            state = ((status or {}).get("now") or {}).get("state", "")
+            status = connect().connection_status()
         except Exception:
-            state = ""
-        elsewhere = bool((status or {}).get("remote_playing")) if isinstance(status, dict) else False
-        if elsewhere:
+            status = None
+        now = status.get("now") if isinstance(status, dict) else None
+        if (not isinstance(status, dict) or status.get("ok") is not True
+                or not isinstance(now if now is not None else {}, dict)):
+            return UNSURE
+        if status.get("remote_playing"):
             return ("A computer is playing from the background server, so it keeps the old "
                     "version until it restarts (Settings → Server and phone → Background "
                     "server → Restart).")
-        if str(state).upper() in ("PLAYING", "PAUSED", "BUFFERING"):
+        state = str((now or {}).get("state") or "")
+        if state.upper() in ("PLAYING", "PAUSED", "BUFFERING", "LOADING"):
             return ("The background server is playing, so it keeps the old version "
                     "until it restarts (Settings → Server and phone → Background server → "
                     "Restart).")

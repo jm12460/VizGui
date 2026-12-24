@@ -52,6 +52,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now, commands reach VLC in the order given, and returning to VLC on this PC
   shows what VLC is doing now. Stop near the end no longer plays the next
   episode, and a stream VLC never starts says so after a minute.
+- **An update no longer restarts the server under someone watching on
+  another computer.** With two computers playing from the server, one
+  stopping made the server forget the other, and if the update couldn't
+  read the server's status it restarted it anyway. Every computer is now
+  counted on its own (paused counts too), and the server restarts only when
+  it clearly isn't playing anything; otherwise it keeps the old version until
+  you restart it.
 - **Switching from VLC to another target left VLC playing,** unwatched and no
   longer tracked, so the place saved was where you switched, not where you
   stopped. VLC is now paused at the saved place (the server's VLC and "VLC

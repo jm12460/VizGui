@@ -202,14 +202,16 @@ class FakeClient:
     local = False
 
     def __init__(self):
-        self.commands = []
+        self.commands, self.raw = [], []          # commands: without who sent it
         self.next_path = "/media/e02.mkv"
 
     def request_media(self, path, player="vlc"):
         return {"ok": True, "url": "/media/TICKET"} if path.startswith("/media/") else {"ok": False, "error": "File is not available"}
 
     def command(self, kind, **payload):
-        self.commands.append((kind, payload))
+        self.raw.append((kind, payload))
+        self.commands.append((kind, {k: v for k, v in payload.items()
+                                     if k not in ("player", "seq")}))
         if kind == "neighbor":
             return {"ok": True, "path": self.next_path}
         return {"ok": True}
@@ -752,3 +754,177 @@ def test_picking_vlc_here_again_refreshes_it():
     local._vlc.state = {"idle": False, "state": "PAUSED", "pos": 30, "dur": 1300}
     b.command("target", index=2)
     assert b.status["now"]["state"] == "PAUSED"
+
+
+# ── every desktop playing from the server counts (R3) ─────────────────────
+
+@pytest.fixture
+def server(monkeypatch):
+    e = E.Engine(run_async=E.run_sync)
+    recorded = []
+    monkeypatch.setattr(E.history, "record", lambda *a: recorded.append(a))
+    monkeypatch.setattr(E, "web_path_ok", lambda p: p.startswith("/media/"))
+    clock = [100.0]
+    monkeypatch.setattr(E.time, "monotonic", lambda: clock[0])
+
+    def report(player, path, pos, playing, seq=None):
+        p = {"path": path, "pos": pos, "dur": 3000, "title": os.path.basename(path),
+             "playing": playing}
+        if player is not None:
+            p["player"] = player
+        if seq is not None:
+            p["seq"] = seq
+        return e.web_do("progress", p)
+    return e, report, clock, recorded
+
+
+def test_one_desktop_stopping_doesnt_hide_another_still_playing(server):
+    e, report, clock, _ = server
+    report("aaaa", "/media/a.mkv", 100, True, 1)
+    report("bbbb", "/media/b.mkv", 200, True, 1)
+    report("bbbb", "/media/b.mkv", 210, False, 2)           # B stops before A reports again
+    assert e.remote_playing() == {"title": "a.mkv", "pos": 100, "dur": 3000}
+
+
+def test_two_desktops_watching_the_same_file_are_two_viewers(server):
+    e, report, clock, _ = server
+    report("aaaa", "/media/same.mkv", 100, True, 1)
+    report("bbbb", "/media/same.mkv", 500, True, 1)
+    report("bbbb", "/media/same.mkv", 505, False, 2)
+    assert e.remote_playing()["pos"] == 100
+
+
+def test_a_report_arriving_late_is_ignored(server):
+    e, report, clock, recorded = server
+    report("aaaa", "/media/a.mkv", 600, False, 5)          # stopped at 600
+    assert report("aaaa", "/media/a.mkv", 590, True, 4) == {"ok": True, "stale": True}
+    assert e.remote_playing() is None                       # still stopped
+    assert recorded == [("/media/a.mkv", 600, 3000, "a.mkv")]  # its place isn't wound back
+
+
+def test_a_desktop_that_stops_reporting_expires_and_one_that_reconnects_counts(server):
+    e, report, clock, _ = server
+    report("aaaa", "/media/a.mkv", 100, True, 1)
+    clock[0] += 30
+    report("bbbb", "/media/b.mkv", 200, True, 1)
+    clock[0] += 31                                          # A silent for 61 s, B for 31
+    assert e.remote_playing()["title"] == "b.mkv"
+    clock[0] += 30
+    assert e.remote_playing() is None
+    report("cccc", "/media/a.mkv", 130, True, 1)            # A's app came back: a new player
+    assert e.remote_playing()["title"] == "a.mkv"
+
+
+def test_older_desktops_without_a_player_id_are_told_apart_by_file(server):
+    e, report, clock, _ = server
+    report(None, "/media/a.mkv", 100, True)
+    report(None, "/media/b.mkv", 200, True)
+    report(None, "/media/b.mkv", 210, False)
+    assert e.remote_playing()["title"] == "a.mkv"
+    report("not a valid id!", "/media/a.mkv", 110, False)   # an odd id: treated as older
+    assert e.remote_playing() is None
+
+
+def test_vlc_here_names_itself_and_counts_its_reports():
+    p, client, vlc, now = player()
+    p.play("/media/e01.mkv")
+    vlc.state = {"idle": False, "state": "PLAYING", "pos": 130, "dur": 1300}
+    p.poll()
+    now[0] += 20
+    p.poll()
+    sent = [c for k, c in client.raw if k == "progress"]
+    assert len(sent) == 2 and sent[0]["player"] == sent[1]["player"]
+    assert len(sent[0]["player"]) == 16 and sent[1]["seq"] > sent[0]["seq"]
+    from vizgui.qmlbridge.localplay import LocalPlayer
+    other = LocalPlayer(FakeClient(), run=sync, vlc=FakeVlc(), relay=FakeRelay())
+    assert other._player != p._player                       # every run its own
+
+
+@pytest.fixture
+def update_restart(monkeypatch):
+    from vizgui import service, updates
+    monkeypatch.setattr(service, "supported", lambda: True)
+    monkeypatch.setattr(service, "status", lambda: {"active": "active"})
+    restarted = []
+    monkeypatch.setattr(service, "control", lambda action: restarted.append(action) or (True, ""))
+
+    def attempt(answer):
+        class Client:
+            def connection_status(self):
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+        return updates.restart_server_if_idle(connect=Client)
+    return attempt, restarted
+
+
+@pytest.mark.parametrize("answer", [
+    TimeoutError("timed out"),                              # no answer in time
+    ConnectionRefusedError("refused"),
+    None, "garbage", [],                                    # nothing readable
+    {"ok": False, "error": "unauthorized"},                 # refused
+    {"error": "bad gateway"},                               # unsuccessful
+    {"ok": True, "now": ["PLAYING"]},                       # malformed
+])
+def test_an_update_doesnt_restart_the_server_unless_sure_nothing_plays(update_restart, answer):
+    attempt, restarted = update_restart
+    assert "Couldn't check" in attempt(answer) and restarted == []
+
+
+@pytest.mark.parametrize("answer", [
+    {"ok": True, "now": {"state": "PLAYING"}},
+    {"ok": True, "now": {"state": "paused"}},
+    {"ok": True, "now": {"state": "BUFFERING"}},
+    {"ok": True, "now": {}, "remote_playing": {"title": "a.mkv", "pos": 1, "dur": 2}},
+])
+def test_an_update_doesnt_restart_a_server_that_plays(update_restart, answer):
+    attempt, restarted = update_restart
+    assert "playing" in attempt(answer) and restarted == []
+
+
+@pytest.mark.parametrize("answer", [
+    {"ok": True, "now": {"state": ""}, "remote_playing": None},
+    {"ok": True, "now": {}},
+    {"ok": True},                                           # an older server says less
+])
+def test_an_update_restarts_an_idle_server_once(update_restart, answer):
+    attempt, restarted = update_restart
+    assert attempt(answer) == "" and restarted == ["restart"]
+
+
+def test_restart_from_settings_is_the_users_call_even_while_something_plays():
+    from vizgui.qmlbridge.server import ServerModel
+
+    class Service:
+        calls = []
+
+        def status(self):
+            return {"supported": True, "installed": True, "managed": True, "current": True,
+                    "active": "active", "enabled": True}
+
+        def control(self, action):
+            self.calls.append(action)
+            return True, "restarted"
+
+    class Standalone(QObject):
+        message = Signal(str, str)
+        mode = "standalone"
+
+        def refresh(self):
+            pass
+    svc = Service()
+    ServerModel(Standalone(), run=sync, service=svc).control("restart")
+    assert svc.calls == ["restart"]                         # asked in Settings, confirmed there
+
+
+def test_a_paused_desktop_still_holds_its_stream_so_counts_as_playing():
+    p, client, vlc, now = player()
+    p.play("/media/e01.mkv")
+    vlc.state = {"idle": False, "state": "PAUSED", "pos": 300, "dur": 1300}
+    p.poll()
+    now[0] += 20                                            # paused: still says so, regularly
+    p.poll()
+    sent = [c for k, c in client.commands if k == "progress"]
+    assert len(sent) == 2 and all(c["playing"] for c in sent)
+    p.stop()
+    assert client.commands[-1][1]["playing"] is False

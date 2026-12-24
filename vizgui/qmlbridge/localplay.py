@@ -18,7 +18,9 @@ pause sent after a start is never overtaken by it. A poll counts only for the
 item VLC was actually told to play.
 """
 import collections
+import itertools
 import os
+import secrets
 import time
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -33,6 +35,7 @@ END_SLACK = 10         # stopped this close to the end: it finished
 SEEK_S = 30            # the rewind/forward step, as on other targets
 START_S = 60           # VLC hasn't played the stream this long after opening it: say so
 VOLUME = {"volup": "up", "voldown": "down", "mute": "mute"}
+ACTIVE = ("PLAYING", "PAUSED")   # VLC holds the server's stream: the server mustn't restart
 
 
 def offered(client):
@@ -70,6 +73,10 @@ class LocalPlayer(QObject):
         self._played = False                 # this item reached PLAYING
         self._advance = False                # an end now may play the next one
         self._last_report = 0.0
+        # Who reports, to the server: random, so it names no one, and new
+        # each run. The count lets the server drop reports that arrive late.
+        self._player = secrets.token_hex(8)
+        self._reports = itertools.count(1)
         self._last = {}
         self._timer = QTimer(self)
         self._timer.setInterval(poll_ms)
@@ -210,7 +217,7 @@ class LocalPlayer(QObject):
         self.now = {"title": self.title, "path": self.path, "pos": int(status.get("pos") or 0),
                     "dur": int(status.get("dur") or 0), "state": state,
                     "live": False, "source_dur": int(status.get("dur") or 0)}
-        if state == "PLAYING" and self._clock() - self._last_report >= REPORT_S:
+        if state in ACTIVE and self._clock() - self._last_report >= REPORT_S:
             self._report()
         elif state != previous.get("state"):
             self._report()                   # paused: keep the exact place
@@ -235,13 +242,14 @@ class LocalPlayer(QObject):
         pos = int(self.now.get("pos") or 0) if pos is None else int(pos)
         dur = int(self.now.get("dur") or 0) if dur is None else int(dur)
         if playing is None:
-            playing = self.now.get("state") == "PLAYING"
+            playing = self.now.get("state") in ACTIVE     # paused still holds the stream
         self._last_report = self._clock()
         client, path, title = self._client, self.path, self.title
+        player, seq = self._player, next(self._reports)
 
         def work():
             return client.command("progress", path=path, pos=pos, dur=dur, title=title,
-                                  playing=bool(playing))
+                                  playing=bool(playing), player=player, seq=seq)
 
         def done(result):
             ok = isinstance(result, dict) and result.get("ok")
