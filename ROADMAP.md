@@ -29,6 +29,24 @@ works today), then Windows and macOS.
 
 ---
 
+## Reliability review, 2026-12-23 (R1–R7)
+
+An outside review of `main` at 73d9a86 listed seven reliability problems,
+triaged against that commit the same day. Status is only as strong as the
+evidence noted: tests use fakes and loopback; no physical TV or phone yet.
+
+| ID | Problem | Where | Status |
+|----|---------|-------|--------|
+| R1 | Late work wins: an older start, Next answer or poll could reach VLC, play the wrong item or record its place against the new one | `qmlbridge/localplay.py` | **Fixed** for VLC on this PC (generations, one-at-a-time VLC commands, stale-poll rejection, refresh on return, 60 s start limit). 17 ordering tests fail on 73d9a86, pass now. Still open: a Retry button for a stalled start; the server's own engine paths were not re-audited |
+| R2 | Stop near the end counted as finishing and auto-played the next episode | `qmlbridge/localplay.py` | **Partly fixed** with R1: Stop no longer advances, and Stop during startup records no place. Not yet tested at mid-file, for very short files, repeated idle or communication loss |
+| R3 | One desktop stopping cleared the "a computer is playing" record of another, and an unreadable server status still allowed the post-update restart | `engine.py`, `updates.py` | Reproduced by reading the code; open |
+| R4 | Up Next matched the playing file by name alone, so another show's `S01E01` could suggest the wrong episode; duplicate releases listed twice | `qmlbridge/library.py` `upNextAfter` (test expects `/somewhere/else/...` to match) | Reproduced by reading the code; open |
+| R5 | Phone folder and show views had no request sequencing: a slow folder or show could replace a newer one | `remote.html` `browse`, `openShow` | Reproduced by reading the code; open |
+| R6 | The phone gave up on TV scans after 6 s, while the server's scan takes up to 8 s plus a 2.6 s fallback | `remote.html` `REQUEST_MS`, `chromecast.SCAN_TIMEOUT`, `mdns.WAIT` | Reproduced by reading the code; open |
+| R7 | With Phone / AirPlay chosen, Resume and Start over both played from the start, and Recent always cast to the TV | `remote.html` `playItem`, `castFile`, `resumeItem` | Reproduced by reading the code; open |
+
+---
+
 ## Already done (the foundation)
 
 These are the architectural pieces the rest of the roadmap builds on — worth
