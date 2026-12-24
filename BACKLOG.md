@@ -116,6 +116,16 @@ deferred if they are not worth pursuing.
 
 ## Ideas
 
+- **Play on another computer's VLC** — Requested 2026-12-24. "VLC on this PC"
+  is known only to the app on that computer; every window should be able to
+  pick it by the computer's name ("VLC on laptop"). Rules agreed so far:
+  registered only while that app is connected and has VLC, gone or offline
+  when it disconnects; a stable random id per installation, never the name,
+  tells computers apart; the server passes play, pause, seek and stop over
+  the app's existing authenticated connection, and VLC's own HTTP port stays
+  on 127.0.0.1; each computer opts in to being controlled; the same rules for
+  places and "Continue here" as every other screen.
+
 - **Unified device discovery and virtual compatibility lab** — In progress.
   The first in-process receiver simulator now drives the real playback engine
   through delayed starts, buffering, 1080p retry, outages, pause, and seek. It

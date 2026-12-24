@@ -41,12 +41,19 @@ can change with what testers find. The phases further down keep the detail.
 - **From 0.10.0 on, outside testers.** Other people's TVs, networks and
   libraries, before 1.0 rather than during it, with a short redacted
   bug-report path.
-- **0.11, first use and keyboard.** First-run setup, every main action
+- **0.11, whose place and which screen.** First, soft local profiles: a name
+  and color, no password, email or account; each with its own history and
+  Continue watching; a device remembers its profile, and playback counts for
+  whoever started it. Nothing changes until a second one is added, and the
+  history so far becomes the first one's. For convenience, not privacy:
+  anyone at home can switch. Then playing on another computer's VLC, picked
+  by its name (rules in BACKLOG.md).
+- **0.12, first use and keyboard.** First-run setup, every main action
   reachable and named for keyboard and screen readers, server-side
   diagnostics (Test connection from the machine that does the work).
-- **0.12, reading and phone comfort.** Text size, contrast and reduced
+- **0.13, reading and phone comfort.** Text size, contrast and reduced
   motion settings, narrow windows, phone remote accessibility.
-- **0.13, more devices and a queue.** Wider device support first (AirPlay if
+- **0.14, more devices and a queue.** Wider device support first (AirPlay if
   the experiments hold up, other TV types by demand), and a play queue the
   phone can edit. Then subtitle preferences, a playback information panel,
   favorites and a watchlist, local artwork, a mini player.
@@ -55,7 +62,7 @@ can change with what testers find. The phases further down keep the detail.
   release candidate.
 - **1.0 release candidates.** Feature freeze, clean install and upgrade tests
   on each platform, performance baselines, documentation, packaging.
-- **After 1.0.** Profiles, Couch Mode, playlists, translations.
+- **After 1.0.** Couch Mode, playlists, translations.
 
 ---
 

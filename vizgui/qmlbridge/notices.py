@@ -153,7 +153,8 @@ class NoticesModel(QObject):
             self._playing = None
             self._offered = (played["path"], index)
             picked = targets[index].get("type") if index < len(targets) else ""
-            still = played["running"] and (played["type"] == "cast" or picked == "local_vlc")
+            still = (played["running"] and not status.get("left_paused")
+                     and (played["type"] == "cast" or picked == "local_vlc"))
             self._show_handoff(played["path"], played["title"], played["pos"], index, targets,
                                played["index"],
                                f"It's still playing on {played['on']}. Continuing here stops it "

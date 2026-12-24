@@ -62,6 +62,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **"Continue here" from a TV played the episode on both screens.** The TV
   is now stopped first, including when continuing on VLC on this PC. If it
   doesn't answer, a banner names the TV that may still be playing.
+- **Going back to a paused player resumed its old place, and could save it
+  over newer progress.** Watched on a computer, continued on the server's
+  screen and taken back, a file went on from where the first player had been
+  paused, and its old place replaced the newer one in Continue watching. A
+  file's place now belongs to whoever last started it or took it further;
+  a player left behind is moved on to the newest place, or dropped if
+  another episode was played since. The server's VLC also pauses when the
+  computer that started it goes back to its own VLC.
+- **Resuming could erase the saved place.** For the first moments VLC says
+  0:00, which was saved as "start from the beginning"; closing it right then
+  lost the place.
 - **Switching from VLC on this PC to one of the server's screens** lost the
   "Continue here" banner on the computer that switched, while VizGui on the
   server's computer could offer an old place, from where a TV had been
