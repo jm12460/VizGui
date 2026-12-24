@@ -235,16 +235,6 @@ def test_library_model_failure_keeps_old_data_and_says_why():
     assert model.error == "Server unavailable" and model.shows == []
 
 
-def test_up_next_follows_the_playing_file():
-    model = qlib.LibraryModel(SyncProvider(show={"ok": True, "key": "k", "title": "KotH", "seasons": [
-        {"season": 5, "label": "Season 5", "episodes": [ep(i, f"E{i}") for i in range(1, 7)]}]}), run=sync)
-    model.openShow("k")
-    after = model.upNextAfter("/somewhere/else/S05E03.mkv")
-    assert [e["number"] for e in after] == ["4", "5", "6"]
-    assert model.upNextAfter("S05E06.mkv") == []
-    assert model.upNextAfter("") == []
-
-
 # ── status feed ────────────────────────────────────────────────────────────
 
 def test_status_feed_latest_problem_until_something_recovers():

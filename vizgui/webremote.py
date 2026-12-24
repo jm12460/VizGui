@@ -18,7 +18,8 @@ from .server_identity import server_info, sessions_info
 from .paths import VIDEO_GLOBS
 from .sources import source_path
 from .chromecast import discover as discover_cast_devices
-from . import artwork, devices, securelink
+from . import artwork, devices, history, securelink
+from .playback import media
 from .library import LIBRARY
 
 
@@ -188,6 +189,11 @@ class _WebHandler(BaseHTTPRequestHandler):
         if u.path == "/api/library/show":
             q = urllib.parse.parse_qs(u.query)
             return self._json(web_library_show(q.get("key", [""])[0]))
+        if u.path == "/api/library/next":
+            path = urllib.parse.parse_qs(u.query).get("path", [""])[0]
+            if not web_path_ok(path):
+                return self._json({"ok": False, "error": "File is not available"})
+            return self._json(web_up_next(path, allowed=web_path_ok))
         if u.path == "/api/library/movie":
             q = urllib.parse.parse_qs(u.query)
             return self._json(web_library_movie(q.get("key", [""])[0]))
@@ -604,6 +610,29 @@ def web_library_show(key):
         data["folder_rel"] = _folder_rel(src, item.get("folder"))
         _episode_names(key, data)
     return data
+
+
+def web_up_next(path, count=3, allowed=None):
+    """What Next would play after ``path``, in order: the library's rows for
+    a show's episodes; other files (Next follows their folder) by name."""
+    key, rows = LIBRARY.show_key(path), {}
+    if key:
+        for season in web_library_show(key).get("seasons") or []:
+            for ep in season["episodes"]:
+                rows[os.path.normpath(ep["path"])] = ep
+    episodes = []
+    for file in media.upcoming(path, count):
+        if allowed is not None and not allowed(file):
+            break
+        episodes.append(rows.get(os.path.normpath(file)) or _loose_row(file))
+    return {"ok": True, "path": path, "episodes": episodes}
+
+
+def _loose_row(file):
+    from .qmlbridge.names import display_name
+    return {"path": file, "label": display_name(os.path.basename(file))["line"]
+            or os.path.basename(file), "title": "", "season": None, "episode": None,
+            "pos": history.resume_pos(file), "dur": 0, "finished": False}
 
 
 def _overview(key, item, embedded=""):

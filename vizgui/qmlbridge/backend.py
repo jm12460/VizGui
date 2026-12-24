@@ -5,6 +5,8 @@ server also returns) and accept the same commands (``Engine.web_do`` kinds,
 which ``RemoteController.command`` forwards to the server). These adapters
 hide which one is underneath.
 """
+import time
+
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from ..qtasync import run_async
@@ -68,11 +70,15 @@ class RemoteBackend(Backend):
     LOCAL_CAPS = {"pause": True, "seek": True, "stop": True, "audio_selection": False,
                   "subtitle_selection": False, "chapters": False}
 
-    def __init__(self, controller, parent=None, local=None):
+    SWITCH_S = 10             # how long to wait for the server to be on the target picked
+
+    def __init__(self, controller, parent=None, local=None, clock=time.monotonic):
         super().__init__(parent)
         self.controller = controller
         self._server_status = {}
         self._local_on = False
+        self._switching = None           # (server target just picked, until when): see mixed()
+        self._clock = clock
         self.local = local
         client = getattr(controller, "client", None)
         if self.local is None:
@@ -85,9 +91,13 @@ class RemoteBackend(Backend):
         self._remote = client is not None and not getattr(client, "local", True)
         controller.status_changed.connect(self._from_server)
         controller.connection_changed.connect(self._connection)
-        controller.error.connect(lambda text: self.message.emit("error", text))
+        controller.error.connect(self._error)
         controller.server_restarted.connect(
             lambda: self.message.emit("info", "Server restarted, playback state refreshed"))
+
+    def _error(self, text):
+        self._switching = None           # the pick may not have arrived: show what is
+        self.message.emit("error", text)
 
     def _connection(self, ok):
         self.connected = bool(ok)
@@ -133,22 +143,43 @@ class RemoteBackend(Backend):
                        playback_request=dict(self.local.request or {}),
                        capabilities=dict(self.LOCAL_CAPS), audio={}, subs={}, chapters=[],
                        receiver_unreachable=False, volume=True)
+        elif self._switching is not None:
+            index, until = self._switching
+            if out.get("target_index") == index or self._clock() > until:
+                self._switching = None
+            else:
+                # Back from the VLC here to a server target: the server is
+                # still on its last one, which was never what we switched from.
+                out.update(target_index=index, now={}, playback_request={}, audio={}, subs={},
+                           chapters=[], receiver_unreachable=False, interrupted=None, handoff=None)
         return out
 
     def command(self, kind, **payload):
+        left = self._left_here() if kind == "target" else None
         if self.local is not None and self._local_command(kind, payload):
             return
+        if left:
+            payload["left"] = left           # so the server's other windows can go on from it
         self.controller.command(kind, **payload)
+
+    def _left_here(self):
+        """{path, pos} of what this computer's VLC has while it's the target."""
+        now = self.local.now if self.local is not None and self._local_on else {}
+        if not now.get("path") or now.get("state") not in ("PLAYING", "PAUSED"):
+            return None
+        return {"path": now["path"], "pos": int(now.get("pos") or 0)}
 
     def _local_command(self, kind, payload):
         """Handle a command for "VLC on this PC"; False: send it to the server."""
         if kind == "target":
             picked = int(payload.get("index", -1)) == self._local_index()
             if picked != self._local_on:
+                self._switching = None
                 if picked:
                     self.local.enter()
                 else:
                     self.local.leave()
+                    self._switching = (int(payload.get("index", -1)), self._clock() + self.SWITCH_S)
                 self._local_on = picked
                 self._remix()
             return picked

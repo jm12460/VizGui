@@ -270,6 +270,11 @@ class ServerClient:
         query = urllib.parse.urlencode({"key": key})
         return self._request(f"/api/library/show?{query}")
 
+    def up_next(self, path):
+        """What the server's Next would play after ``path``."""
+        query = urllib.parse.urlencode({"path": path})
+        return self._request(f"/api/library/next?{query}")
+
     def library_movie(self, key):
         query = urllib.parse.urlencode({"key": key})
         return self._request(f"/api/library/movie?{query}")

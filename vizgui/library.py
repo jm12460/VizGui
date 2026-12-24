@@ -1077,44 +1077,54 @@ class Library:
         file playing for its own number, the largest copy for the others.
         None if ``path`` isn't an episode of a scanned show. Uses the scan in
         memory and never starts one, so playback never waits on a source."""
+        _, show, cur = self._show_with(path)
+        if show is None:
+            return None
+        special = cur["season"] == 0
+        same = [e for e in show["episodes"] if (e["season"] == 0) == special]
+        copies = {}
+        for e in same:
+            if e["episode"] is not None:
+                copies.setdefault((e["season"], e["episode"]), []).append(e["path"])
+        cur_num = (cur["season"], cur["episode"])
+        order, done = [], set()
+        for e in same:
+            if e["episode"] is None:
+                order.append(e["path"])
+                continue
+            num = (e["season"], e["episode"])
+            if num in done:
+                continue
+            done.add(num)
+            paths = copies[num]
+            order.append(cur["path"] if num == cur_num
+                         else paths[0] if len(paths) == 1 else _largest(paths))
+        return order
+
+    def show_key(self, path):
+        """The key of the scanned show that has the file ``path``, or None."""
+        return self._show_with(path)[0]
+
+    def _show_with(self, path):
+        """(key, show, episode) of the scanned show that has the file
+        ``path``, by its whole path: names repeat across shows. Never scans."""
         with self._lock:
             raw = dict(self._items) if self._items else None
         if not raw:
-            return None
+            return None, None, None
         try:
             items, _ = apply_overrides(raw, self._overrides())
         except Exception:                      # noqa: BLE001 - playback falls back
             log.warning("library: overrides unreadable; using folder order", exc_info=True)
-            return None
+            return None, None, None
         want = os.path.normpath(path)
-        for it in items.values():
+        for key, it in items.items():
             if it.get("kind") != "show":
                 continue
-            eps = it.get("episodes") or []
-            cur = next((e for e in eps if os.path.normpath(e["path"]) == want), None)
-            if cur is None:
-                continue
-            special = cur["season"] == 0
-            same = [e for e in eps if (e["season"] == 0) == special]
-            copies = {}
-            for e in same:
-                if e["episode"] is not None:
-                    copies.setdefault((e["season"], e["episode"]), []).append(e["path"])
-            cur_num = (cur["season"], cur["episode"])
-            order, done = [], set()
-            for e in same:
-                if e["episode"] is None:
-                    order.append(e["path"])
-                    continue
-                num = (e["season"], e["episode"])
-                if num in done:
-                    continue
-                done.add(num)
-                paths = copies[num]
-                order.append(cur["path"] if num == cur_num
-                             else paths[0] if len(paths) == 1 else _largest(paths))
-            return order
-        return None
+            for e in it.get("episodes") or []:
+                if os.path.normpath(e["path"]) == want:
+                    return key, it, e
+        return None, None, None
 
     def overview(self, refresh=False, continue_limit=20):
         """Home screen: continue-watching row, shows, movies.

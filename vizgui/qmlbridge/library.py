@@ -1,7 +1,6 @@
 """Library data for QML: home rows, shows, movies, one show's seasons, posters."""
 import base64
 import datetime
-import os
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QImage
@@ -220,6 +219,7 @@ def movie_page(data):
 class LibraryModel(QObject):
     changed = Signal()
     showChanged = Signal()
+    upNextChanged = Signal()
     problem = Signal(str)
 
     def __init__(self, provider, parent=None, clock=datetime.datetime.now, run=run_async,
@@ -239,6 +239,9 @@ class LibraryModel(QObject):
         self._show_seq = 0
         self._movie = {}
         self._movie_seq = 0
+        self._playing = ""                 # the playing file's path, from the playback status
+        self._up_next = []
+        self._up_next_seq = 0
         self._error = ""
         self._source = -1                  # the top bar's source menu; -1 = all
 
@@ -329,6 +332,8 @@ class LibraryModel(QObject):
             self._restore_source()
             for err in result.get("errors") or []:
                 self.problem.emit(str(err))
+            if not result.get("scanning"):
+                self._ask_up_next()            # new files or a rename can change the order
         self.changed.emit()
 
     def _tint(self, seq, key):
@@ -365,17 +370,38 @@ class LibraryModel(QObject):
                 return item.get("art", "")
         return ""
 
-    @Slot(str, result="QVariantList")
-    def upNextAfter(self, file_name, count=3):
-        """The open show's episodes after the one named ``file_name``."""
-        if not file_name:
-            return []
-        episodes = [e for s in self._show.get("seasons") or [] for e in s["episodes"]]
-        name = os.path.basename(file_name)
-        for i, ep in enumerate(episodes):
-            if os.path.basename(ep["path"]) == name:
-                return episodes[i + 1:i + 1 + count]
-        return []
+    # ── up next ────────────────────────────────────────────────────────────
+    # Asked of whoever plays it (the server, when connected) by the playing
+    # file's whole path, exactly as the server gave it: it answers from the
+    # order Next uses, whichever page is open. No answer (an older server):
+    # nothing is suggested, rather than a guess from the file's name.
+
+    def _set_playing(self, path):
+        path = str(path or "")
+        if path == self._playing:
+            return
+        self._playing = path
+        self._show_up_next([])
+        self._ask_up_next()
+
+    def _show_up_next(self, rows):
+        if rows != self._up_next:
+            self._up_next = rows
+            self.upNextChanged.emit()
+
+    def _ask_up_next(self):
+        self._up_next_seq += 1
+        seq, path, ask = self._up_next_seq, self._playing, getattr(self._provider, "up_next", None)
+        if not path or ask is None:
+            return
+
+        def done(result):
+            if seq == self._up_next_seq and isinstance(result, dict) and result.get("ok"):
+                self._show_up_next([episode_row(e) for e in result.get("episodes") or []])
+        self._run(lambda: ask(path), done)
+
+    playingPath = Property(str, lambda self: self._playing, _set_playing, notify=upNextChanged)
+    upNext = Property("QVariantList", lambda self: self._up_next, notify=upNextChanged)
 
     renamed = Signal(str)             # message for the status card
 

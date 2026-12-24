@@ -49,6 +49,10 @@ class LocalProvider:
         from ..webremote import web_library_show
         return web_library_show(key)
 
+    def up_next(self, path):
+        from ..webremote import web_up_next
+        return web_up_next(path)
+
     def movie(self, key):
         from ..webremote import web_library_movie
         return web_library_movie(key)
@@ -106,6 +110,9 @@ class ServerProvider:
 
     def show(self, key):
         return self.client.library_show(key)
+
+    def up_next(self, path):
+        return self.client.up_next(path)
 
     def movie(self, key):
         return self.client.library_movie(key)

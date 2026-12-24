@@ -311,6 +311,12 @@ def folder_queue(path):
     return files[i:i + QUEUE_LIMIT]
 
 
+def upcoming(path, count):
+    """The next ``count`` files, as Next would step through them."""
+    files, i = _sequence(path)
+    return files[i + 1:i + 1 + count]
+
+
 def next_file(path):
     files, i = _sequence(path)
     return files[i + 1] if i + 1 < len(files) else None

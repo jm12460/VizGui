@@ -81,6 +81,7 @@ def describe(status):
         "episodeTitle": names["episode_title"],
         "line": names["line"],
         "fileName": now.get("title") or "",
+        "filePath": now.get("path") or "",
         "playing": state == "PLAYING",
         "live": live,
         **timeline(pos, dur, live),
@@ -190,6 +191,7 @@ class PlaybackModel(QObject):
     episodeTitle = Property(str, _get("episodeTitle"), notify=changed)
     line = Property(str, _get("line"), notify=changed)
     fileName = Property(str, _get("fileName"), notify=changed)
+    filePath = Property(str, _get("filePath"), notify=changed)
     playing = Property(bool, _get("playing"), notify=changed)
     live = Property(bool, _get("live"), notify=changed)
     position = Property(int, _get("position"), notify=changed)

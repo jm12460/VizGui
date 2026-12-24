@@ -157,6 +157,7 @@ class Engine:
         self._left = None                # what still plays on the TV we switched away from
         self._moving = None              # token of a "Continue here" still stopping that TV
         self._still_playing = ""         # the TV that couldn't be stopped for it
+        self._handoff = None             # what a computer's own VLC was left at, to go on here
         self._remote_plays = {}          # each desktop player's "VLC on this PC" from here
 
     def _supports(self, capability):
@@ -242,7 +243,7 @@ class Engine:
             return
         if i != self.target_index:
             self._cancel_playback_request("Playback start cancelled: target changed")
-            self._moving, self._still_playing = None, ""
+            self._moving, self._still_playing, self._handoff = None, "", None
             self.remember()
             if self.target == "airplay":
                 self.active.shutdown()
@@ -342,6 +343,29 @@ class Engine:
                 self._changed()
         self._run(lambda: stop_left(left["target"], left["content_id"], left["handle"]), done)
         return True
+
+    HANDOFF_TTL = 600         # an offer to go on here is forgotten after this long
+
+    def _take_handoff(self, left):
+        """A computer switched here from its own VLC ("VLC on this PC"), which
+        this server only hears about: keep its place, so every window can
+        offer to go on from there."""
+        if not isinstance(left, dict) or self._now_path or self.playback_role == "observer":
+            return
+        path, pos = left.get("path"), left.get("pos")
+        if not isinstance(path, str) or type(pos) is not int or pos < 0 or not web_path_ok(path):
+            return
+        self._handoff = {"id": secrets.token_hex(8), "path": path, "pos": pos,
+                         "title": os.path.basename(path), "at": time.monotonic()}
+        self._changed()
+
+    def handoff(self):
+        """{id, path, pos, title} to offer on the current target, or None."""
+        offer = self._handoff
+        if (offer is None or self._now_path
+                or time.monotonic() - offer["at"] > self.HANDOFF_TTL):
+            return None
+        return {k: offer[k] for k in ("id", "path", "pos", "title")}
 
     def active_target_name(self):
         targets = config.CFG.get("targets", [])
@@ -496,7 +520,7 @@ class Engine:
             self._status(problem)
             self._changed()
             return False
-        self._moving, self._still_playing = None, ""
+        self._moving, self._still_playing, self._handoff = None, "", None
         if self.target == "cast":
             self._left = None            # one Cast stream at a time: this one replaces it
         self._network_recovery = None
@@ -1575,6 +1599,7 @@ class Engine:
             "tv_problem": self._tv_text.startswith("TV: ") and self.has_tv_keys(),
             "remote_playing": self.remote_playing(),
             "still_playing": self._still_playing,
+            "handoff": self.handoff(),
             "volume": self.has_tv_keys() or self.volume_via_target(),
             # source_dur: the file's own length. A live (converted) stream's
             # receiver reports only what it has buffered as "dur".
@@ -1682,6 +1707,7 @@ class Engine:
                         self.transport(fn)
             elif kind == "target":
                 self.set_target_index(int(p["index"]))
+                self._take_handoff(p.get("left"))
             elif kind == "addcast":
                 refused = self.web_add_cast(p)
                 if refused:
