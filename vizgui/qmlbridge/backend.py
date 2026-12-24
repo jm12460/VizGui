@@ -145,7 +145,9 @@ class RemoteBackend(Backend):
         if kind == "target":
             picked = int(payload.get("index", -1)) == self._local_index()
             if picked != self._local_on:
-                if not picked:
+                if picked:
+                    self.local.enter()
+                else:
                     self.local.leave()
                 self._local_on = picked
                 self._remix()

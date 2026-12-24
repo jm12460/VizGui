@@ -154,7 +154,7 @@ class Engine:
         self._message = None             # transient now-playing message (error/result)
         self._display_title = ""         # now-playing title while a file is playing
         self._unknown_stream_logged = False   # "transcode source unknown" said for this stream
-        self._remote_play = None         # a desktop's "VLC on this PC" playing from here
+        self._remote_plays = {}          # each desktop player's "VLC on this PC" from here
 
     def _supports(self, capability):
         caps = getattr(self.active, "capabilities", None)
@@ -1388,15 +1388,50 @@ class Engine:
         return [it for it in history.watch_recent() if it.get("path") != cur]
 
     REMOTE_PLAY_TTL = 60      # a desktop that stopped reporting this long ago isn't playing
+    REMOTE_PLAY_KEEP = 600    # how long a player's last report is remembered (order check)
+    REMOTE_PLAYERS_MAX = 64
 
     def remote_playing(self, now=None):
-        """{title, pos, dur} of a desktop playing from this server ("VLC on
-        this PC" elsewhere), or None."""
-        play = self._remote_play
+        """{title, pos, dur} of the desktop that last reported playing from
+        this server ("VLC on this PC" elsewhere), or None. Every player is
+        tracked on its own, so one stopping never hides another."""
         now = time.monotonic() if now is None else now
-        if not play or now - play["at"] > self.REMOTE_PLAY_TTL:
+        active = [r for r in self._remote_plays.values()
+                  if r["playing"] and now - r["at"] <= self.REMOTE_PLAY_TTL]
+        if not active:
             return None
+        play = max(active, key=lambda r: r["at"])
         return {k: play[k] for k in ("title", "pos", "dur")}
+
+    @staticmethod
+    def _remote_player_key(p, path):
+        """Who is reporting: the player's own random id (VizGui 0.10 on), or
+        for older desktops the file they play."""
+        player = p.get("player")
+        if (isinstance(player, str) and 0 < len(player) <= 64
+                and all(c.isalnum() or c in "-_" for c in player)):
+            return "player:" + player
+        return "file:" + path
+
+    def _note_remote_play(self, p, path, title, pos, dur):
+        """Record a desktop player's report. False: it's older than one
+        already seen from that player (reports can arrive out of order)."""
+        now = time.monotonic()
+        plays = self._remote_plays
+        for key in [k for k, r in plays.items() if now - r["at"] > self.REMOTE_PLAY_KEEP]:
+            del plays[key]
+        key = self._remote_player_key(p, path)
+        seq = p.get("seq")
+        seq = seq if isinstance(seq, int) and not isinstance(seq, bool) and seq >= 0 else None
+        last = plays.get(key)
+        if seq is not None and last is not None and last["seq"] is not None and seq <= last["seq"]:
+            return False
+        plays.pop(key, None)
+        plays[key] = {"title": title or os.path.basename(path), "path": path, "pos": pos,
+                      "dur": dur, "at": now, "seq": seq, "playing": bool(p.get("playing"))}
+        while len(plays) > self.REMOTE_PLAYERS_MAX:
+            plays.pop(next(iter(plays)))
+        return True
 
     def web_status(self):
         """Snapshot for the phone UI - reads cached state only (HTTP-thread safe)."""
@@ -1509,15 +1544,12 @@ class Engine:
                 pos, dur = max(0, int(p.get("pos") or 0)), max(0, int(p.get("dur") or 0))
             except (TypeError, ValueError):
                 return {"ok": False, "error": "Invalid position"}
-            history.record(path, pos, dur, title)
             # A desktop is playing from this server: its status says so (for
             # a minute after the last report), so an update doesn't restart
             # the server under it, though no cast of its own is running.
-            if p.get("playing"):
-                self._remote_play = {"title": title or os.path.basename(path), "path": path,
-                                     "pos": pos, "dur": dur, "at": time.monotonic()}
-            elif self._remote_play and self._remote_play.get("path") == path:
-                self._remote_play = None
+            if not self._note_remote_play(p, path, title, pos, dur):
+                return {"ok": True, "stale": True}     # a newer report came first
+            history.record(path, pos, dur, title)
             return {"ok": True}
         found = media.next_file(path) if int(p.get("step") or 1) > 0 else media.prev_file(path)
         return {"ok": True, "path": found if found and web_path_ok(found) else ""}

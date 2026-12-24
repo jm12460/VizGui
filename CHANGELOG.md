@@ -44,6 +44,21 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pairing works.
 
 ### Fixed
+- **VLC on this PC no longer plays the wrong thing after quick changes.**
+  Picking an episode, then another before the first opened, could start the
+  first anyway; Next, Stop or another target picked while something was still
+  opening could start it later regardless; and the old episode's place could
+  be saved against the new one while it opened. Only the latest choice plays
+  now, commands reach VLC in the order given, and returning to VLC on this PC
+  shows what VLC is doing now. Stop near the end no longer plays the next
+  episode, and a stream VLC never starts says so after a minute.
+- **An update no longer restarts the server under someone watching on
+  another computer.** With two computers playing from the server, one
+  stopping made the server forget the other, and if the update couldn't
+  read the server's status it restarted it anyway. Every computer is now
+  counted on its own (paused counts too), and the server restarts only when
+  it clearly isn't playing anything; otherwise it keeps the old version until
+  you restart it.
 - **Switching from VLC to another target left VLC playing,** unwatched and no
   longer tracked, so the place saved was where you switched, not where you
   stopped. VLC is now paused at the saved place (the server's VLC and "VLC
