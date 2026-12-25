@@ -130,21 +130,30 @@ class NoticesModel(QObject):
         now = status.get("now") or {}
         state = str(now.get("state") or "").upper()
         busy = bool(now.get("title")) and state in ("PLAYING", "PAUSED", "BUFFERING", "LOADING")
-        request = (status.get("playback_request") or {}).get("state")
+        request = status.get("playback_request") or {}
+        starting = request.get("state") in ("accepted", "starting")
         offer = self._handoff
-        if offer is not None and (index != offer["to"] or busy or request in ("accepted", "starting")):
+        if offer is not None and (index != offer["to"] or busy or starting):
             self._handoff = None              # moved on: another switch, or it's playing here
             self._drop("handoff")
+            if index != offer["to"] and not busy and not starting and offer["played"]:
+                # Neither taken up nor turned down: it's as good on this one.
+                # A TV still plays. The first switch paused a VLC, and
+                # cancelled a start, unless that was to this computer's own.
+                played, to = offer["played"], offer["to"]
+                told = to < len(targets) and targets[to].get("type") != "local_vlc"
+                self._playing = dict(played, loading=False, running=(
+                    played["running"] and played["type"] == "cast" and not (played["loading"] and told)))
         if self._offered is not None and (busy or index != self._offered[1]):
             self._offered = None
         played = self._playing
-        if played is not None and index == played["index"] and not busy:
+        if played is not None and index == played["index"] and not busy and not starting:
             # It ended or was stopped there. Its place goes stale (it may be
             # watched further elsewhere), so a later switch offers nothing.
             self._playing = played = None
         given = status.get("handoff")
         if (isinstance(given, dict) and given.get("id") != self._given and index >= 0
-                and not busy and request not in ("accepted", "starting")):
+                and not busy and not starting):
             # Another computer switched here from its own VLC.
             self._given, self._playing = given.get("id"), None
             path, pos = str(given.get("path") or ""), int(given.get("pos") or 0)
@@ -152,32 +161,39 @@ class NoticesModel(QObject):
                 self._show_handoff(path, given.get("title") or path, pos, index, targets, None,
                                    f"From {fmt_time(pos)}, where it was on another computer.")
             return
-        if (played is not None and index >= 0 and index != played["index"] and not busy
+        if (played is not None and index >= 0 and index != played["index"] and not busy and not starting
                 and not (index < len(targets) and targets[index].get("note"))):   # the server's TV
             self._playing = None
             self._offered = (played["path"], index)
             picked = targets[index].get("type") if index < len(targets) else ""
             still = (played["running"] and not status.get("left_paused")
-                     and (played["type"] == "cast" or picked == "local_vlc"))
+                     and (played["type"] == "cast" or picked == "local_vlc")
+                     # A start that's left is cancelled. The server isn't told
+                     # when this computer's own VLC is picked: there it goes on.
+                     and (not played["loading"] or picked == "local_vlc"))
             self._show_handoff(played["path"], played["title"], played["pos"], index, targets,
                                played["index"],
                                f"It's still playing on {played['on']}. Continuing here stops it "
                                "there and carries on from the same place." if still else
-                               f"From {fmt_time(played['pos'])}, where it was on {played['on']}.")
+                               f"It was still loading on {played['on']}." if played["loading"] else
+                               f"From {fmt_time(played['pos'])}, where it was on {played['on']}.",
+                               played)
             return
-        if busy and now.get("path") and index >= 0:
-            self._playing = {"index": index, "path": now["path"], "title": now["title"],
-                             "running": state != "PAUSED",
+        item = now if now.get("path") else request if starting else {}
+        if (busy or starting) and item.get("path") and index >= 0:
+            self._playing = {"index": index, "path": item["path"],
+                             "title": item.get("title") or item["path"],
+                             "running": state != "PAUSED" or starting, "loading": starting,
                              "type": targets[index].get("type") if index < len(targets) else "",
-                             "pos": int(now.get("pos") or 0),
+                             "pos": int(item.get("pos") or 0),
                              "on": str(targets[index].get("name", "")) if index < len(targets)
                              else "the other target"}
 
-    def _show_handoff(self, path, title, pos, index, targets, move_from, body):
+    def _show_handoff(self, path, title, pos, index, targets, move_from, body, played=None):
         from .names import display_name
         name = str(targets[index].get("name", "")) if index < len(targets) else ""
         line = display_name(title)["line"] or title
-        self._handoff = {"path": path, "pos": pos, "to": index, "from": move_from}
+        self._handoff = {"path": path, "pos": pos, "to": index, "from": move_from, "played": played}
         self._set(_banner("handoff", "info", f"Continue {line}" + (f" on {name}?" if name else "?"),
                           body, (("continue", "Continue here", True), ("dismiss", "Not now", False))))
 

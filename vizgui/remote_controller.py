@@ -3,6 +3,9 @@
 Does not own an Engine, Chromecast connection, or HTTP listener.
 All network I/O runs outside the Qt GUI thread.
 """
+import collections
+import time
+
 from PySide6.QtCore import QObject, Signal, QTimer
 
 from .qtasync import run_async
@@ -11,6 +14,7 @@ from .qtasync import run_async
 class RemoteController(QObject):
     POLL_INTERVAL = 2000
     MAX_RETRY_INTERVAL = 5000
+    TOO_LATE = 3             # seconds a command may wait for the one before it
     status_changed = Signal(dict)
     connection_changed = Signal(bool)
     error = Signal(str)
@@ -26,6 +30,8 @@ class RemoteController(QObject):
         self._generation = 0
         self._connection_epoch = 0
         self._server = None
+        self._outbox = collections.deque()   # commands, sent one at a time
+        self._sending = False
 
         self.timer = QTimer(self)
         self.timer.setInterval(self.POLL_INTERVAL)
@@ -116,6 +122,7 @@ class RemoteController(QObject):
         generation = self._generation
         epoch = self._connection_epoch
         server = dict(self._server)
+        asked = time.monotonic()
 
         def send():
             # A queued worker may start after a disconnect or window close.
@@ -124,6 +131,8 @@ class RemoteController(QObject):
                     or generation != self._generation
                     or epoch != self._connection_epoch):
                 return {"error": "Connection changed — command not sent"}
+            if time.monotonic() - asked > self.TOO_LATE:
+                return {"error": "The server is slow to answer — command not sent"}
             return self.client.command_for_server(server, kind, **payload)
 
         def completed(result):
@@ -141,10 +150,24 @@ class RemoteController(QObject):
             # transport toggle could undo a command the server already applied.
             self.refresh()
 
-        run_async(
-            send,
-            completed,
-        )
+        self._outbox.append((send, completed))
+        self._send_next()
+
+    def _send_next(self):
+        """One at a time, in the order given. Sent together, a slow network can
+        turn them around, and an episode starts on the screen picked before."""
+        if self._sending or not self._outbox:
+            return
+        self._sending = True
+        send, completed = self._outbox.popleft()
+
+        def done(result):
+            self._sending = False
+            try:
+                completed(result)
+            finally:
+                self._send_next()
+        run_async(send, done)
 
     def transport(self, action):
         self.command("transport", action=action)

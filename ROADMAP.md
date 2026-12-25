@@ -10,8 +10,8 @@ streaming-style Library, an optional headless server, connected GUI with full Se
 keys for Vizio, Samsung, LG and Google TV, an encrypted link for desktops on
 other computers, a Flatpak (signed repository on GitHub Pages), an
 experimental Windows installer, and experimental native SMB mounting on
-Windows and macOS (checked on GitHub's runners). `main` has **1566 passing
-tests** (full isolated run: 2026-12-22), covering the Library scanner and API, reconnect,
+Windows and macOS (checked on GitHub's runners). `main` has **2060 passing
+tests** (full isolated run: 2026-12-25), covering the Library scanner and API, reconnect,
 interrupted-playback recovery, playback-request feedback, HDR tone mapping,
 guarded 4K compatibility fallback, SPAKE2 pairing, and the TV remote protocols
 (against fake TVs). The `dev` branch is `main` plus experimental
@@ -41,6 +41,33 @@ can change with what testers find. The phases further down keep the detail.
 - **From 0.10.0 on, outside testers.** Other people's TVs, networks and
   libraries, before 1.0 rather than during it, with a short redacted
   bug-report path.
+- **Right after 0.10.0, before profiles: make `engine.py` smaller.** Profiles
+  and other computers' VLC both add to it, so it gets tidied first. Not before
+  0.10.0: the switching fixes would need testing again. No change in behavior,
+  one commit per step, the full test suite each time.
+  1. Move out what barely touches the rest: phone remote and web commands
+     (about 320 lines), the fallback for formats a TV can't play (about 170),
+     TV volume and remote keys (about 60).
+  2. Done early, as it's now saved to disk: "whose place is it" has its own
+     file (`places.py`). Left: a diagram of it in `docs/`.
+  3. Break `_poll_done` (311 lines) into named steps that run in the same
+     order, then `cast` (196 lines) the same way.
+  4. Leave the code that switches between TVs and VLC where it is: every value
+     it changes is changed elsewhere too.
+
+  Until then, new features go in files of their own where they can.
+- **A better simulated TV, alongside it.** `tests/virtual_receiver.py` drives
+  the real engine through slow starts, buffering, outages, pause and seek.
+  `tests/virtual_house.py` (2026-12-25) goes further: two TVs, the server's
+  VLC, two computers with their own and a phone, with start times measured on a
+  real TV, and random evenings held against rules (`tests/house_rules.py`). It
+  found the switching problems fixed for 0.10.0; run more evenings with
+  `VIZGUI_HOUSE_EVENINGS` after any change to playback. Next: what real TVs do
+  wrong, such as reporting PLAYING with no picture, and replaying a session
+  recorded from a real one. It can't prove what a real TV's decoder or
+  firmware does. Known and left for later: a computer that loses the network
+  just as an episode ends in its own VLC doesn't tell the server afterwards,
+  so that episode isn't marked watched.
 - **0.11, whose place and which screen.** First, soft local profiles: a name
   and color, no password, email or account; each with its own history and
   Continue watching; a device remembers its profile, and playback counts for
@@ -57,9 +84,13 @@ can change with what testers find. The phases further down keep the detail.
   the experiments hold up, other TV types by demand), and a play queue the
   phone can edit. Then subtitle preferences, a playback information panel,
   favorites and a watchlist, local artwork, a mini player.
+- **Once outside testers are happy with the new interface, retire the classic
+  one**, rather than waiting for the 1.0 freeze: about 5,400 lines. First, the
+  config-error dialog gets a new version, and the three helpers the new
+  interface borrows from `vizgui/ui/` move out.
 - **Before the 1.0 freeze.** Decide whether VizGui is renamed (every new user
-  makes it harder) and retire the classic interface; neither belongs in a
-  release candidate.
+  makes it harder). Neither this nor retiring the classic interface belongs in
+  a release candidate.
 - **1.0 release candidates.** Feature freeze, clean install and upgrade tests
   on each platform, performance baselines, documentation, packaging.
 - **After 1.0.** Couch Mode, playlists, translations.
@@ -360,8 +391,8 @@ to fill. Real-hardware testing is the remaining unknown.
       (the server's admin requests time out before a share check can).
 - [ ] **Mini player.**
 - [ ] **Retire the classic interface** (`vizgui/ui/`, Switch to classic,
-      `--ui=classic`) once the new one has been in daily use for a while,
-      e.g. at 1.0.
+      `--ui=classic`) once outside testers are happy with the new one; see
+      the release plan.
 
 ## Polish & adoption (ongoing)
 

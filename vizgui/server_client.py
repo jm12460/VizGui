@@ -52,7 +52,7 @@ class ServerClient:
             raise ValueError("Invalid session ID")
         self.session_id = session_id
 
-    def _request(self, path, payload=None, expected_server=None):
+    def _request(self, path, payload=None, expected_server=None, timeout=None):
         url = self._url(path)
         headers = {"X-Viz-Token": self.token}
         if expected_server:
@@ -70,7 +70,7 @@ class ServerClient:
         )
 
         try:
-            with self._open(request, self.timeout) as response:
+            with self._open(request, timeout or self.timeout) as response:
                 return json.load(response)
         except urllib.error.HTTPError as exc:
             if exc.code == 403:
@@ -121,6 +121,16 @@ class ServerClient:
         return self._request(
             f"/api/sessions/{self.session_id}/cmd",
             {**payload, "kind": kind},
+        )
+
+    TAKE_S = 15
+
+    def take(self, path, index):
+        """Stop ``path`` on the TV at ``index``, left playing there, to go on
+        with it here. -> {"ok", "pos": the place it had reached, if known}"""
+        return self._request(
+            f"/api/sessions/{self.session_id}/cmd",
+            {"kind": "take", "path": path, "index": index}, timeout=self.TAKE_S,
         )
 
     def connection_status(self):

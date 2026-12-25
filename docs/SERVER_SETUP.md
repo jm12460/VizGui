@@ -243,6 +243,10 @@ this way is a child of the server and closes if the server restarts.
   identify from its saved state, the server attempts one reattachment. Direct
   Cast uses the receiver's absolute position; remux/transcode adds the saved
   input offset to the receiver's stream-relative position.
+- The server starts on the screen it was on last, so a VLC that kept playing
+  is followed again. That, and which player has the newest place in each file,
+  is kept in `playback_state.json` beside the watch history. Clearing the
+  history clears it too.
 - A paused receiver is not automatically unpaused. Reattachment is deferred
   until it reports playing again.
 - If the receiver has gone idle, the server preserves the known interrupted

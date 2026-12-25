@@ -40,6 +40,7 @@ class CastTarget(PlaybackTarget):
 
     def __init__(self):
         self.handle = None
+        self._handle_tv = None           # the address it streams to
         self.live = False
         self._prepared = None
         self._format_profile = None
@@ -248,6 +249,7 @@ class CastTarget(PlaybackTarget):
             tone = ", HDR to SDR" if hdr and tone_mapped else ""
             what = "live remux" if plan == "remux" else f"live transcode ({encoder}{tone})"
         launched = time.monotonic()
+        self._handle_tv = config.TV_IP
         self._caster_launched_at = launched
         wrapper_done = launch_at
         log.info("Cast startup timing request=%s probe=%.2fs encoder_select=%.2fs "
@@ -260,7 +262,7 @@ class CastTarget(PlaybackTarget):
                  launched - launch_at)
         handle, settle_started = self.handle, time.monotonic()
         if not self._watch_start(handle, old_content, current):
-            return {"error": "Playback request superseded"}
+            return {"error": "Playback request superseded", "handle": handle}
         log.info("Cast receiver startup settle request=%s elapsed=%.2fs (engine wait; "
                  "not a measurement of first visible frame)",
                  request_id or "unknown", time.monotonic() - settle_started)
@@ -294,6 +296,16 @@ class CastTarget(PlaybackTarget):
             return platforms.process_listens_on_port(self.handle.pid, url.port)
         except (ValueError, TypeError):
             return None
+
+    def lost_to(self, content_id):
+        """Whether the TV went to someone else before our stream played: ours
+        has ended, and what the TV has can't have come from this computer."""
+        if not self._fallback_host or not self.handle or self.handle.poll() is None:
+            return False
+        try:
+            return urllib.parse.urlsplit(content_id).hostname != self._fallback_host
+        except (ValueError, TypeError, AttributeError):
+            return False
 
     def owns_buffering_content(self, content_id):
         """Require positive sender ownership for automatic retry and memory."""
@@ -329,6 +341,16 @@ class CastTarget(PlaybackTarget):
         if not ok:
             return {"stopped": False, "error": out or "it didn't stop"}
         return {"stopped": True, "pos": st.get("pos"), "live": st.get("file") == "pipe_output"}
+
+    def end_start(self, device, handle=None):
+        """End what was starting on ``device``, which may no longer be the
+        active target; ``handle``: the stream launched for it."""
+        if handle is not None:
+            if self.handle is handle:
+                self._kill()
+            else:
+                handle.terminate()
+        return gc("stop", device=device)
 
     def shutdown(self):
         self._kill()
@@ -368,7 +390,10 @@ class CastTarget(PlaybackTarget):
             return {"idle": True, "busy": True, "error": out}
         line = out.splitlines()[0] if out else ""
         if not line or "Idle" in line or "Backdrop" in line:
-            return {"idle": True, "busy": bool(self.handle and self.handle.poll() is None)}
+            # Still starting: only a stream meant for this TV, not one that
+            # still feeds the TV picked before.
+            return {"idle": True, "busy": bool(self.handle and self.handle.poll() is None
+                                               and self._handle_tv in (None, config.TV_IP))}
         d = parse_status(line)
         d["idle"] = False
         # A new app process doesn't know its previous CastTarget.live flag.
@@ -396,6 +421,17 @@ def seek_parked(player, path, pos):
     log.info("paused player moved on to %ss, where it was watched to elsewhere", pos)
     player.seek_to(int(pos))
     return True
+
+
+def pause_opening(player, tries=4):
+    """Pause something ``player`` was told to open only just now: VLC can miss
+    a pause that comes right behind it, so see that it took."""
+    for _ in range(tries):
+        player.pause_only()
+        time.sleep(0.5)
+        st = player.status()
+        if not isinstance(st, dict) or st.get("state") != "PLAYING":
+            return
 
 
 class VlcTarget(PlaybackTarget):

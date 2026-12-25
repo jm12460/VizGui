@@ -177,7 +177,9 @@ def test_cancelled_pending_launch_cannot_run_after_controller_change(launch, act
     else:
         getattr(e, action)()
     done(fn())
-    assert e.web_status()["playback_request"]["state"] == "failed"
+    # Picking another target isn't an error to show on that one.
+    assert e.web_status()["playback_request"]["state"] == (
+        "stopped" if action == "target" else "failed")
     e.targets["cast"].start.assert_not_called()
 
 

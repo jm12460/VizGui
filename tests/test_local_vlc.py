@@ -731,6 +731,77 @@ def test_a_failed_start_says_why_and_a_retry_plays():
     assert vlc.started == [(link("a.mkv"), 0)] and p.request["state"] == "starting"
 
 
+def away(client):
+    client.request_media = lambda path, player="vlc": {"error": "The server is restarting"}
+
+
+def test_what_plays_is_followed_again_when_the_next_choice_cant_start():
+    p, client, vlc, steps, _ = stepped()
+    p.play("/media/a.mkv")
+    steps.drain()
+    playing(vlc, "a.mkv", 100)
+    p.poll()
+    steps.drain()
+    away(client)
+    p.play("/media/b.mkv")
+    steps.drain()
+    playing(vlc, "a.mkv", 160)
+    p.poll()
+    steps.drain()
+    assert p.now["path"] == "/media/a.mkv" and p.now["pos"] == 160 and p._timer.isActive()
+    assert p.request["state"] == "failed" and p.request["title"] == "b.mkv"
+    p.stop()
+    steps.drain()
+    assert reports(client)[-1] == ("/media/a.mkv", 160) and vlc.calls == ["stop"]
+    sessions = [c["session"] for k, c in client.raw if k == "progress"]
+    assert len(set(sessions)) == 1              # the same playback all along
+
+
+def test_a_start_that_reaches_vlc_after_the_next_choice_failed_is_followed():
+    p, client, vlc, steps, _ = stepped()
+    p.play("/media/a.mkv")
+    steps.pending()[0].finish()
+    start = steps.pending()[0]
+    start.run()                                 # on its way to VLC
+    away(client)
+    p.play("/media/b.mkv")
+    steps.pending()[-1].finish()                # refused at once
+    assert p.request["state"] == "failed"
+    playing(vlc, "a.mkv", 3)
+    start.deliver()
+    steps.drain()
+    assert p.now["path"] == "/media/a.mkv" and p._timer.isActive()
+
+
+def test_stop_while_the_next_one_loads_stops_what_still_plays():
+    p, client, vlc, steps, _ = stepped()
+    p.play("/media/a.mkv")
+    steps.drain()
+    playing(vlc, "a.mkv", 100)
+    p.poll()
+    steps.drain()
+    p.play("/media/b.mkv")
+    p.stop()
+    steps.drain()
+    assert vlc.calls == ["stop"] and vlc.started == [(link("a.mkv"), 0)]
+
+
+def test_stop_on_one_that_was_paused_before_it_played():
+    p, client, vlc, steps, _ = stepped()
+    p.play("/media/a.mkv")
+    steps.drain()
+    playing(vlc, "a.mkv", 0, state="PAUSED")
+    p.poll()
+    steps.drain()
+    assert p.now["state"] == "PAUSED"
+    p.stop()
+    vlc.state = {"idle": True}
+    steps.drain()
+    p.poll()
+    steps.drain()
+    assert p.now == {}
+
+
 def test_commands_reach_vlc_one_at_a_time_in_order():
     p, client, vlc, steps, _ = stepped()
     p.play("/media/a.mkv")
