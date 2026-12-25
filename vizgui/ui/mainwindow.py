@@ -376,7 +376,7 @@ class MainWindow(QMainWindow):
             self._tv_timer.timeout.connect(self.engine.poll_tv)
             self._tv_timer.start(5000)
             self._cast_timer = QTimer(self)
-            self._cast_timer.timeout.connect(self.engine.poll_cast)
+            self._cast_timer.timeout.connect(lambda: self.engine.poll_cast(routine=True))
             self._cast_timer.start(3000)
             self._np_timer = QTimer(self)
             self._np_timer.timeout.connect(self.engine.tick)
@@ -1374,11 +1374,13 @@ class MainWindow(QMainWindow):
             w = lst.currentItem()
             if w:
                 history.forget(w.data(Qt.UserRole)["path"])
+                self.engine.places.forget(w.data(Qt.UserRole)["path"])
                 lst.takeItem(lst.row(w))
 
         def clear():
             def confirmed():
                 history.clear()
+                self.engine.places.clear()
                 dlg.accept()
 
             confirm(dlg, "Clear history", "Forget all recent watching entries?", confirmed)

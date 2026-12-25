@@ -281,3 +281,39 @@ item.pos=20; h.run("browse(0,'')"); await h.flush(); button(h.$('list'),'e01').c
 assert.deepEqual(h.sent('cast'),[{kind:'cast',path:P,resume:0}]); assert.equal(h.shown('detail'),false);
 assert.match(h.$('toast').textContent,/Starting e01\\.mp4 on Living Room TV/);
 """)
+
+
+# ── commands and what's already playing ───────────────────────────────────
+
+def test_commands_go_out_one_at_a_time_in_order():
+    page("""
+const first=h.hold('/api/cmd');
+h.run("cmd({kind:'target',index:1})"); h.run("cmd({kind:'cast',path:'/m/a.mp4'})"); await h.flush();
+assert.deepEqual(h.sent().map(c=>c.kind),['target']);
+await first.send({ok:true});
+assert.deepEqual(h.sent().map(c=>c.kind),['target','cast']);
+""")
+
+
+def test_a_command_that_waited_too_long_isnt_sent():
+    page("""
+h.run("globalThis.T=0;Date.now=()=>T");
+const first=h.hold('/api/cmd');
+h.run("cmd({kind:'transport',action:'playpause'})"); h.run("cmd({kind:'transport',action:'stop'})"); await h.flush();
+h.run("T=6000"); await first.fail();
+assert.equal(h.sent().length,1);
+h.run("cmd({kind:'transport',action:'stop'})"); await h.flush();        // pressed again: goes
+assert.deepEqual(h.sent().map(c=>c.action),['playpause','stop']);
+""")
+
+
+def test_playing_what_is_on_already_asks_first():
+    page(PLAY + """
+h.server.routes['/api/history']=()=>({body:{ok:true,items:[],playing:{...item,pos:400,playing:true}}});
+h.run("browse(0,'')");await h.flush();button(h.$('list'),'e01').click();await h.flush();
+assert.equal(h.sent('cast').length,0);
+button(detail(),'Resume 6:40').click();await h.flush();
+assert.equal(h.sent('cast')[0].resume,400);
+h.run('openContinue()');await h.flush();
+assert.doesNotMatch(h.$('clist').textContent,/e01/);
+""")

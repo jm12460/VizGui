@@ -348,7 +348,14 @@ async function api(p,o,ms){o=o||{};o.headers=Object.assign({'X-Viz-Token':TOKEN}
  if(!d||typeof d!=='object')return{ok:false,error:'VizGui sent a reply this page could not read.'};
  return d;}
 /* Commands report failures in a short message; quiet callers show their own. */
-async function cmd(b,quiet){const d=await api('/api/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+/* One at a time: sent together, a slow network can turn two around, and an
+   episode starts on the screen picked before. One that had to wait too long
+   isn't sent at all, rather than arriving when nobody expects it any more. */
+let lastCmd=Promise.resolve();const CMD_LATE_MS=4000;
+function cmd(b,quiet){const asked=Date.now(),
+ d=lastCmd.then(()=>sendCmd(b,quiet,asked));
+ lastCmd=d.catch(()=>{});return d;}
+async function sendCmd(b,quiet,asked){const d=Date.now()-asked>CMD_LATE_MS?{ok:false,__net:true}:await api('/api/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
  if(!d.ok&&!d.__401&&!quiet)toast(d.__net?"Not sent \u2014 can't reach VizGui.":(d.error||"VizGui couldn't do that."));
  return d;}
 function nextDelay(){return fails<LOST_AFTER?POLL_MS:BACKOFF_MS[Math.min(fails-LOST_AFTER,BACKOFF_MS.length-1)];}
@@ -615,7 +622,7 @@ function castTo(path,resume,name){playSeq++;$('pmsg').replaceChildren();
  setTimeout(poll,400);return cmd({kind:'cast',path:path,resume:resume});}
 /* A file from a folder or search: like the desktop, offer its saved place first. */
 async function playFile(path,name){const seq=++playSeq,d=await api('/api/history');if(seq!==playSeq)return;
- const it=(d.items||[]).find(x=>x.path===path&&!x.finished&&x.pos>30);
+ const it=(d.items||[]).concat(d.playing||[]).find(x=>x.path===path&&!x.finished&&x.pos>30);
  if(it)return offerResume(path,it.pos,name);
  if(onPhone())return playHere(path,0,name);
  toast('Starting '+name+' on '+targetName());return castTo(path,0,name);}

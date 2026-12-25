@@ -122,7 +122,7 @@ def test_web_history_excludes_only_currently_playing_item():
     with mock.patch.object(E.history, "watch_recent",
                            return_value=[{"path": "/m/a.mkv"}, {"path": "/m/b.mkv"}]):
         items = e.web_history()
-    assert [i["path"] for i in items] == ["/m/b.mkv"]
+    assert [i["path"] for i in items if not i.get("playing")] == ["/m/b.mkv"]
 
 
 def test_native_playlist_path_change_saves_old_item_and_updates_title():

@@ -46,6 +46,42 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pairing works.
 
 ### Fixed
+- **Switching screens while something is still loading** lost track of it: the
+  TV began a moment later with no title and no saved place, and "Continue
+  here" started at 0:00. A TV that hasn't started yet is now cancelled (one
+  that already plays still plays on), VLC is paused even while it's opening,
+  and either can be continued on the new screen from the right place.
+- **"Continue here" goes along to the next screen** if you switch again
+  without answering it, and still stops the TV it was playing on.
+- **Play after Stop in VLC** went back to where the episode had been opened,
+  and saved that over your place. It now goes on from where you stopped, or
+  from a newer place if you watched it elsewhere since.
+- **When VLC went on to the next episode by itself,** VizGui kept the length,
+  chapters and tracks of the one before, so a longer episode was marked
+  watched too early.
+- **A server restart** forgot whose place in a file is the newest, so a player
+  left paused could save its old one over it, and forgot which screen was
+  picked, so VLC on the server played on unfollowed.
+- **A player that's only paused no longer takes the place back** from where
+  the episode is being watched again.
+- **Playing the episode that's already on** started it over without asking. It
+  now offers to resume, as for any other episode.
+- **A TV that's slow or gone from the network** no longer makes everything
+  else wait behind it, and a Stop that reaches the TV late no longer cancels
+  what you started since, or acts on the screen picked since.
+- **After a start that failed, or that someone else's cast replaced,** what the
+  TV really showed was taken for your episode: its place was saved over yours,
+  and its end could start your next episode.
+- **A TV that goes off the network as an episode ends** (switched off during
+  the credits, say) started the next one whenever it came back. It now only
+  does within a minute.
+- **When the next pick can't start in VLC on this PC,** because the server is
+  restarting for example, what VLC still plays is followed again instead of
+  being forgotten. Stop also stops it while the next one loads.
+- **Commands pressed quickly on a slow network** could arrive in the wrong
+  order, so an episode started on the screen picked before. Windows and the
+  phone page now send them one at a time, and drop one that had to wait for
+  several seconds.
 - **VLC on this PC no longer plays the wrong thing after quick changes.**
   Picking an episode, then another before the first opened, could start the
   first anyway; Next, Stop or another target picked while something was still

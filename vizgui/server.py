@@ -96,7 +96,7 @@ class HeadlessController:
                 "No server-manageable playback target configured. Add a supported "
                 "network receiver in the desktop app first.")
         # Preserve original config indexes used by phone and connected desktop clients.
-        self.engine.set_target_index(remote_targets[0])
+        self.engine.start_on(remote_targets)
         self.httpd = None
         self.secure_httpd = None
         self.source_admin = None
@@ -181,7 +181,21 @@ class HeadlessController:
                     return
             except (ValueError, TypeError, IndexError):
                 return
+        if kind == "take":
+            return self._take(payload)
         return self.call(self.engine.web_do, kind, payload)
+
+    TAKE_S = 12       # a TV that's gone takes a while to say so
+
+    def _take(self, payload):
+        """The one command whose answer comes from a device: the TV is stopped,
+        and says where it had got to. Only this request's thread waits."""
+        answer = queue.Queue(maxsize=1)
+        self.call(self.engine.take_left, payload, answer.put)
+        try:
+            return answer.get(timeout=self.TAKE_S)
+        except queue.Empty:
+            return {"ok": True}
 
     def targets_updated(self, previous_targets):
         """Keep the selected receiver after Setup edits targets (owner thread)."""
@@ -271,7 +285,7 @@ class HeadlessController:
                     self.engine.tick()
                     next_tick = now + 1
                 if now >= next_cast:
-                    self.engine.poll_cast()
+                    self.engine.poll_cast(routine=True)
                     next_cast = now + 3
                 if now >= next_tv:
                     self.engine.poll_tv()

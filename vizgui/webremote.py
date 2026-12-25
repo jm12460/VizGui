@@ -204,7 +204,9 @@ class _WebHandler(BaseHTTPRequestHandler):
             q = urllib.parse.parse_qs(u.query)
             return self._still(q.get("path", [""])[0])
         if u.path in ("/api/history", "/api/sessions/default/history"):
-            return self._json({"ok": True, "items": self.win.web_history()})
+            items = self.win.web_history()
+            return self._json({"ok": True, "items": [i for i in items if not i.get("playing")],
+                               "playing": next((i for i in items if i.get("playing")), None)})
         return self._send(404, "not found", "text/plain")
 
     def _post(self):

@@ -204,7 +204,7 @@ class RemoteBackend(Backend):
         if not self._local_on:
             return False
         if kind == "cast":
-            self.local.play(payload.get("path"), self._take_over(payload))
+            self.local.play(payload.get("path"), *self._take_over(payload))
         elif kind == "transport":
             self.local.transport(payload.get("action"))
         elif kind == "jump":
@@ -218,18 +218,23 @@ class RemoteBackend(Backend):
         return True
 
     def _take_over(self, payload):
-        """Where to start. "Continue here" (``move_from``: the server's target
-        it was on) moves playback: the server stops it there, and it goes on
-        from the place reached by now. The server was never told another
-        target was picked, so its target still plays."""
+        """(where to start, the TV to take it from or None). "Continue here"
+        (``move_from``: the server's target it was on) moves playback: the
+        server stops it there, and it goes on from the place reached by now.
+        Usually the server was never told another target was picked, so its
+        target still plays it. If it went on to another one in between, only
+        the server knows that TV, and says where it was (Engine.take_left)."""
         resume, path = int(payload.get("resume") or 0), payload.get("path")
-        now = self._server_status.get("now") or {}
-        if (payload.get("move_from") is None or not path or now.get("path") != path
-                or payload["move_from"] != self._server_status.get("target_index")):
-            return resume
+        now, index = self._server_status.get("now") or {}, payload.get("move_from")
+        if index is None or not path:
+            return resume, None
+        if index != self._server_status.get("target_index"):
+            return resume, index
+        if now.get("path") != path:
+            return resume, None
         # path: only if that's still what it plays when the server gets this
         self.controller.command("transport", action="stop", path=path)
-        return int(now.get("pos") or 0) or resume
+        return int(now.get("pos") or 0) or resume, None
 
     def refresh(self):
         self.controller.refresh()
@@ -242,7 +247,10 @@ class RemoteBackend(Backend):
                 result = client.history()
             except Exception:                    # noqa: BLE001 - offline: no history
                 return []
-            return result.get("items") or [] if isinstance(result, dict) and result.get("ok") else []
+            if not isinstance(result, dict) or not result.get("ok"):
+                return []
+            playing = result.get("playing")      # apart, as the lists leave it out
+            return (result.get("items") or []) + ([playing] if playing else [])
         run_async(work, done)
 
     def provider(self):
@@ -295,7 +303,7 @@ class EngineBackend(Backend):
     def start(self):
         self.engine.init_target()
         for interval, fn in ((self.TV_POLL_MS, self.engine.poll_tv),
-                             (self.CAST_POLL_MS, self.engine.poll_cast),
+                             (self.CAST_POLL_MS, lambda: self.engine.poll_cast(routine=True)),
                              (self.TICK_MS, self.engine.tick)):
             timer = QTimer(self)
             timer.timeout.connect(fn)

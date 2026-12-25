@@ -29,7 +29,8 @@ class RecentModel(QObject):
     @Slot()
     def load(self):
         def got(items):
-            self._items = [recent_row(i) for i in items or [] if isinstance(i, dict) and i.get("path")]
+            self._items = [recent_row(i) for i in items or [] if isinstance(i, dict)
+                           and i.get("path") and not i.get("playing")]
             self.changed.emit()
         self._backend.history(got)
 
