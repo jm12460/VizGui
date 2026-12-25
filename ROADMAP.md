@@ -41,6 +41,19 @@ can change with what testers find. The phases further down keep the detail.
 - **From 0.10.0 on, outside testers.** Other people's TVs, networks and
   libraries, before 1.0 rather than during it, with a short redacted
   bug-report path.
+- **Right after 0.10.0, before profiles: make `engine.py` smaller.** Profiles
+  and other computers' VLC both add to it, so it gets tidied first. Not before
+  0.10.0: the switching fixes would need testing again. No change in behavior,
+  one commit per step, the full test suite each time.
+  1. Move out what barely touches the rest: phone remote and web commands
+     (about 320 lines), the fallback for formats a TV can't play (about 170),
+     TV volume and remote keys (about 60).
+  2. Break `_poll_done` (311 lines) into named steps that run in the same
+     order, then `cast` (196 lines) the same way.
+  3. Leave the code that switches between TVs and VLC where it is: every value
+     it changes is changed elsewhere too.
+
+  Until then, new features go in files of their own where they can.
 - **0.11, whose place and which screen.** First, soft local profiles: a name
   and color, no password, email or account; each with its own history and
   Continue watching; a device remembers its profile, and playback counts for
