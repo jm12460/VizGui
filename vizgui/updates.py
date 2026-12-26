@@ -30,7 +30,26 @@ def parse_version(text):
     match = re.fullmatch(r"v?(\d+)\.(\d+)(?:\.(\d+))?", str(text or "").strip())
     if not match:
         return None
-    return tuple(int(part or 0) for part in match.groups())
+    try:
+        return tuple(int(part or 0) for part in match.groups())
+    except ValueError:                        # more digits than Python converts
+        return None
+
+
+def is_newer(release, current):
+    """Whether final release ``release`` should be offered to an install at
+    ``current``. A pre-release (0.10.0b1, 0.9.1.dev16) comes before the final
+    release of its own version. False if either can't be understood, or if
+    ``release`` is itself a pre-release."""
+    theirs, mine = parse_version(release), parse_version(current)
+    if theirs is None:
+        return False
+    if mine is not None:
+        return theirs > mine
+    pre = re.fullmatch(r"(\S+?)(?:(?:a|b|rc)\d+(?:\.dev\d+)?|\.dev\d+)",
+                       str(current or "").strip())
+    base = parse_version(pre.group(1)) if pre else None
+    return base is not None and theirs >= base
 
 
 def _load(path):
@@ -89,8 +108,7 @@ def latest(fetch=None, now=None, path=None, current=__version__):
     found = state.get("latest")
     if not isinstance(found, dict):
         return None
-    mine, theirs = parse_version(current), parse_version(found.get("version"))
-    if mine is None or theirs is None or theirs <= mine:
+    if not is_newer(found.get("version"), current):
         return None
     return {"version": str(found["version"]), "url": str(found.get("url") or RELEASES_PAGE)}
 

@@ -46,6 +46,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pairing works.
 
 ### Fixed
+- **Beta and test installs are told about new releases.** A copy such as
+  0.10.0b1 or 0.9.1.dev16 was never offered an update. It's now offered any
+  newer finished release, including the finished version of the one it's
+  testing (0.10.0b1 → 0.10.0). Beta and test versions themselves are still
+  never offered to anyone.
 - **Switching screens while something is still loading** lost track of it: the
   TV began a moment later with no title and no saved place, and "Continue
   here" started at 0:00. A TV that hasn't started yet is now cancelled (one
