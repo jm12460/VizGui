@@ -117,3 +117,14 @@ assert.ok(offered());                                        // a minute later i
 h.setHidden(true); await h.advance(3600e3); h.setHidden(false); await h.advance(1500);
 assert.equal(offered(),null);
 """)
+
+
+def test_the_phone_says_when_subtitles_couldnt_be_loaded():
+    plays = at(1, E1, 60, request="playing")
+    plays["playback_request"]["note"] = "Playing without subtitles: they couldn't be loaded"
+    page(f"""
+await step({json.dumps(plays)});
+assert.equal(h.$('compatmsg').textContent,"Playing without subtitles: they couldn't be loaded");
+await step({json.dumps(at(1, E2, 5, request="playing"))});
+assert.equal(h.$('compatmsg').textContent,'');
+""")

@@ -572,3 +572,24 @@ def test_fallback_does_not_replace_uncertain_or_changed_session(launch, monkeypa
     assert e.web_status()['playback_request']['state'] == 'failed'
     assert len(device.calls) == 1
     assert pending == []
+
+
+def test_a_note_about_the_start_is_shown_while_that_item_plays(launch):
+    """The subtitles couldn't be loaded: it plays without them, and says so."""
+    e, path, pending, messages = launch
+    e.active.start_note = "Playing without subtitles: they couldn't be loaded"
+    e.cast(path)
+    fn, done = pending.pop(0)
+    done(fn())
+    playing(e)
+    status = e.web_status()
+    assert status["playback_request"]["note"] == e.active.start_note
+    assert e.active.start_note in messages
+    from vizgui.qmlbridge.playback import describe
+    shown = describe(status)
+    assert (shown["statusTone"], shown["statusText"]) == ("warn", e.active.start_note)
+    paused = dict(status, now=dict(status["now"], state="PAUSED"))
+    assert describe(paused)["statusText"] == "Paused"
+    e.active.start_note = None
+    e.cast(path)
+    assert "note" not in e.web_status()["playback_request"]

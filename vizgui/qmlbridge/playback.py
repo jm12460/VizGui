@@ -50,6 +50,8 @@ def describe(status):
             tone, text = "info", "Loading…"
         elif state:
             tone, text = "idle", state.capitalize()
+        if state == "PLAYING" and request.get("state") == "playing" and request.get("note"):
+            tone, text = "warn", str(request["note"])
     req_state = request.get("state")
     req_names = display_name(request.get("title") or "")
     if req_state in ("accepted", "starting"):

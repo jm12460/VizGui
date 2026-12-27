@@ -504,7 +504,7 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  $('compatbtn').textContent=request.compatibility_learned?'Retry original resolution now':'Try original next time';
  const canRetry=request.state==='playing'&&request.compatibility_available===true&&!request.compatibility_mode;
  $('retry1080btn').style.display=canRetry?'':'none';
- $('compatmsg').textContent=request.compatibility_reset?'Saved 1080p choice cleared; next playback of this file will try source resolution':'';
+ $('compatmsg').textContent=request.compatibility_reset?'Saved 1080p choice cleared; next playback of this file will try source resolution':(request.state==='playing'&&n.title&&request.note)||'';
  if(request.state==='accepted'||request.state==='starting'){
   $('np').textContent='Starting: '+(request.title||'playback')+'…';
   $('badge').style.display='none';prog.style.width='0';tm.textContent=request.compatibility_mode?'Trying 1080p compatibility…':'Waiting for playback confirmation';

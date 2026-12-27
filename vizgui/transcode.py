@@ -97,14 +97,18 @@ def prepare_subtitle(media_path, sub):
     return None
 
 
-def _mid_args(audio, sub, upload="", max_height=None, tonemap=None):
+def _mid_args(audio, sub, upload="", max_height=None, tonemap=None, start=0):
     """ffmpeg maps + video filters (a list) for a chosen audio track and/or
     subtitle. ``upload`` (e.g. VAAPI's format=nv12,hwupload) must run last,
     after any burn-in, so it ends whichever filter chain is used.
 
     SDR: burn-in, then the 1080p scale. HDR (``tonemap`` = PQ/HLG transfer): scale
     first, then tone-map, then burn in, so the costly linear-light conversion
-    works on a quarter of the pixels and subtitles are drawn on SDR frames."""
+    works on a quarter of the pixels and subtitles are drawn on SDR frames.
+
+    ``start``: where the input was sought to. Its frames count from 0 again,
+    but a subtitle file has the film's own times, so the filter that draws it
+    is given those."""
     fit = _FIT_1080 if max_height == 1080 else ""
     if tonemap:
         pre = [f for f in (fit, _tonemap_filter(tonemap)) if f]
@@ -128,7 +132,10 @@ def _mid_args(audio, sub, upload="", max_height=None, tonemap=None):
         return ["-filter_complex", graph, "-map", "[vo]", "-map", f"0:a:{a}"]
     maps = ["-map", "0:v:0", "-map", f"0:a:{int(audio)}"] if audio is not None else []
     if sub:                                   # text subtitle burned via -vf
-        chain = pre + ["subtitles=" + os.path.basename(sub["file"])] + post
+        burn = ["subtitles=" + os.path.basename(sub["file"])]
+        if start:
+            burn = [f"setpts=PTS+{int(start)}/TB", *burn, f"setpts=PTS-{int(start)}/TB"]
+        chain = pre + burn + post
         return maps + ["-vf", ",".join(chain)]
     chain = pre + post
     return maps + (["-vf", ",".join(chain)] if chain else [])
@@ -175,7 +182,7 @@ def ffmpeg_command(path, copy_video=False, start=0, audio=None, sub=None, max_he
         else:
             log.warning("HDR (%s) source, but this ffmpeg lacks the zscale filter; "
                         "colors will look washed out", hdr)
-    mid = _mid_args(audio, sub, upload, max_height, tonemap)
+    mid = _mid_args(audio, sub, upload, max_height, tonemap, start)
     return ([platforms.find_tool("ffmpeg") or "ffmpeg"] + vin + mid + venc +
             ["-c:a", "aac", "-ac", "2", "-b:a", "192k",
              "-movflags", "frag_keyframe+empty_moov+default_base_moof",

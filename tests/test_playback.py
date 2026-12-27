@@ -177,6 +177,26 @@ def test_cast_sub_forces_transcode():
     assert launch.call_args.kwargs["cwd"] == targets.subtitle_dir()
 
 
+def test_subtitles_that_cant_be_loaded_are_said_to_be_missing():
+    """Extracting them from a big file on a slow drive can run out of time;
+    it then plays without them, which used to look like a bug."""
+    t = targets.CastTarget()
+    prepared = [None, {"kind": "text", "file": "/c/s.ass"}]
+    with mock.patch.object(targets, "gc", return_value=(True, "")), \
+         mock.patch.object(targets.media, "probe_media", return_value=media.MediaFormatProfile(video_codec="h264")), \
+         mock.patch.object(targets, "prepare_subtitle", side_effect=prepared), \
+         mock.patch.object(targets, "can_burn_text_subtitles", return_value=True), \
+         mock.patch.object(targets.platforms, "has_tool", return_value=True), \
+         mock.patch.object(targets.platforms, "launch_caster",
+                           return_value=mock.Mock(poll=lambda: None, pid=1, returncode=0)), \
+         mock.patch.object(targets.time, "sleep", lambda *a: None):
+        sub = {"i": 0, "kind": "text", "si": 0}
+        assert t.start("/m/x.mkv", ["/m/x.mkv"], False, sub=sub) == "playing"
+        assert "without subtitles" in t.start_note
+        assert t.start("/m/x.mkv", ["/m/x.mkv"], False, sub=sub) == "playing"
+        assert t.start_note is None
+
+
 def test_text_subtitles_without_libass_fail_clearly_before_casting():
     # Found casting from the Flatpak: an ffmpeg without libass has no
     # "subtitles" filter, and the stream used to die after the cast started.

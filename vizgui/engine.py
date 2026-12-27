@@ -1035,6 +1035,10 @@ class Engine:
                 if self.target == "cast" and not _compatibility:
                     self._playback_request["compatibility_available"] = bool(
                         getattr(active, "_can_fallback_1080", False))
+                note = getattr(active, "start_note", None)
+                if isinstance(note, str) and note:       # it plays, but not as asked
+                    self._playback_request["note"] = note
+                    self._status(note)
                 learned = getattr(active, "_learned_compatibility", None)
                 if self.target == "cast" and isinstance(learned, dict) and learned.get("key"):
                     self._playback_request.update(

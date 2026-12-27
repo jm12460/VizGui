@@ -30,6 +30,10 @@ LAUNCH_FAILED = ("The TV couldn't start this file. It may be damaged, incomplete
                  "or in a format that can't be streamed. Try another file, or check "
                  "Diagnostics if every file fails.")
 
+# Kept short: it takes the place of "Playing on ..." in the window.
+NO_SUBTITLES = "Playing without subtitles: they couldn't be loaded"
+
+
 class CastTarget(PlaybackTarget):
     name = "Cast"
     supports_compatibility_learning = True
@@ -125,6 +129,7 @@ class CastTarget(PlaybackTarget):
               compatibility_lookup=None, source_profile=None, probe_elapsed=None,
               profile_probe_completed=False):
         started = time.monotonic()
+        self.start_note = None
         self._learned_compatibility = None
         self._caster_launched_at = None
         probe_started = started
@@ -232,6 +237,8 @@ class CastTarget(PlaybackTarget):
         else:
             # a live stream resumes by seeking the input (-ss); it begins at `resume`
             sub_desc = prepare_subtitle(path, sub) if sub else None
+            if sub and not sub_desc:
+                self.start_note = NO_SUBTITLES
             wrapper_args = {"copy_video": plan == "remux", "start": resume,
                             "audio": audio, "sub": sub_desc}
             if max_height is not None:

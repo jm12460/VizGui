@@ -207,3 +207,42 @@ def test_can_burn_text_subtitles_follows_the_ffmpeg_build(monkeypatch):
     assert not transcode.can_burn_text_subtitles()
     monkeypatch.setattr(transcode, "_ffmpeg_filters", lambda: frozenset({"overlay", "subtitles"}))
     assert transcode.can_burn_text_subtitles()
+
+
+# ---- the picture, not just the command --------------------------------------
+
+def _bright_halves(video, at):
+    """How many bright pixels the top and bottom half show ``at`` seconds in."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(at), "-i", str(video),
+                          "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-"],
+                         capture_output=True, check=True, timeout=30).stdout
+    half = len(raw) // 2
+    return tuple(sum(p > 128 for p in part) for part in (raw[:half], raw[half:]))
+
+
+@pytest.mark.skipif(not (_has_encoders("libx264") and transcode.can_burn_text_subtitles()),
+                    reason="needs ffmpeg with libx264 and libass")
+@pytest.mark.parametrize("external", [False, True])
+@pytest.mark.parametrize("start,height", [(0, None), (30, None), (30, 1080)])
+def test_burned_subtitles_are_the_ones_for_that_part_of_the_film(
+        tmp_path, monkeypatch, external, start, height):
+    """2026-12-27: resumed at 0:30, a film showed the lines from 0:00."""
+    monkeypatch.setattr(transcode, "_SUB_FILE", str(tmp_path / "vizsub.ass"))
+    monkeypatch.setattr(transcode.platforms, "hw_encode_args", lambda: None)
+    lines, film = tmp_path / "lines.srt", tmp_path / "film.mkv"
+    lines.write_text("1\n00:00:01,000 --> 00:00:04,000\n{\\an8}EARLY, AT THE TOP\n\n"
+                     "2\n00:00:31,000 --> 00:00:34,000\nLATE, AT THE BOTTOM\n")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=640x360:r=12:d=40",
+                    "-f", "lavfi", "-i", "anullsrc=d=40", "-i", str(lines), "-map", "0", "-map", "1",
+                    "-map", "2", "-c:v", "libx264", "-preset", "ultrafast", "-c:s", "srt",
+                    str(film)], check=True, timeout=60)
+    sub = {"kind": "text", "external": str(lines)} if external else {"kind": "text", "si": 0}
+    sub = transcode.prepare_subtitle(str(film), sub)
+    assert sub
+    command = transcode.ffmpeg_command(str(film), start=start, sub=sub, max_height=height)
+    cast = tmp_path / "cast.mp4"
+    with cast.open("wb") as f:
+        subprocess.run(command, stdout=f, cwd=transcode.subtitle_dir(), check=True, timeout=60)
+    top, bottom = _bright_halves(cast, 2.5)
+    assert (top, bottom) == ((0, bottom) if start else (top, 0)) and top + bottom > 100
+    assert _bright_halves(cast, 0.5) == (0, 0)             # and none before its time
