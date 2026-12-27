@@ -177,6 +177,10 @@ Appearance), or `viz-gui --ui=classic` for one start.
   Resume or Start over; a partly watched episode also has a play-from-the-start
   button), reconnects to an active cast if the app restarts, and keeps Keep
   watching for resume or replay (Manage forgets items).
+- **Continue on another screen:** pick another TV, VLC or computer while
+  something plays, and **Continue here** goes on from the same place there, on
+  the desktop and on the phone page. A TV that's left plays on until you do;
+  VLC pauses.
 - **TV remote:** power, input, volume, D-pad, menu/back/home and playback
   keys, always beside the library (it collapses, and the arrow keys work
   too). Settings → TVs → **Pair remote** asks what kind of TV it is and

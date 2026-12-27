@@ -4,21 +4,21 @@ Where vizgui is headed: from a working single-user Linux app to something
 **anyone can download and use, cross-platform, with ease-of-use and
 functionality out of the box.**
 
-Current release: **v0.9.0** · Linux daily-driven, with a redesigned interface
+Current release: **v0.10.0** · Linux daily-driven, with a redesigned interface
 (Qt Quick, now the default; the classic window stays available), a
 streaming-style Library, an optional headless server, connected GUI with full Setup, TV remote
 keys for Vizio, Samsung, LG and Google TV, an encrypted link for desktops on
 other computers, a Flatpak (signed repository on GitHub Pages), an
 experimental Windows installer, and experimental native SMB mounting on
-Windows and macOS (checked on GitHub's runners). `main` has **2060 passing
-tests** (full isolated run: 2026-12-25), covering the Library scanner and API, reconnect,
+Windows and macOS (checked on GitHub's runners). `main` has **2158 passing
+tests** (full isolated run: 2026-12-27), covering the Library scanner and API, reconnect,
 interrupted-playback recovery, playback-request feedback, HDR tone mapping,
 guarded 4K compatibility fallback, SPAKE2 pairing, and the TV remote protocols
 (against fake TVs). The `dev` branch is `main` plus experimental
 test tooling (AirPlay queue/PSK probes, virtual receiver lab); features land on
 `main` first and are merged into `dev`, never the reverse.
-The Windows installer passes a CI smoke test but is not yet tested on a real
-Windows PC. VizGui's Windows and macOS platform code, native SMB included,
+The Windows installer passes a CI smoke test and was tried in a Windows 11
+virtual machine with a real TV, but not yet on a real Windows PC. VizGui's Windows and macOS platform code, native SMB included,
 passes manually started checks on GitHub's Windows Server 2022/2025 and
 macOS 15/26 runners (docs/WINDOWS_CI.md, docs/MACOS_CI.md); a Windows 11 PC,
 a Mac and a real NAS are still to come. `install.sh` supports
@@ -36,8 +36,9 @@ can change with what testers find. The phases further down keep the detail.
 
 **The aim: watch the server's library on any device in the house.**
 
-- **0.10.0, playback reliability.** R1–R7 below, then release. Windows stays
-  labelled experimental and doesn't hold it up.
+- **0.10.0, playback reliability.** Released 2026-12-27: R1–R7 below and what
+  the simulated house and the tests on real devices found. Windows stays
+  labelled experimental.
 - **From 0.10.0 on, outside testers.** Other people's TVs, networks and
   libraries, before 1.0 rather than during it, with a short redacted
   bug-report path.
@@ -268,7 +269,7 @@ makes manual testing untenable.
       and cuts a GitHub release (AUR & Flatpak can reference these tags).
 - [x] **`CHANGELOG.md`** (keep-a-changelog style).
 - [x] Cut tags **`v0.1.0`**, **`v0.2.0`**, **`v0.3.0`**,
-      **`v0.4.0`**, **`v0.4.1`**, **`v0.5.0`**, **`v0.6.0`**, **`v0.6.1`**, **`v0.7.0`**, **`v0.8.0`**, **`v0.8.1`**, and **`v0.9.0`**. The release workflow builds
+      **`v0.4.0`**, **`v0.4.1`**, **`v0.5.0`**, **`v0.6.0`**, **`v0.6.1`**, **`v0.7.0`**, **`v0.8.0`**, **`v0.8.1`**, **`v0.9.0`**, and **`v0.10.0`**. The release workflow builds
       sdist/wheel artifacts and creates GitHub Releases from version tags.
 - [x] Add a stable `vizgui` PKGBUILD targeting v0.5.0
       (`packaging/vizgui/`), alongside the rolling `vizgui-git`

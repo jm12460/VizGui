@@ -63,6 +63,17 @@
   <url type="bugtracker">https://github.com/jm12460/VizGui/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.10.0" date="2026-12-27">
+      <description>
+        <p>Move between the TV, VLC and your computers without losing your
+        place. "Continue here" goes on from the same spot on the screen you
+        pick, in the window and on the phone page, and a computer connected to
+        a VizGui server can watch its library in its own VLC. Titles,
+        descriptions and episode names are read from .nfo files, a TV can be
+        added by its IP address, and many cases where playback stopped, jumped
+        back, started by itself or was no longer followed are fixed.</p>
+      </description>
+    </release>
     <release version="0.9.0" date="2026-12-22">
       <description>
         <p>Every setting is in the new Settings, with a search box: pair any TV's

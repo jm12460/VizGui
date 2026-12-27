@@ -6,13 +6,32 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-27
+
+Playback reliability. Move between the TV, VLC and your computers without
+losing your place: "Continue here" goes on from the same spot on the new
+screen, a computer can watch the server's library in its own VLC, and every
+screen, window and phone keeps to the newest place. Tried on a Vizio TV with
+Linux, a Windows 11 virtual machine and a phone, and in hundreds of simulated
+evenings with two TVs, two computers and a phone at once.
+
+**After updating:** if a computer's Vizio remote keys stop working, pair it once
+more (each computer now has its own name on the TV). Windows is still
+experimental.
+
+**Known problems:** in the desktop app without a server, Stop pressed within
+about 2 seconds of Play can miss VLC, which then plays anyway (press Stop
+again). Play in VLC's own window after a Stop starts the episode where it was
+first opened and saves over your place; Play in VizGui goes on from the right
+one.
+
 ### Added
 - **Continue on the new screen:** pick another TV or player while something
   is playing and a banner offers to continue it there, from the same place,
-  in the window and on the phone page.
-  VLC is paused when you switch away from it; a TV plays on, since someone
-  may be watching it. "Continue here" stops the TV and carries on from where
-  it is by then; "Not now" leaves it playing.
+  in the window and on the phone page. VLC is paused when you switch away
+  from it; a TV plays on, since someone may be watching it. "Continue here"
+  stops the TV and carries on from where it is by then; "Not now" leaves it
+  playing.
 - **Watch the server's library on any computer:** a desktop connected to a
   VizGui server on another computer gets **VLC on this PC** as a target. The
   file streams from the server (any format VLC plays) through a relay that
@@ -24,8 +43,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   computer ("VLC on cachyos") instead of "VLC (this PC)", which meant the
   wrong PC from another computer. Not offered on the server's own computer.
 - **Seeks, skips, play/pause and Stop are logged:** the log says what was asked
-  for and where the player ended up, and when VLC went on to the next episode by itself, so a
-  skip that got lost can be told from one that worked.
+  for and where the player ended up, and when VLC went on to the next episode
+  by itself, so a skip that got lost can be told from one that worked.
 - **A frozen window leaves a trace:** if the window stops responding for 5
   seconds, every thread's stack is written to `ui-stalls.log` in the logs
   folder every 5 seconds until it recovers, with how much CPU time VizGui
@@ -1138,7 +1157,8 @@ First tagged release.
   are additive rather than rewrites.
 - Pure-logic test suite (85 tests, no GUI/network/hardware).
 
-[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/jm12460/VizGui/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/jm12460/VizGui/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/jm12460/VizGui/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/jm12460/VizGui/compare/v0.7.0...v0.8.0

@@ -13,7 +13,13 @@ subtitle/audio/chapter controls, and an optional persistent headless playback
 server with connected desktop clients. The server owns one playback session;
 standalone observer mode must not seize or stop server-owned Cast playback.
 
-The latest release is **v0.9.0** (2026-12-22): every setting native in the new
+The latest release is **v0.10.0** (2026-12-27), playback reliability:
+"Continue here" between screens (window and phone page), a connected
+computer's own VLC as a target ("VLC on this PC"), one newest place per file
+(`vizgui/places.py`), and the switching, stopping and takeover fixes found
+with the simulated house (`tests/virtual_house.py`, `tests/house_rules.py`:
+run more evenings with `VIZGUI_HOUSE_EVENINGS`).
+v0.9.0 (2026-12-22): every setting native in the new
 interface's Settings (see below), Find a setting, episode restart, the source
 menu, plain-text names (a TV advertising an HTML name could make the window
 fetch a URL), and the installer pulling in Qt Quick on Debian and Ubuntu.
@@ -119,7 +125,7 @@ hasn't run on a Windows 11 PC, a Mac or a real NAS
 
 ## Verification and open checks
 
-The isolated clone's full test run of `main` passed 1566 tests on 2026-12-22;
+The isolated clone's full test run of `main` passed 2158 tests on 2026-12-27;
 the count is also recorded in
 [`ROADMAP.md`](../ROADMAP.md). Automated tests use mocks and temporary state;
 they do not validate TV firmware or codecs. See
