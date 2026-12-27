@@ -6,6 +6,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Subtitles and Audio for "VLC on this PC":** the same two buttons as for a
+  TV, with the same tracks, subtitle files next to the video included. Needs
+  this version on the server too. (A VLC you opened yourself doesn't take
+  them; use its own menus.)
+- **Go to any time from the phone:** tap or drag the position bar.
+
+### Fixed
+- The phone page showed a full bar and "live" for a video that's converted for
+  the TV. It now shows how far along it is, and its length.
+- Tracks picked for one video no longer carry over to the next one in a VLC
+  that VizGui had just opened for it.
+
 ## [0.10.1] - 2026-12-27
 
 Fixes for playback and subtitles, from an independent review of 0.10.0 and

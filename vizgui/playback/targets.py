@@ -496,6 +496,8 @@ class VlcTarget(PlaybackTarget):
         opts = []
         if audio is not None:
             opts.append(f":audio-track={int(audio)}")
+        if sub is False:                     # off; without it VLC shows a default track
+            opts.append(":no-spu")
         if sub:
             if sub.get("external"):
                 opts.append(f":sub-file={sub['external']}")
@@ -542,17 +544,11 @@ class VlcTarget(PlaybackTarget):
         start_arg = ["--start-time=0"]
         # A global nonzero --start-time is inherited by every playlist entry.
         # VLC's :option syntax applies only to the immediately preceding input.
+        # The same goes for the tracks: they were for this item only.
         playlist = [items[0]]
         if resume:
             playlist.append(f":start-time={int(resume)}")
-        playlist.extend(items[1:])
-        if audio is not None:
-            start_arg.append(f"--audio-track={int(audio)}")
-        if sub:
-            if sub.get("external"):
-                start_arg.append(f"--sub-file={sub['external']}")
-            elif sub.get("si") is not None:
-                start_arg.append(f"--sub-track={int(sub['si'])}")
+        playlist += [*self._item_opts(audio, sub), *items[1:]]
         # The server can start at boot, before anyone logs in to the desktop:
         # its VLC would have no display and quit at once (VLC's Qt window can't
         # open, so it falls back to a console interface that exits on EOF).

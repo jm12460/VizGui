@@ -1,3 +1,5 @@
+from unittest import mock
+
 import pytest
 
 from vizgui.playback.targets import VlcTarget
@@ -218,3 +220,24 @@ def test_what_played_before_isnt_taken_for_the_new_start(monkeypatch):
         monkeypatch, lambda t: _tv("PLAYING", before if t < 3 else "http://192.0.2.9:1/new"),
         old=_tv("PLAYING", before)[1])
     assert result == "playing" and 3 <= took < 4
+
+
+def test_item_opts_off():
+    # VLC shows a default track unless it's told not to
+    assert VlcTarget._item_opts(None, False) == [":no-spu"]
+
+
+def test_a_newly_opened_vlc_gets_the_tracks_for_the_first_item_only(monkeypatch):
+    """As program options (--sub-file) they applied to whatever played next."""
+    launched = []
+    monkeypatch.setattr(targets, "vlc_status", lambda: {"error": "no VLC"})
+    monkeypatch.setattr(targets, "mpris_running", lambda: False)
+    monkeypatch.setattr(targets.platforms, "desktop_env", lambda: (None, True))
+    monkeypatch.setattr(targets.platforms, "vlc_exe", lambda: "vlc")
+    monkeypatch.setattr(targets.platforms, "launch_detached", lambda args, **k: (
+        launched.extend(args), mock.Mock(poll=lambda: 1, pid=1))[1])
+    VlcTarget().start("/m/a.mkv", ["/m/a.mkv", "/m/b.mkv"], True, 30, audio=1,
+                      sub={"external": "/m/a.srt"})
+    assert launched[launched.index("/m/a.mkv"):] == [
+        "/m/a.mkv", ":start-time=30", ":audio-track=1", ":sub-file=/m/a.srt", "/m/b.mkv"]
+    assert not [a for a in launched if a.startswith(("--audio-track", "--sub"))]

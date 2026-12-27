@@ -172,7 +172,8 @@ Appearance), or `viz-gui --ui=classic` for one start.
 - **Two ways to watch:** cast to a Chromecast / SmartCast TV, or play on this PC
   in VLC.
 - **Subtitles, audio tracks and chapters** from the desktop or the phone
-  (subtitles are burned in on Cast, native in VLC).
+  (subtitles are burned in on Cast, native in VLC; no chapters in "VLC on this
+  PC" yet).
 - **Resume anywhere:** remembers where you stopped in each file (and asks
   Resume or Start over; a partly watched episode also has a play-from-the-start
   button), reconnects to an active cast if the app restarts, and keeps Keep

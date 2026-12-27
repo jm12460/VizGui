@@ -25,6 +25,11 @@ deferred if they are not worth pursuing.
   the rule is too strict or VLC goes on with the wrong item. To see it:
   `VIZGUI_HOUSE_FROM=5039 VIZGUI_HOUSE_EVENINGS=1 python -m pytest
   tests/test_virtual_house.py`.
+- **Subtitles "Off" doesn't stick in the server's own VLC** — Open (found
+  2026-12-27 while adding the choice to "VLC on this PC"). VLC shows a video's
+  default subtitles by itself, and VizGui's Off then changes nothing: it
+  already counts as off. `VlcTarget._item_opts` can turn them off (`sub`
+  False, `:no-spu`); the engine doesn't ask for it yet.
 - **Installs and updates get `main`, not the release** — Open (independent
   review, 2026-12-27). `install.sh`, `pipx install git+...` and the update
   button take whatever `main` has, which carries the last release's version

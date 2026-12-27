@@ -32,8 +32,10 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from .. import platforms
 from ..paths import log
+from ..playback.targets import NO_SUBTITLES
 from ..qtasync import run_async
 from ..seeklog import SeekLog
+from . import localtracks
 
 NAME = "VLC on this PC"
 REPORT_S = 15          # send the place to the server this often while playing
@@ -41,6 +43,7 @@ END_SLACK = 10         # stopped this close to the end: it finished (less for sh
 SEEK_S = 30            # the rewind/forward step, as on other targets
 SETTLE_S = 20          # a start or move is given this long to reach the place asked for
 START_S = 60           # VLC hasn't played the stream this long after opening it: say so
+NO_FILE = object()     # the subtitles picked couldn't be fetched
 VOLUME = {"volup": "up", "voldown": "down", "mute": "mute"}
 ACTIVE = ("PLAYING", "PAUSED")   # VLC holds the server's stream: the server mustn't restart
 
@@ -52,7 +55,7 @@ def offered(client):
 
 # What is known about an item, to go back to it (see LocalPlayer._go_back).
 FOLLOWED = ("path", "title", "now", "_last", "_played", "_advance", "_want", "_stopped",
-            "_item", "_session", "_started_at")
+            "_item", "_session", "_started_at", "tracks", "audio", "sub")
 
 
 class LocalPlayer(QObject):
@@ -74,6 +77,9 @@ class LocalPlayer(QObject):
         self.title = ""
         self.now = {}                        # title, pos, dur, state (Now Playing)
         self.request = None                  # {"state": "starting" | "failed", "title", "error"}
+        self.tracks = {}                     # what can be picked: localtracks.listed
+        self.audio = self.sub = None         # the "i" picked; None: VLC decides (sub: or OFF)
+        self._files = localtracks.SubtitleFiles(client)
         self.auto_next = False               # the server's setting, kept in step by the backend
         self._gen = 0                        # bumped by whatever supersedes pending work
         self._item = 0                       # the generation that chose self.path
@@ -106,9 +112,10 @@ class LocalPlayer(QObject):
 
     # ── playing ───────────────────────────────────────────────────────────
 
-    def play(self, path, resume=0, take=None):
+    def play(self, path, resume=0, take=None, audio=None, sub=None):
         """``take``: the server's TV it was left playing on. The server stops
-        it there, and it goes on from where that had got to."""
+        it there, and it goes on from where that had got to. ``audio``,
+        ``sub``: the tracks picked (see select_audio)."""
         if not isinstance(path, str) or not path:
             return
         self._report()                       # the place in what we're leaving
@@ -116,7 +123,10 @@ class LocalPlayer(QObject):
             self._before[self._item] = {name: getattr(self, name) for name in FOLLOWED}
         gen = self._supersede()
         self._item = gen
+        if path != self.path:
+            self.tracks = {}
         self.path, self.title = path, os.path.basename(path)
+        self.audio, self.sub, tracks = audio, sub, self.tracks
         self._played, self._last, self.now = False, {}, {}
         self._advance = self._entering = self._hidden = self._stopped = self._away = False
         self._ended = None
@@ -136,24 +146,34 @@ class LocalPlayer(QObject):
                     at = int(client.take(path, take).get("pos") or at)
                 except Exception as exc:     # noqa: BLE001 - then from where it was last seen
                     log.warning("VLC on this PC: the server couldn't take it over (%s)", exc)
-            return client.request_media(path), at
+            media = client.request_media(path)
+            try:
+                return media, at, self._files.option(path, tracks, sub)
+            except (OSError, ValueError) as exc:
+                log.warning("VLC on this PC: playing without subtitles (%s)", exc)
+                return media, at, NO_FILE
 
         def fetched(answer):
             nonlocal resume
             if gen != self._gen:
                 return                       # superseded while the server answered
-            media, at = answer if isinstance(answer, tuple) else (answer, int(resume or 0))
+            media, at, subtitles = (answer if isinstance(answer, tuple)
+                                    else (answer, int(resume or 0), None))
             if at != int(resume or 0):
                 resume, self._want = at, [at, None, False]
             if not isinstance(media, dict) or not media.get("ok") or not media.get("url"):
                 error = media.get("error") if isinstance(media, dict) else None
                 return self._failed(error or "The server didn't give a stream")
+            if subtitles is NO_FILE:
+                subtitles, self.sub = False, localtracks.OFF
+                self.message.emit("error", NO_SUBTITLES)
 
             def start():
                 if gen != self._gen:
                     return None              # superseded before VLC was told
                 url = relay.add(media["url"])
-                return url, vlc.start(url, [url], False, int(resume or 0))
+                return url, vlc.start(url, [url], False, int(resume or 0), audio=audio,
+                                      sub=subtitles)
             self._command(start, started)
 
         def started(result):
@@ -170,7 +190,33 @@ class LocalPlayer(QObject):
             self._before = {}
             self._timer.start()              # "Starting..." until VLC says it plays
             self.poll()
+            self._run(lambda: localtracks.listed(client, path), listed)
+
+        def listed(tracks):
+            if path == self.path and isinstance(tracks, dict):
+                self.tracks = tracks
+                self.changed.emit()
         self._run(fetch, fetched)
+
+    # ── subtitles and audio ───────────────────────────────────────────────
+
+    def pickable(self):
+        """The tracks to offer now. None for a VLC opened by hand (MPRIS),
+        which takes no such options: its own menus do it."""
+        return self.tracks if self.now and getattr(self._vlc, "mode", "") != "mpris" else {}
+
+    def select_audio(self, i):
+        self._pick(int(i), self.sub)
+
+    def select_subtitle(self, i):
+        """``i``: a listed track, or None for off."""
+        self._pick(self.audio, localtracks.OFF if i is None else int(i))
+
+    def _pick(self, audio, sub):
+        """Open it again at the same place with other tracks, as on a TV."""
+        if not self.pickable() or self._starting() or (audio, sub) == (self.audio, self.sub):
+            return
+        self.play(self.path, self.now.get("pos") or 0, audio=audio, sub=sub)
 
     def _supersede(self):
         """A new generation: pending work for older ones is dropped."""
@@ -391,6 +437,7 @@ class LocalPlayer(QObject):
         a newer one. If someone used VLC itself since, that's what goes on."""
         path, at, url, vlc, client = self.path, self._ended, self._url, self._vlc, self._client
         gen, idle = self._gen, not self.now      # not idle yet: only just told to stop
+        picked = {"audio": self.audio, "sub": self.sub}
 
         def by_hand():
             st = vlc.status() if idle else None
@@ -414,8 +461,9 @@ class LocalPlayer(QObject):
                 return
             place = (answer.get("place") if isinstance(answer, dict) else None) or {}
             if place and not place.get("yours"):
-                return self.play(path, 0 if place.get("finished") else int(place.get("pos") or 0))
-            self.play(path, at)
+                return self.play(path, 0 if place.get("finished") else int(place.get("pos") or 0),
+                                 **picked)
+            self.play(path, at, **picked)
         self._command(by_hand, looked)
 
     def stop(self):
@@ -558,4 +606,5 @@ class LocalPlayer(QObject):
 
     def close(self):
         self.leave()
+        self._files.close()                  # VLC has read it by now
         self._relay.stop()

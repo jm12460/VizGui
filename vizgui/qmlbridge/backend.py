@@ -71,8 +71,8 @@ class RemoteBackend(Backend):
     its computer ("VLC on CachyOS"), since "this PC" would mean the wrong one."""
     mode = "connected"
 
-    LOCAL_CAPS = {"pause": True, "seek": True, "stop": True, "audio_selection": False,
-                  "subtitle_selection": False, "chapters": False}
+    LOCAL_CAPS = {"pause": True, "seek": True, "stop": True, "audio_selection": True,
+                  "subtitle_selection": True, "chapters": False}
 
     SWITCH_S = 10             # how long to wait for the server to be on the target picked
 
@@ -144,9 +144,14 @@ class RemoteBackend(Backend):
         self.local.auto_next = bool(out.get("auto_next"))
         out["targets"] = targets + [{"name": NAME, "type": "local_vlc", "selectable": True}]
         if self._local_on:
+            tracks, sub = self.local.pickable(), self.local.sub
+            sub = sub if isinstance(sub, int) else None      # off, or as VLC chose
             out.update(target_index=len(targets), now=dict(self.local.now),
                        playback_request=dict(self.local.request or {}),
-                       capabilities=dict(self.LOCAL_CAPS), audio={}, subs={}, chapters=[],
+                       capabilities=dict(self.LOCAL_CAPS), chapters=[],
+                       audio={"tracks": tracks.get("audio") or [], "current": self.local.audio},
+                       subs={"tracks": tracks.get("subs") or [],
+                             "current": sub},
                        receiver_unreachable=False, volume=True, handoff=None,
                        left_paused=self._left_paused)
         elif self._switching is not None:
@@ -211,8 +216,12 @@ class RemoteBackend(Backend):
             self.local.seek_to(int(payload.get("secs") or 0))
         elif kind == "key":
             return self.local.key(payload.get("cmd"))      # TV keys still go to the server
-        elif kind in ("audio", "sub", "compatibility_retry", "compatibility_reset"):
-            pass                                           # VLC's own menus do these
+        elif kind == "audio":
+            self.local.select_audio(payload.get("i") or 0)
+        elif kind == "sub":
+            self.local.select_subtitle(payload.get("i"))
+        elif kind in ("compatibility_retry", "compatibility_reset"):
+            pass                                           # for TVs only
         else:
             return False
         return True

@@ -240,11 +240,19 @@ class ServerClient:
             raise ServerConnectionError("Invalid response from the VizGui server")
         return result
 
-    def request_media(self, path, player="vlc"):
+    def media_tracks(self, path):
+        """The audio tracks and subtitles of one file: {"ok", "audio", "subs"}."""
+        return self._request("/api/tracks?" + urllib.parse.urlencode({"path": path}))
+
+    def request_media(self, path, player="vlc", subtitle=None):
         """A link to stream one file from the server's library, valid for
         hours: {"ok": True, "url": "/media/<ticket>"}. ``player`` "vlc": any
-        video type (phones' browsers get MP4/M4V/MOV only)."""
-        return self._request("/api/media", {"path": path, "player": player})
+        video type (phones' browsers get MP4/M4V/MOV only). ``subtitle``: the
+        subtitle file next to it with this name, instead of the video."""
+        body = {"path": path, "player": player}
+        if subtitle is not None:
+            body["subtitle"] = subtitle
+        return self._request("/api/media", body)
 
     def stream_url(self, server_path):
         """The full URL of a server path, over the encrypted port when this

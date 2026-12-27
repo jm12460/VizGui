@@ -197,6 +197,8 @@ class _WebHandler(BaseHTTPRequestHandler):
         if u.path == "/api/library/movie":
             q = urllib.parse.parse_qs(u.query)
             return self._json(web_library_movie(q.get("key", [""])[0]))
+        if u.path == "/api/tracks":
+            return self._json(web_tracks(urllib.parse.parse_qs(u.query).get("path", [""])[0]))
         if u.path == "/api/art":
             q = urllib.parse.parse_qs(u.query)
             return self._art(q.get("key", [""])[0])
@@ -239,6 +241,10 @@ class _WebHandler(BaseHTTPRequestHandler):
                            else (".mp4", ".m4v", ".mov"))
                 if ext not in allowed:
                     return self._json({"ok": False, "error": "Phone playback currently supports MP4, M4V and MOV files only."}, 400)
+                if body.get("subtitle") is not None:
+                    path = subtitle_file(path, body["subtitle"])
+                    if path is None:
+                        return self._json({"ok": False, "error": "Subtitles are not available"}, 400)
                 ticket = secrets.token_urlsafe(32)
                 with self.server.media_lock:
                     now = time.monotonic()
@@ -777,6 +783,27 @@ def web_path_ok(path):
         if root and path_inside(tgt, root):
             return True
     return False
+
+
+def web_tracks(path):
+    """A file's audio tracks and subtitles, for a desktop playing it in its
+    own VLC. ``external``: a file next to it, had with /api/media."""
+    if not web_path_ok(path):
+        return {"ok": False, "error": "File is not available"}
+    from .probe import probe
+    found = probe(path)
+    return {"ok": True,
+            "audio": [{k: t.get(k) for k in ("i", "label", "default")} for t in found["audio"]],
+            "subs": [{**{k: t.get(k) for k in ("i", "si", "label", "kind", "default")},
+                      "external": bool(t.get("external"))} for t in found["subs"]]}
+
+
+def subtitle_file(path, name):
+    """The subtitle file called ``name`` that belongs to the video ``path``,
+    or None. Only ones VizGui lists for it, so no other file can be asked for."""
+    from .probe import external_subs
+    found = next((t["external"] for t in external_subs(path) if t["label"] == name), None)
+    return found if found and web_path_ok(found) else None
 
 
 def start_secure_web_server(win, port, directory, bind="0.0.0.0"):

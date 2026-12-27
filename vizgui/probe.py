@@ -98,6 +98,11 @@ def _external_subs(path, start_i, listdir):
     return out
 
 
+def external_subs(path):
+    """The subtitle files next to ``path`` that belong to it."""
+    return _external_subs(path, 0, os.listdir)
+
+
 def probe(path):
     """-> {audio, subs, chapters} for a media file (empty lists on failure)."""
     return parse(_ffprobe_json(path), path)

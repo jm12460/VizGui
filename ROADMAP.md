@@ -46,6 +46,8 @@ can change with what testers find. The phases further down keep the detail.
   subtitles on a real TV. Next to them, tests with real VLC and ffmpeg: every
   player in the tests was a fake, and the subtitle tests read the command, not
   the picture, so both main bugs got through.
+- **Next, before profiles** (2026-12-27): Subtitles and Audio buttons for "VLC
+  on this PC", and going to a time from the phone's position bar.
 - **After it:** installs and updates that follow releases instead of `main`,
   and a random password for VLC's control interface (BACKLOG.md).
 - **From 0.10.0 on, outside testers.** Other people's TVs, networks and
