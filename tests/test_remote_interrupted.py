@@ -15,7 +15,7 @@ def test_phone_interrupted_recovery():
     script = r'''
 const assert=require('assert');
 const nodes={};
-function $(id){return nodes[id]||(nodes[id]={textContent:'',classList:{on:false,add(){this.on=true},remove(){this.on=false}}});}
+function $(id){return nodes[id]||(nodes[id]={textContent:'',addEventListener(){},classList:{on:false,add(){this.on=true},remove(){this.on=false}}});}
 let recoveryContext=null,recoverySeen=new Set(), calls=[], response={ok:true};
 async function api(url, options){calls.push({url,options});return response;}
 ''' + recovery + r'''

@@ -49,6 +49,9 @@ class El {
   removeAttribute(k) { delete this.attrs[k]; }
   addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }
   click() { (this.listeners.click || []).forEach(f => f()); }
+  fire(t, e) { (this.listeners[t] || []).forEach(f => f(Object.assign({ preventDefault() {} }, e))); }
+  setPointerCapture() {}
+  getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 32 }; }
   querySelector() { return null; }
   scrollIntoView() {} load() {} focus() {}
 }

@@ -35,8 +35,14 @@ header .t{font-weight:800;font-size:17px}
 .np-top{display:flex;align-items:center}
 .np-title{font-size:15px;font-weight:600;word-break:break-word;flex:1}
 .badge{display:none;background:var(--red);color:#1a0606;font-size:10px;font-weight:800;border-radius:6px;padding:2px 7px;margin-left:8px}
-.bar{height:6px;background:rgba(255,255,255,.14);border-radius:3px;margin:8px 0 3px;overflow:hidden}
-.bar>i{display:block;height:100%;width:0;background:var(--ac);border-radius:3px}
+/* the position: tap or drag it to go to a time (tall enough for a thumb) */
+.bar{position:relative;height:32px;margin:0;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+.bar::before,.bar>i{content:"";position:absolute;left:0;top:13px;height:6px;border-radius:3px}
+.bar::before{right:0;background:rgba(255,255,255,.14)}
+.bar>i{width:0;background:var(--ac)}
+.bar>b{display:none;position:absolute;left:0;top:7px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:#fff}
+.bar.can{cursor:pointer}
+.bar.can>b{display:block}
 #npbar.stale .bar>i{background:#5b6472}
 /* connection banner: one line of plain language while VizGui is unreachable */
 #conn{display:none;margin:0 16px 8px;padding:10px 12px;border-radius:10px;background:#3a2f17;color:#f5cf7a;border:1px solid #6b5420;font-size:14px;line-height:1.35}
@@ -191,7 +197,7 @@ nav .ico{display:block;width:56px;margin:0 auto 3px;padding:4px 0;border-radius:
   <div><button onclick="showOffer(null)">Not now</button><button class="ac" onclick="continueHere()">Continue here</button></div></div>
  <div id="npbar">
   <div class="np-top"><div id="np" class="np-title">Nothing playing.</div><span id="badge" class="badge">● LIVE</span></div>
-  <div class="bar"><i id="prog"></i></div>
+  <div class="bar" id="seek" role="slider" aria-label="Position" aria-valuemin="0" aria-disabled="true"><i id="prog"></i><b id="knob"></b></div>
   <div id="time" class="time"></div>
   <div class="trow">
    <button onclick="tr('prev')" title="Previous" aria-label="Previous"><svg class="ti" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
@@ -405,6 +411,15 @@ function setTarget(i){cmd({kind:'target',index:+i});}
 function tab(n){for(const v of ['remote','browse','library']){$('v-'+v).classList.toggle('on',v===n);$('t-'+v).classList.toggle('on',v===n);
   if(v===n)$('t-'+v).setAttribute('aria-current','page');else $('t-'+v).removeAttribute('aria-current');}if(n==='browse')loadSources();if(n==='library')loadLibrary(false);}
 function fmt(s){s=Math.max(0,s|0);let h=s/3600|0,m=(s%3600)/60|0,x=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0');}
+/* ---- the position bar: tap or drag to go to a time ----
+   PLAYED: what the last status said; drag: where the finger is; going: a time
+   that was asked for, shown until the TV is there (a converted video starts
+   again at that time, which takes a few seconds). */
+let PLAYED={path:'',pos:0,dur:0}, drag=null, going=null;
+const GOING_MS=30000;
+function showAt(pos,dur){const w=dur>0?100*Math.min(Math.max(pos,0),dur)/dur:0;
+ $('prog').style.width=w+'%';$('knob').style.left=w+'%';$('time').textContent=dur>0?fmt(pos)+' / '+fmt(dur):'';
+ const s=$('seek');s.setAttribute('aria-valuemax',dur|0);s.setAttribute('aria-valuenow',pos|0);s.setAttribute('aria-valuetext',fmt(pos)+' of '+fmt(dur));}
 function syncRecovery(d){
  const e=d&&d.interrupted, s=d&&d.server;
  const valid=d&&d.ok&&e&&typeof e.id==='string'&&e.id&&Number.isSafeInteger(e.pos)&&e.pos>0&&
@@ -473,6 +488,19 @@ async function continueHere(){const o=offer;if(!o)return;showOffer(null);
  setTimeout(poll,400);const d=await cmd(b);
  if(d.__net&&!offer)showOffer(o);                          // not sent: it can be tried again
 }
+async function goTo(secs){const p=PLAYED;if(!(p.dur>0))return;
+ const at=Math.round(Math.min(Math.max(secs,0),Math.max(p.dur-5,0)));       // its very end would be the next one
+ const mine=going={at,dur:p.dur,path:p.path,until:Date.now()+GOING_MS};PLAYED.pos=at;showAt(at,p.dur);
+ setTimeout(poll,600);
+ const r=await cmd({kind:'jump',secs:at});if((!r||r.ok===false)&&going===mine)going=null;}
+{const s=$('seek');
+ const follow=e=>{const r=s.getBoundingClientRect();drag.at=drag.dur*Math.min(Math.max((e.clientX-r.left)/r.width,0),1);showAt(drag.at,drag.dur);};
+ s.addEventListener('pointerdown',e=>{if(!(PLAYED.dur>0)||e.button>0)return;drag={path:PLAYED.path,dur:PLAYED.dur};s.setPointerCapture(e.pointerId);follow(e);});
+ s.addEventListener('pointermove',e=>{if(drag)follow(e);});
+ s.addEventListener('pointerup',e=>{if(!drag)return;follow(e);const at=drag.at;drag=null;goTo(at);});
+ s.addEventListener('pointercancel',()=>{if(drag){drag=null;showAt(PLAYED.pos,PLAYED.dur);}});
+ s.addEventListener('keydown',e=>{const by={ArrowLeft:-10,ArrowDown:-10,ArrowRight:10,ArrowUp:10,PageDown:-60,PageUp:60}[e.key];
+  if(by&&PLAYED.dur>0){e.preventDefault();goTo(PLAYED.pos+by);}});}
 async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==pollSeq)return;
  if(d.__401)return;
  if(d.__net){fails++;if(fails>=LOST_AFTER&&!lost)setLost(true,/restart/i.test(d.error)?'VizGui is restarting. Reconnecting\u2026':NET_MSG);return;}
@@ -490,14 +518,22 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  const theirs=d.other_sender===true&&!n.title;       // someone else's video: not shown as ours
  if(theirs)Object.assign(n,{pos:0,dur:0,live:false,state:''});
  $('np').textContent=n.name||n.title||(theirs?'Another device is using the TV.':'Nothing playing.');
- $('badge').style.display=n.live?'inline-block':'none';
  const pp=$('ppath');if(pp)pp.setAttribute('d',n.state==='PLAYING'?I_PAUSE:I_PLAY);
  $('rplaypause').setAttribute('aria-label',n.state==='PLAYING'?'Pause':'Play');
- const prog=$('prog'),tm=$('time');
- if(n.live){prog.style.width='100%';tm.textContent=fmt(n.pos)+'  ·  live';}
- else if(n.dur>0){prog.style.width=(100*Math.min(n.pos,n.dur)/n.dur)+'%';tm.textContent=fmt(n.pos)+' / '+fmt(n.dur)+(n.state&&n.state!=='PLAYING'?'  ·  '+n.state.toLowerCase():'');}
- else{prog.style.width='0';tm.textContent=n.state?n.state.toLowerCase():'';}
- const request=d.playback_request||{};
+ const tm=$('time'), request=d.playback_request||{}, starting=request.state==='accepted'||request.state==='starting';
+ /* The TV gives no length for a converted video: the file's own counts then. */
+ const dur=(n.live?n.source_dur:n.dur||n.source_dur)||0;
+ if(drag&&(drag.path!==(n.path||'')||starting||!(dur>0)))drag=null;
+ if(going&&(Date.now()>going.until||request.state==='failed'||(n.path&&n.path!==going.path)
+   ||(!starting&&n.state&&Math.abs(n.pos-going.at)<15)))going=null;
+ PLAYED={path:n.path||'',pos:going?going.at:n.pos|0,dur:!starting&&n.title&&CAPS.seek!==false?dur:0};
+ $('badge').style.display=n.live&&!dur?'inline-block':'none';
+ $('seek').classList.toggle('can',PLAYED.dur>0);$('seek').setAttribute('aria-disabled',PLAYED.dur>0?'false':'true');
+ $('seek').setAttribute('tabindex',PLAYED.dur>0?'0':'-1');
+ if(drag){}                                         // the finger shows where
+ else if(dur>0){showAt(PLAYED.pos,dur);if(n.state&&n.state!=='PLAYING')tm.textContent+='  ·  '+n.state.toLowerCase();}
+ else if(n.live){showAt(1,1);tm.textContent=fmt(n.pos)+'  ·  live';}
+ else{showAt(0,0);tm.textContent=n.state?n.state.toLowerCase():'';}
  compatRequest=request;
  const canReset=request.state==='playing'&&request.compatibility_mode==='1080p'&&(request.compatibility_saved===true||request.compatibility_learned===true)&&!request.compatibility_reset;
  $('compatbtn').style.display=canReset?'':'none';
@@ -505,15 +541,15 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  const canRetry=request.state==='playing'&&request.compatibility_available===true&&!request.compatibility_mode;
  $('retry1080btn').style.display=canRetry?'':'none';
  $('compatmsg').textContent=request.compatibility_reset?'Saved 1080p choice cleared; next playback of this file will try source resolution':(request.state==='playing'&&n.title&&request.note)||'';
- if(request.state==='accepted'||request.state==='starting'){
+ if(starting){
   $('np').textContent='Starting: '+(request.title||'playback')+'…';
-  $('badge').style.display='none';prog.style.width='0';tm.textContent=request.restarted?'The TV got stuck. Trying once more…':request.compatibility_mode?'Trying 1080p compatibility…':'Waiting for playback confirmation';
+  $('badge').style.display='none';going?showAt(going.at,going.dur):showAt(0,0);tm.textContent=request.restarted?'The TV got stuck. Trying once more…':request.compatibility_mode?'Trying 1080p compatibility…':going?'Going to '+fmt(going.at)+'…':'Waiting for playback confirmation';
  }else if(request.state==='failed'){
   $('np').textContent='Playback failed: '+(request.title||'media');
-  $('badge').style.display='none';prog.style.width='0';tm.textContent=request.error||'Could not start playback';
+  $('badge').style.display='none';showAt(0,0);tm.textContent=request.error||'Could not start playback';
  }else if(request.state==='interrupted'&&!n.title){
   $('np').textContent='Stopped early: '+(request.title||'media');
-  $('badge').style.display='none';prog.style.width='0';tm.textContent=request.error||'';
+  $('badge').style.display='none';showAt(0,0);tm.textContent=request.error||'';
  }else if(d.receiver_unreachable){
   tm.textContent='Cast receiver unreachable · last known position '+fmt(n.pos||0);
  }
