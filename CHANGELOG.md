@@ -6,6 +6,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-27
+
+The right time and sound in converted videos, a phone page that fits its
+screen, and subtitles and audio tracks for VLC on a connected computer.
+
+**Known problems:** Stop within about 2 seconds of Play can miss VLC, and Play
+in VLC's own window after a Stop can save over your place (both since 0.10.0).
+
 ### Added
 - **Subtitles and Audio for "VLC on this PC":** the same two buttons as for a
   TV, with the same tracks, subtitle files next to the video included. Needs
@@ -1223,7 +1231,8 @@ First tagged release.
   are additive rather than rewrites.
 - Pure-logic test suite (85 tests, no GUI/network/hardware).
 
-[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.10.2...HEAD
+[0.10.2]: https://github.com/jm12460/VizGui/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/jm12460/VizGui/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/jm12460/VizGui/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/jm12460/VizGui/compare/v0.8.1...v0.9.0

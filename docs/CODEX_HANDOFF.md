@@ -13,7 +13,12 @@ subtitle/audio/chapter controls, and an optional persistent headless playback
 server with connected desktop clients. The server owns one playback session;
 standalone observer mode must not seize or stop server-owned Cast playback.
 
-The latest release is **v0.10.1** (2026-12-27), fixes: long pauses in "VLC on
+The latest release is **v0.10.2** (2026-12-27): repackaged videos counted from
+the keyframe they begin at (`transcode.stream_began`, `Engine._stream_begins`),
+with their sound from there; tracks for "VLC on this PC"
+(`vizgui/qmlbridge/localtracks.py`); the phone's position bar and fitting Remote
+tab; the time bubble (`SeekBar.qml`).
+v0.10.1 (2026-12-27), fixes: long pauses in "VLC on
 this PC" (`vizgui/streamrelay.py` reconnects from the next byte), text
 subtitles timed from where the video starts, one more try when a TV gets stuck
 starting (`Engine._try_stuck_start`), saves that keep what another VizGui
@@ -130,7 +135,7 @@ hasn't run on a Windows 11 PC, a Mac or a real NAS
 
 ## Verification and open checks
 
-The isolated clone's full test run of `main` passed 2207 tests on 2026-12-27;
+The isolated clone's full test run of `main` passed 2260 tests on 2026-12-27;
 the count is also recorded in
 [`ROADMAP.md`](../ROADMAP.md). Automated tests use mocks and temporary state;
 they do not validate TV firmware or codecs. See

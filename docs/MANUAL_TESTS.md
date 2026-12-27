@@ -2,7 +2,7 @@
 
 Checks the automated suite can't make: real desktops, real phones, real TVs.
 Run them on the exact build testers will get (for the install script, the
-commit on `main`; for Windows and Flatpak, the latest release, v0.10.1 as of
+commit on `main`; for Windows and Flatpak, the latest release, v0.10.2 as of
 2026-12-27), and write the result next to each box: ✅, ❌ with an issue
 link, or "n/a".
 

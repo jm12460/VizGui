@@ -63,6 +63,14 @@
   <url type="bugtracker">https://github.com/jm12460/VizGui/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.10.2" date="2026-12-27">
+      <description>
+        <p>The time and the sound are right again after skipping in a video
+        that's converted for the TV. The phone page fits its screen, and its
+        position bar takes you to any time. VLC on a connected computer has
+        subtitle and audio track buttons.</p>
+      </description>
+    </release>
     <release version="0.10.1" date="2026-12-27">
       <description>
         <p>Fixes: a film paused for a while in VLC on a connected computer plays
