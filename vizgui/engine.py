@@ -39,6 +39,7 @@ from .playback import (TARGET_FACTORIES, CastTarget, VlcTarget, PlaybackTarget,
 from .playback import media
 from .playback.targets import pause_opening, seek_parked
 from .places import Places
+from .seeklog import SeekLog
 
 
 def run_sync(fn, on_done=None):
@@ -149,6 +150,7 @@ class Engine:
         self._np_pos = 0; self._np_dur = 0; self._np_state = ""; self._np_playing = False
         self._resume_base = 0            # secs a live stream was resumed from
         self._last_save = 0.0            # throttle history writes during playback
+        self._seeks = SeekLog()
         self._media = {"audio": [], "subs": [], "chapters": []}   # ffprobe of current
         self._audio = None               # selected audio track (0-based), None=default
         self._sub = None                 # selected subtitle descriptor, None=off
@@ -860,6 +862,7 @@ class Engine:
         self._poll_generation += 1
         self._casting = False
         self.remember()                  # save position of the file we're leaving
+        self._seeks.drop()
         self._now_path = path
         self._resume_base = resume
         if self.target == "vlc":
@@ -1152,6 +1155,8 @@ class Engine:
                      "back" if secs < at else "ahead", at, secs)
             self.cast(self._now_path, secs, audio=self._audio, sub=self._sub)
         else:
+            self._seeks.asked(self.active_target_name(), f"seek to {secs}s",
+                              self.playback_position())
             if self._now_path:
                 self.places.moved_by_hand(self._now_path, secs)
             self._run(lambda: self.active.seek_to(secs), lambda _: self.poll_cast())
@@ -1289,6 +1294,9 @@ class Engine:
             offset = -30 if fn == self.rewind else 30
             self.jump_to(max(0, at + offset))
             return
+        if fn in (self.rewind, self.forward):
+            self._seeks.asked(self.active_target_name(),
+                              "skip back 30s" if fn == self.rewind else "skip ahead 30s", at)
         if fn == self.playpause and self._play_parked(fn):
             return
         self._press(fn)
@@ -1683,6 +1691,10 @@ class Engine:
                 # the item we're leaving before adopting the receiver's new
                 # path and position.
                 self.remember()
+                self._seeks.drop()
+                log.info("%s moved on from %s at %ss of %ss to %s", self.active_target_name(),
+                         os.path.basename(self._now_path), self.playback_position(),
+                         self.source_duration() or self._np_dur, os.path.basename(reported_path))
                 self._resume_base = 0
                 self._awaiting = None
                 self.now_title = os.path.basename(reported_path.rstrip(os.sep)) or reported_path
@@ -1707,6 +1719,7 @@ class Engine:
         self._np_state = st.get("state", "")
         self._np_playing = self._np_state in ("PLAYING", "")
         self._settled()
+        self._seeks.reported(self.active_target_name(), self._np_state, self.playback_position())
         if type(st.get("pos")) is int and st["pos"] >= 0:
             self._receiver_confirmed_position = self.playback_position()
         if st.get("content_id") and self._np_state == "PLAYING" and not self._receiver_content_conflict:

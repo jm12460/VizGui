@@ -22,6 +22,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   phones and every computer. The server's own VLC is now named after its
   computer ("VLC on cachyos") instead of "VLC (this PC)", which meant the
   wrong PC from another computer. Not offered on the server's own computer.
+- **Seeks and skips are logged:** the log says what was asked for and where the
+  player ended up, and when VLC went on to the next episode by itself, so a
+  skip that got lost can be told from one that worked.
 - **A frozen window leaves a trace:** if the window stops responding for 5
   seconds, every thread's stack is written to `ui-stalls.log` in the logs
   folder every 5 seconds until it recovers, with how much CPU time VizGui
