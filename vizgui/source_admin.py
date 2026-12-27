@@ -146,7 +146,10 @@ class SourceManager:
         disk_config.setdefault("targets", [])
         disk_config.setdefault("web", {"enabled": True, "port": 8950})
         disk_config.setdefault("auto_next", True)
-        if disk_config != config.CFG:
+        # A desktop app on this computer may have changed these two. They aren't
+        # edited here, and save_config keeps them.
+        elsewhere = {key: disk_config.get(key) for key in ("web", "auto_next")}
+        if disk_config != {**config.CFG, **elsewhere}:
             return {"ok": False, "error": "Server configuration changed on disk; no changes were saved"}
         updated = copy.deepcopy(config.CFG)
         if action == "add" and source is not None:

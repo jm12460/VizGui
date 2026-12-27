@@ -79,6 +79,21 @@ def test_smb_add_never_returns_password_or_mounts(admin, monkeypatch):
     mount.assert_not_called()
 
 
+def test_a_desktop_apps_own_change_neither_blocks_setup_nor_is_lost(admin, tmp_path):
+    identity, _, _, _ = admin
+    folder = tmp_path / "media"
+    folder.mkdir()
+    on_disk = json.loads(open(config.CONFIG_PATH).read())
+    on_disk["auto_next"] = False                    # a standalone desktop app's switch
+    with open(config.CONFIG_PATH, "w") as f:
+        json.dump(on_disk, f)
+    result = source_admin.request("localhost", identity, "add", revision=0,
+                                  source={"path": str(folder)})
+    assert result["ok"]
+    saved = json.loads(open(config.CONFIG_PATH).read())
+    assert saved["auto_next"] is False and len(saved["sources"]) == 2
+
+
 def test_external_config_change_and_save_failure_do_not_overwrite(admin, tmp_path, monkeypatch):
     identity, _, _, _ = admin
     folder = tmp_path / "media"

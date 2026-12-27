@@ -4,10 +4,12 @@ Other modules read the active cast target as ``config.HOST`` / ``config.TOK`` /
 ``config.TV_IP`` / ``config.CAST_PORT`` and the loaded config as ``config.CFG``
 (always via the module, never ``from config import CFG``, so updates propagate).
 """
+import copy
 import json
 import os
 import secrets
 import tempfile
+import threading
 
 from .paths import CONFIG_DIR, CONFIG_PATH, log
 from . import platforms
@@ -27,7 +29,47 @@ def _migrate_default():
     }
 
 
+# The settings as this process last read or saved them: (path, content).
+_known = (None, None)
+_save_lock = threading.Lock()
+_ABSENT = object()
+
+
+def _with_others(mine, known, disk):
+    """``mine``, with what another process changed in the file since this one
+    last read or saved it (``known``). Where both changed a value, mine wins."""
+    if not (isinstance(mine, dict) and isinstance(known, dict) and isinstance(disk, dict)):
+        return disk if mine == known else mine
+    merged = {}
+    for key in [*mine, *(k for k in disk if k not in mine)]:
+        value = _with_others(*(d.get(key, _ABSENT) for d in (mine, known, disk)))
+        if value is not _ABSENT:
+            merged[key] = value
+    return merged
+
+
 def save_config(cfg):
+    """Save ``cfg`` to the file. The server and a desktop app on the same
+    computer share it and each keeps its own copy in memory, so only what
+    changed in ``cfg`` since this process last read or saved the file is
+    written: a phone the server paired meanwhile, say, stays paired."""
+    global _known
+    with _save_lock:
+        path, known = _known
+        content = cfg
+        if path == CONFIG_PATH:
+            try:
+                with open(CONFIG_PATH) as f:
+                    disk = json.load(f)
+            except (OSError, ValueError):
+                disk = None
+            if isinstance(disk, dict):    # else gone or damaged: write all of ours
+                content = _with_others(cfg, known, disk)
+        _write(content)
+        _known = (CONFIG_PATH, copy.deepcopy(cfg))
+
+
+def _write(cfg):
     os.makedirs(CONFIG_DIR, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".config-", dir=CONFIG_DIR)
     try:
@@ -78,7 +120,7 @@ FRESH_INSTALL = False
 
 def load_config():
     """Load existing settings without silently replacing a damaged config."""
-    global FRESH_INSTALL
+    global FRESH_INSTALL, _known
     FRESH_INSTALL = False
 
     try:
@@ -112,6 +154,7 @@ def load_config():
             "The original file has been left untouched."
         )
 
+    _known = (CONFIG_PATH, copy.deepcopy(cfg))
     # Preserve existing values, including fields from older or newer versions.
     cfg.setdefault("sources", [])
     cfg.setdefault("targets", [])

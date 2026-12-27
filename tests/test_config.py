@@ -1,6 +1,9 @@
+import json
 import os
 import tempfile
 from unittest import mock
+
+import pytest
 
 from vizgui import config
 
@@ -196,3 +199,76 @@ def test_save_config_reaches_the_disk_before_replacing_the_file(tmp_path):
         config.save_config({"secret": "test-value"})
     assert order == ["fsync", "replace"]
     assert "test-value" in (tmp_path / "config.json").read_text()
+
+
+# ---- the server and a desktop app share one file ----------------------------
+
+@pytest.fixture
+def shared(tmp_path, monkeypatch):
+    """This process has read the file; ``other(change)`` is another process."""
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(config, "CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(config, "CONFIG_PATH", str(path))
+    path.write_text(json.dumps({
+        "sources": [], "targets": [], "auto_next": True, "remote_server": {"host": "192.0.2.4"},
+        "web": {"token": "t", "pin": "111111", "devices": [{"id": "a", "name": "Old phone"}]}}))
+    cfg = config.load_config()
+
+    def other(change):
+        disk = json.loads(path.read_text())
+        change(disk)
+        path.write_text(json.dumps(disk))
+    return cfg, other, lambda: json.loads(path.read_text())
+
+
+def test_a_save_keeps_what_another_process_paired_meanwhile(shared):
+    """2026-12-27: switching auto-next in the desktop app un-paired the phone
+    the server had just paired and brought its used PIN back."""
+    cfg, other, disk = shared
+    other(lambda d: d["web"].update(pin="222222", devices=[{"id": "b", "name": "New phone"}]))
+    cfg["auto_next"] = False
+    config.save_config(cfg)
+    config.save_config(cfg)                          # and the next save too
+    assert disk()["auto_next"] is False and disk()["web"]["pin"] == "222222"
+    assert [d["name"] for d in disk()["web"]["devices"]] == ["New phone"]
+
+
+def test_a_save_never_brings_back_a_device_removed_meanwhile(shared):
+    cfg, other, disk = shared
+    other(lambda d: d["web"].update(devices=[], token="new"))
+    cfg["auto_next"] = False
+    config.save_config(cfg)
+    assert disk()["web"]["devices"] == [] and disk()["web"]["token"] == "new"
+
+
+def test_what_this_process_changed_is_saved_even_if_another_changed_it_too(shared):
+    cfg, other, disk = shared
+    other(lambda d: (d["web"].update(pin="222222"), d.update(new_setting=1)))
+    cfg["web"]["pin"] = "333333"
+    del cfg["remote_server"]
+    config.save_config(cfg)
+    assert disk()["web"]["pin"] == "333333" and disk()["web"]["token"] == "t"
+    assert "remote_server" not in disk() and disk()["new_setting"] == 1
+    other(lambda d: d.pop("new_setting"))
+    config.save_config(cfg)
+    assert "new_setting" not in disk()
+
+
+@pytest.mark.parametrize("damage", ["", "{", "[1]", None])
+def test_a_save_over_a_damaged_or_missing_file_writes_everything(shared, tmp_path, damage):
+    cfg, _, disk = shared
+    path = tmp_path / "config.json"
+    path.unlink() if damage is None else path.write_text(damage)
+    config.save_config(cfg)
+    assert disk() == cfg
+
+
+def test_a_failed_save_is_still_a_change_at_the_next_one(shared):
+    cfg, _, disk = shared
+    cfg["web"]["devices"] = []
+    with mock.patch.object(config.os, "replace", side_effect=PermissionError("test")):
+        with pytest.raises(PermissionError):
+            config.save_config(cfg)
+    assert disk()["web"]["devices"]
+    config.save_config(cfg)
+    assert disk()["web"]["devices"] == []
