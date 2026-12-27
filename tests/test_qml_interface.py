@@ -703,3 +703,54 @@ def test_up_next_shows_without_opening_the_show(interface):
     ui.playback._backend._set_status({"now": {}})            # stopped
     settle()
     assert root.property("upNext") == [] and not warnings
+
+
+# ── the position bar ──────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("page", ["home", "nowplaying"])
+def test_the_position_bar_says_which_time_the_pointer_is_at(interface, page):
+    """In the bar at the bottom and on Now playing: pointed at, or dragged."""
+    from PySide6.QtCore import QObject, QPoint, QPointF, Qt
+    from PySide6.QtTest import QTest
+    (ui, root, warnings), backend = interface, interface[0].backend
+    status = dict(backend.status)
+    root.setProperty("page", page)
+    backend._set_status(dict(status, now={"title": "a.mkv", "path": "/a.mkv", "pos": 600, "dur": 90,
+                                          "source_dur": 6000, "live": True, "state": "PAUSED"}))
+    settle(120)
+    bubble = next(b for b in root.findChildren(QObject, "seekBubble")
+                  if b.parentItem().isVisible() and b.parentItem().width() > 0)
+    bar, time = bubble.parentItem(), bubble.findChild(QObject, "seekTime")
+    box = time.parentItem()
+
+    def at(share):
+        spot = bar.mapToScene(QPointF(bar.width() * share, bar.height() / 2))
+        return QPoint(round(spot.x()), round(spot.y()))
+    assert not bubble.isVisible()
+    QTest.mouseMove(root, at(0.5))
+    settle(30)
+    assert bubble.isVisible() and time.property("text")[:3] in ("49:", "50:")
+    middle = box.mapToItem(bar, QPointF(box.width() / 2, 0)).x()
+    assert abs(middle - bar.width() / 2) < 2 and box.mapToItem(bar, QPointF(0, box.height())).y() < bar.height() / 2
+    QTest.mousePress(root, Qt.LeftButton, Qt.NoModifier, at(0.25))
+    QTest.mouseMove(root, at(1.0) - QPoint(1, 0))
+    settle(30)
+    assert time.property("text").startswith("1:39:")
+    left = box.mapToItem(bar, QPointF(0, 0)).x()
+    assert left > 0 and left + box.width() <= bar.width() + 1    # it stays within the bar
+    assert not [c for c in backend.sent if c[0] == "jump"]
+    if os.environ.get("VIZGUI_SHOTS"):
+        QTest.mouseMove(root, at(0.62))
+        settle(60)
+        root.grabWindow().save(os.path.join(os.environ["VIZGUI_SHOTS"], page + ".png"))
+        QTest.mouseMove(root, at(1.0) - QPoint(1, 0))
+    QTest.mouseRelease(root, Qt.LeftButton, Qt.NoModifier, at(1.0) - QPoint(1, 0))
+    assert [c[1]["secs"] // 100 for c in backend.sent if c[0] == "jump"] == [59]
+    QTest.mouseMove(root, QPoint(5, 5))
+    settle(30)
+    assert not bubble.isVisible()
+    backend._set_status(dict(status, now={}))
+    QTest.mouseMove(root, at(0.5))
+    settle(30)
+    assert not bubble.isVisible()                            # nothing plays: no time to go to
+    assert warnings == []

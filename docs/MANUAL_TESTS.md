@@ -81,6 +81,9 @@ model and browser version.
 - [ ] Server and phone: the **port** change moves the phone page at once;
       **Firewall → Copy command** copies the right command; **Remove** on a
       paired phone signs only that one out.
+- [ ] On the phone's Remote tab, every button and the TV's status line show
+      without scrolling, also with something playing; dragging the position
+      bar shows the time above the finger and goes there.
 - [ ] Server and phone → **Background server**: Install and start, Stop,
       Start, Restart and Remove each work and say so; Stop/Restart/Remove
       ask first while it plays.

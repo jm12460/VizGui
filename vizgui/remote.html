@@ -8,7 +8,7 @@
    --acbg: accent fills, with --acink text on them (8.6:1, WCAG AA). */
 :root{--bg:#07080c;--card:#121620;--btn:#1c2230;--btn2:#161b27;--bd:#2a3142;--txt:#f2f3f7;--dim:#a3aab8;--ac:#ff8a3d;--acbg:#ff8a3d;--acink:#1a0f06;--red:#f87171;--ok:#4ade80;--focus:#ffb27a;--glass:rgba(22,26,38,.62)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;font-family:Manrope,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-body{margin:0;background:var(--bg);color:var(--txt);padding-bottom:78px}
+body{margin:0;background:var(--bg);color:var(--txt);padding-bottom:calc(78px + env(safe-area-inset-bottom))}   /* the tab bar, which is taller on iPhones */
 /* the glow behind everything (fixed, so it doesn't scroll away) */
 body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
  background:radial-gradient(60vmax 60vmax at 85% -10%,rgba(194,65,12,.55),transparent 60%),
@@ -43,6 +43,10 @@ header .t{font-weight:800;font-size:17px}
 .bar>b{display:none;position:absolute;left:0;top:7px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:#fff}
 .bar.can{cursor:pointer}
 .bar.can>b{display:block}
+/* while it's dragged: the time under the finger, above it, with its point on the dot */
+.bar>span{display:none;position:absolute;bottom:36px;transform:translateX(-50%);padding:5px 12px;border-radius:10px;background:#fff;color:#07080c;font-size:18px;font-weight:800;line-height:1.3;white-space:nowrap;pointer-events:none}
+.bar.drag>span{display:block}
+.bar.drag>b::after{content:"";position:absolute;left:2px;bottom:21px;border:7px solid transparent;border-top-color:#fff;border-bottom:0}
 #npbar.stale .bar>i{background:#5b6472}
 /* connection banner: one line of plain language while VizGui is unreachable */
 #conn{display:none;margin:0 16px 8px;padding:10px 12px;border-radius:10px;background:#3a2f17;color:#f5cf7a;border:1px solid #6b5420;font-size:14px;line-height:1.35}
@@ -54,11 +58,14 @@ header .t{font-weight:800;font-size:17px}
 #handoff p{margin:4px 0 10px;color:var(--dim);font-size:13px;line-height:1.35;overflow-wrap:anywhere}
 #handoff div{display:flex;gap:10px}
 #handoff button{flex:1;padding:11px}
-#toast{position:fixed;left:16px;right:16px;bottom:90px;z-index:15;display:none;padding:12px 14px;border-radius:14px;background:#1c2230;border:1px solid #3a4250;color:var(--txt);font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45)}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(90px + env(safe-area-inset-bottom));z-index:15;display:none;padding:12px 14px;border-radius:14px;background:#1c2230;border:1px solid #3a4250;color:var(--txt);font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45)}
 #toast.on{display:block}
 .time{color:var(--dim);font-size:12px;text-align:right;min-height:14px}
+#compatmsg:empty,#recovery-error:empty{display:none}
 .trow{display:flex;gap:8px;margin-top:8px}
 .trow>button{flex:1;padding:12px 4px;min-height:44px;border-radius:22px}
+.trow.maybe{margin-top:0}                      /* no room taken while its buttons are hidden */
+.trow.maybe>button{margin-top:8px}
 #rplaypause{flex:1.4}
 .ti{width:22px;height:22px;fill:currentColor;display:block;margin:0 auto}
 /* views */
@@ -71,13 +78,13 @@ header .t{font-weight:800;font-size:17px}
 .pwrow{display:flex;gap:10px;margin-bottom:12px}
 .pw{flex:1;padding:15px;font-size:15px}
 .pw.power{background:var(--btn);color:var(--focus);max-width:64px}
-.dpad{position:relative;width:230px;height:230px;margin:6px auto 8px}
-.dpad button{position:absolute;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08)}
-.dpad .ring{width:230px;height:230px;border-radius:50%;left:0;top:0;font-size:0}
-.dpad .ok{width:96px;height:96px;border-radius:50%;left:67px;top:67px;background:#f2f3f7;border-color:#f2f3f7;color:#07080c;font-weight:800;font-size:17px}
-.dpad .ar{background:transparent;border:0;color:var(--txt);width:60px;height:60px;border-radius:30px}
+.dpad{position:relative;width:var(--d,230px);height:var(--d,230px);margin:6px auto 8px}
+.dpad button{position:absolute;padding:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08)}
+.dpad .ring{width:100%;height:100%;border-radius:50%;left:0;top:0;font-size:0}
+.dpad .ok{width:40%;height:40%;border-radius:50%;left:30%;top:30%;background:#f2f3f7;border-color:#f2f3f7;color:#07080c;font-weight:800;font-size:17px}
+.dpad .ar{background:transparent;border:0;color:var(--txt);width:28%;height:28%;border-radius:50%}
 .dpad .ar svg{width:26px;height:26px}
-.dpad .up{left:85px;top:6px}.dpad .dn{left:85px;bottom:6px}.dpad .lf{left:6px;top:85px}.dpad .rt{right:6px;top:85px}
+.dpad .up{left:36%;top:2%}.dpad .dn{left:36%;bottom:2%}.dpad .lf{left:2%;top:36%}.dpad .rt{right:2%;top:36%}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 .grid button{padding:15px;font-size:15px;background:rgba(255,255,255,.07);border-color:transparent;border-radius:16px}
 /* volume rocker + mute/info (joined columns, matches desktop) */
@@ -86,6 +93,41 @@ header .t{font-weight:800;font-size:17px}
 .rocker button{padding:15px;font-size:15px;border-radius:0;background:rgba(255,255,255,.07);border-color:transparent}
 .rocker button:first-child{border-radius:16px 16px 0 0}
 .rocker button:last-child{border-radius:0 0 16px 16px;border-top:1px solid rgba(255,255,255,.06)}
+/* The Remote tab fits the screen: it takes the room between the top bar and
+   the tabs, whatever that is (a phone's size, a long title, the "Continue
+   here" banner), and the buttons (--r) and the wheel (--d) share it. With
+   little room, the buttons move beside the wheel. Only when even that is too
+   tall does it scroll. Lying on its side, a phone has no room to divide: then
+   the whole page scrolls, top bar included. */
+@media (max-height:519px){#topbar{position:static}}
+@media (min-height:520px){
+ body:has(#v-remote.on){height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column}
+ #topbar{flex:none}
+ #v-remote.on{flex:1;min-height:0;overflow-y:auto;container-type:size}
+}
+@container (min-height:0px){
+ #rcard{--r:clamp(44px,calc((100cqh - 112px)*.105),52px);--d:clamp(140px,calc(100cqh - 112px - 5*var(--r)),240px);padding:14px 18px;margin-bottom:4px}
+ #rcard .pwrow{margin-bottom:10px}
+ #rcard .dpad{margin:0 auto}
+ #rcard .grid,#rcard .volrow{margin-top:10px}
+ #rcard .pw,#rcard .grid button,#rcard .rocker button{height:var(--r);padding:0 6px}
+}
+@container (max-height:475px){
+ #rcard{--d:clamp(124px,min(calc(100cqh - 108px),calc(100cqw - 168px)),230px);--r:clamp(44px,calc(100cqh - 64px - var(--d)),58px);padding:12px;display:grid;gap:8px;grid-template-columns:1fr auto 1fr;grid-template-rows:repeat(3,1fr) auto}
+ #tv{padding:4px 2px}
+ #rcard .pwrow,#rcard .grid{display:contents}
+ #rcard .dpad{grid-area:1/2/4/3}
+ #rcard .pw,#rcard .grid button{height:auto;max-width:none;font-size:14px}
+ #rcard .pw.power{grid-area:1/1}#rcard .pw:last-child{grid-area:1/3}
+ #rcard .grid button:nth-child(1){grid-area:2/1}#rcard .grid button:nth-child(2){grid-area:2/3}
+ #rcard .grid button:nth-child(3){grid-area:3/1}#rcard .grid button:nth-child(4){grid-area:3/3}
+ #rcard .volrow{grid-area:4/1/5/4;margin:0;gap:8px}
+ #rcard .rocker{flex-direction:row}
+ #rcard .rocker button{flex:1;border:1px solid transparent}
+ #rcard .rocker button:first-child{border-radius:16px 0 0 16px}
+ #rcard .rocker button:last-child{border-radius:0 16px 16px 0;border-left-color:rgba(255,255,255,.06)}
+ #rcard .rocker button:first-child:last-child{border-radius:16px}
+}
 /* browse */
 .crumb{color:var(--dim);font-size:13px;margin:0 2px 10px;word-break:break-all}
 .list button{display:flex;width:100%;align-items:center;gap:10px;text-align:left;padding:14px 12px;margin-bottom:8px;font-size:15px;background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.08)}
@@ -197,7 +239,7 @@ nav .ico{display:block;width:56px;margin:0 auto 3px;padding:4px 0;border-radius:
   <div><button onclick="showOffer(null)">Not now</button><button class="ac" onclick="continueHere()">Continue here</button></div></div>
  <div id="npbar">
   <div class="np-top"><div id="np" class="np-title">Nothing playing.</div><span id="badge" class="badge">● LIVE</span></div>
-  <div class="bar" id="seek" role="slider" aria-label="Position" aria-valuemin="0" aria-disabled="true"><i id="prog"></i><b id="knob"></b></div>
+  <div class="bar" id="seek" role="slider" aria-label="Position" aria-valuemin="0" aria-disabled="true"><i id="prog"></i><b id="knob"></b><span id="bubble" aria-hidden="true"></span></div>
   <div id="time" class="time"></div>
   <div class="trow">
    <button onclick="tr('prev')" title="Previous" aria-label="Previous"><svg class="ti" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
@@ -207,13 +249,13 @@ nav .ico{display:block;width:56px;margin:0 auto 3px;padding:4px 0;border-radius:
    <button id="rstop" onclick="tr('stop')" title="Stop" aria-label="Stop"><svg class="ti" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
    <button id="rforward" onclick="tr('forward')" title="Forward 30s" aria-label="Forward 30 seconds"><svg class="ti" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><g transform="translate(24,0) scale(-1,1)"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></g><text x="12" y="15.3" text-anchor="middle" style="font-size:7px;font-weight:800;font-family:-apple-system,sans-serif">30</text></svg></button>
   </div>
-  <div class="trow" style="margin-top:8px">
+  <div class="trow maybe">
    <button id="subbtn" onclick="openSubs()" style="display:none;font-size:13px;padding:8px">Subs</button>
    <button id="audbtn" onclick="openAudio()" style="display:none;font-size:13px;padding:8px">Audio</button>
    <button id="chbtn" onclick="openChapters()" style="display:none;font-size:13px;padding:8px">Chapters</button>
    <button id="compatbtn" onclick="resetCompatibility()" style="display:none;font-size:13px;padding:8px">Try original next time</button>
   </div>
-  <div class="trow"><button id="retry1080btn" onclick="retryAt1080p()" style="display:none">Retry at 1080p from earlier</button></div>
+  <div class="trow maybe"><button id="retry1080btn" onclick="retryAt1080p()" style="display:none">Retry at 1080p from earlier</button></div>
   <div id="compatmsg" class="time" role="status"></div>
  </div>
 </div>
@@ -488,17 +530,20 @@ async function continueHere(){const o=offer;if(!o)return;showOffer(null);
  setTimeout(poll,400);const d=await cmd(b);
  if(d.__net&&!offer)showOffer(o);                          // not sent: it can be tried again
 }
+const reachable=(secs,dur)=>Math.round(Math.min(Math.max(secs,0),Math.max(dur-5,0)));     // its very end would be the next one
 async function goTo(secs){const p=PLAYED;if(!(p.dur>0))return;
- const at=Math.round(Math.min(Math.max(secs,0),Math.max(p.dur-5,0)));       // its very end would be the next one
+ const at=reachable(secs,p.dur);
  const mine=going={at,dur:p.dur,path:p.path,until:Date.now()+GOING_MS};PLAYED.pos=at;showAt(at,p.dur);
  setTimeout(poll,600);
  const r=await cmd({kind:'jump',secs:at});if((!r||r.ok===false)&&going===mine)going=null;}
 {const s=$('seek');
- const follow=e=>{const r=s.getBoundingClientRect();drag.at=drag.dur*Math.min(Math.max((e.clientX-r.left)/r.width,0),1);showAt(drag.at,drag.dur);};
+ const follow=e=>{const r=s.getBoundingClientRect();drag.at=reachable(drag.dur*(e.clientX-r.left)/r.width,drag.dur);showAt(drag.at,drag.dur);
+  const b=$('bubble'),text=fmt(drag.at),edge=text.length>5?32:20;b.textContent=text;         // whole, also at the ends
+  b.style.left='clamp('+edge+'px,'+100*drag.at/drag.dur+'%,calc(100% - '+edge+'px))';s.classList.add('drag');};
  s.addEventListener('pointerdown',e=>{if(!(PLAYED.dur>0)||e.button>0)return;drag={path:PLAYED.path,dur:PLAYED.dur};s.setPointerCapture(e.pointerId);follow(e);});
  s.addEventListener('pointermove',e=>{if(drag)follow(e);});
- s.addEventListener('pointerup',e=>{if(!drag)return;follow(e);const at=drag.at;drag=null;goTo(at);});
- s.addEventListener('pointercancel',()=>{if(drag){drag=null;showAt(PLAYED.pos,PLAYED.dur);}});
+ s.addEventListener('pointerup',e=>{if(!drag)return;follow(e);const at=drag.at;drag=null;s.classList.remove('drag');goTo(at);});
+ s.addEventListener('pointercancel',()=>{if(drag){drag=null;s.classList.remove('drag');showAt(PLAYED.pos,PLAYED.dur);}});
  s.addEventListener('keydown',e=>{const by={ArrowLeft:-10,ArrowDown:-10,ArrowRight:10,ArrowUp:10,PageDown:-60,PageUp:60}[e.key];
   if(by&&PLAYED.dur>0){e.preventDefault();goTo(PLAYED.pos+by);}});}
 async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==pollSeq)return;
@@ -523,7 +568,7 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  const tm=$('time'), request=d.playback_request||{}, starting=request.state==='accepted'||request.state==='starting';
  /* The TV gives no length for a converted video: the file's own counts then. */
  const dur=(n.live?n.source_dur:n.dur||n.source_dur)||0;
- if(drag&&(drag.path!==(n.path||'')||starting||!(dur>0)))drag=null;
+ if(drag&&(drag.path!==(n.path||'')||starting||!(dur>0))){drag=null;$('seek').classList.toggle('drag',false);}
  if(going&&(Date.now()>going.until||request.state==='failed'||(n.path&&n.path!==going.path)
    ||(!starting&&n.state&&Math.abs(n.pos-going.at)<15)))going=null;
  PLAYED={path:n.path||'',pos:going?going.at:n.pos|0,dur:!starting&&n.title&&CAPS.seek!==false?dur:0};

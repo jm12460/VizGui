@@ -55,9 +55,11 @@ def test_dragging_shows_the_time_and_goes_there_when_let_go():
     page({}, """
 bar.fire('pointerdown',at(30)); bar.fire('pointermove',at(60));
 assert.deepEqual(say(),['60%','13:00 / 21:40']); assert.deepEqual(jumps(),[]);
+assert.ok(bar.classList.contains('drag')); assert.equal(h.$('bubble').textContent,'13:00');
 now({pos:300}); await h.advance(1600);                    // a poll doesn't pull it away
 assert.deepEqual(say(),['60%','13:00 / 21:40']);
 bar.fire('pointermove',at(50)); bar.fire('pointerup',at(50)); await h.advance(0);
+assert.ok(!bar.classList.contains('drag')); assert.equal(h.$('bubble').textContent,'10:50');
 assert.deepEqual(jumps(),[650]);
 now({pos:0,state:''},{id:'r',state:'starting',title:'E1'}); await h.advance(1600);
 assert.deepEqual(say(),['50%','Going to 10:50…']);         // the TV starts it again there
@@ -69,7 +71,8 @@ assert.equal(say()[1],'11:40 / 21:40');
 
 def test_the_very_end_isnt_asked_for_and_a_tap_outside_counts_as_the_edge():
     page({}, """
-bar.fire('pointerdown',at(99)); bar.fire('pointermove',at(140)); bar.fire('pointerup',at(140));
+bar.fire('pointerdown',at(99)); bar.fire('pointermove',at(140));
+assert.equal(h.$('bubble').textContent,'21:35'); bar.fire('pointerup',at(140));
 await h.advance(0); assert.deepEqual(jumps(),[1295]);
 bar.fire('pointerdown',at(5)); bar.fire('pointerup',at(-20)); await h.advance(0);
 assert.deepEqual(jumps(),[1295,0]);
@@ -83,6 +86,7 @@ assert.deepEqual(jumps(),[1295,0]);
 def test_a_drag_that_came_to_nothing_changes_nothing(meanwhile):
     page({}, "bar.fire('pointerdown',at(30)); bar.fire('pointermove',at(60));" + meanwhile + """
 await h.advance(0); assert.deepEqual(jumps(),[]); assert.doesNotMatch(say()[1],/13:00/);
+assert.ok(!bar.classList.contains('drag'));
 """)
 
 
@@ -109,3 +113,13 @@ S.capabilities={seek:false}; now({}); await h.advance(1600);
 assert.deepEqual(say(),[(100*297/1300)+'%','4:57 / 21:40']); assert.ok(!bar.classList.contains('can'));
 bar.fire('pointerdown',at(10)); bar.fire('pointerup',at(10)); await h.advance(0); assert.deepEqual(jumps(),[]);
 """)
+
+
+def test_the_page_leaves_room_for_the_tab_bar_of_an_iphone():
+    """Its tab bar is taller by the safe area; what's fixed above it and the
+    end of every tab have to count that (2026-12-27: the TV's line was hidden)."""
+    from test_phone_connection import HARNESS
+    css = (HARNESS.parents[1] / "vizgui/remote.html").read_text(encoding="utf-8").split("</style>")[0]
+    safe = "env(safe-area-inset-bottom)"
+    for rule in ("body{", "#toast{", "nav{"):
+        assert safe in css[css.index("\n" + rule):].split("}")[0], rule

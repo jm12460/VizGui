@@ -64,6 +64,7 @@ Rectangle {
                     Layout.fillWidth: true
                     value: playback.progress
                     seekable: playback.duration > 0
+                    timeAt: f => playback.formatTime(Math.floor(f * playback.duration))
                     onSeek: f => playback.seekTo(f)
                 }
                 Text { textFormat: Text.PlainText; text: playback.remainingText; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }

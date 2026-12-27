@@ -12,8 +12,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   this version on the server too. (A VLC you opened yourself doesn't take
   them; use its own menus.)
 - **Go to any time from the phone:** tap or drag the position bar.
+- **The time you'd go to** shows in a bubble over the position bar: on the
+  phone while you drag it, in the window also when you point at it.
+
+### Changed
+- **The phone's Remote tab fits the screen:** all its buttons show without
+  scrolling. They and the wheel share the room there is, and on a small phone
+  the buttons move beside the wheel.
 
 ### Fixed
+- On iPhones, the end of each tab of the phone page, such as the TV's status
+  line, stayed hidden behind the tab bar.
 - The phone page showed a full bar and "live" for a video that's converted for
   the TV. It now shows how far along it is, and its length.
 - Tracks picked for one video no longer carry over to the next one in a VLC

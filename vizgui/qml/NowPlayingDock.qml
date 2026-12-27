@@ -25,7 +25,8 @@ Rectangle {
             spacing: 14
             Text { textFormat: Text.PlainText; text: playback.positionText; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
             SeekBar { Layout.fillWidth: true; value: playback.progress; thickness: 8; knob: true
-                      seekable: playback.duration > 0; onSeek: f => playback.seekTo(f) }
+                      seekable: playback.duration > 0; onSeek: f => playback.seekTo(f)
+                      timeAt: f => playback.formatTime(Math.floor(f * playback.duration)) }
             Text { textFormat: Text.PlainText; text: playback.remainingText; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
         }
         RowLayout {
