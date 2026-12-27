@@ -8,13 +8,20 @@ address would send the video and its link unencrypted. So VLC plays
 seeking (Range) included, to the server's ``/media/<ticket>`` over the
 client's own connection.
 
+A stream that breaks off part way (the network dropped for a moment, or the
+server closed it during a long pause) is picked up again from the next byte,
+so VLC never notices. If the server can't go on with it, VLC's connection is
+closed: left open, VLC waits forever.
+
 Only this computer can reach it (bound to 127.0.0.1, and requests must name
 127.0.0.1 or localhost, against DNS rebinding), and it only serves the links
 it was given, by unguessable ids.
 """
+import http.client
+import re
 import secrets
-import shutil
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler
@@ -24,9 +31,37 @@ from .paths import log
 
 CHUNK = 256 * 1024
 TIMEOUT = 30
+# How long to keep trying to go on with a stream that broke off.
+GIVE_UP_S = 60
+EMPTY_ANSWERS = 3
 # Response headers VLC needs to seek and know what it's playing.
 PASS_HEADERS = ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges",
                 "Last-Modified")
+
+
+def _span(response):
+    """(first byte, last byte, file size) a response carries, or None."""
+    if (getattr(response, "status", None) or response.getcode()) == 206:
+        match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)",
+                             (response.headers.get("Content-Range") or "").strip())
+        return tuple(map(int, match.groups())) if match else None
+    length = response.headers.get("Content-Length") or ""
+    return (0, int(length) - 1, int(length)) if length.isdigit() else None
+
+
+def _copy(upstream, out):
+    """Copy until ``upstream`` ends or breaks -> bytes copied. Raises OSError
+    only when ``out`` (VLC) is gone."""
+    copied = 0
+    while True:
+        try:
+            data = upstream.read(CHUNK)
+        except (OSError, http.client.HTTPException):
+            return copied
+        if not data:
+            return copied
+        out.write(data)
+        copied += len(data)
 
 
 class StreamRelay:
@@ -90,19 +125,14 @@ class StreamRelay:
             server_path = self._links.get(handler.path.lstrip("/").split("?", 1)[0])
         if server_path is None:
             return self._fail(handler, 404)
-        headers = {}
-        if handler.headers.get("Range"):
-            headers["Range"] = handler.headers["Range"]
-        request = urllib.request.Request(self._url_for(server_path), headers=headers,
-                                         method="HEAD" if head else "GET")
         try:
-            upstream = self._open_url(request, TIMEOUT)
+            upstream = self._open(server_path, handler.headers.get("Range"), head)
         except urllib.error.HTTPError as exc:
             return self._fail(handler, exc.code)
         except Exception as exc:                    # noqa: BLE001 - server gone, link lost
             log.info("stream relay: the server didn't answer: %s", exc)
             return self._fail(handler, 502)
-        with upstream:
+        try:
             handler.send_response(getattr(upstream, "status", None) or upstream.getcode())
             for name in PASS_HEADERS:
                 value = upstream.headers.get(name)
@@ -111,10 +141,66 @@ class StreamRelay:
             handler.end_headers()
             if head:
                 return
+            self._stream(handler, upstream, server_path)
+        except OSError:
+            handler.close_connection = True         # VLC seeked or closed: normal
+        finally:
+            upstream.close()
+
+    def _open(self, server_path, byte_range=None, head=False):
+        request = urllib.request.Request(self._url_for(server_path),
+                                         headers={"Range": byte_range} if byte_range else {},
+                                         method="HEAD" if head else "GET")
+        return self._open_url(request, TIMEOUT)
+
+    def _stream(self, handler, upstream, server_path):
+        """Send VLC every byte it was promised, going on from the next one
+        when the server's stream breaks off. Raises OSError when VLC closes."""
+        span = _span(upstream)
+        at, empty = span[0] if span else 0, 0
+        while upstream is not None:
+            with upstream:
+                copied = _copy(upstream, handler.wfile)
+            at += copied
+            if span is not None and at > span[1]:
+                return
+            # Answers without a single byte: it can't read the file there.
+            empty = 0 if copied else empty + 1
+            if span is None or empty >= EMPTY_ANSWERS:
+                break
+            upstream = self._go_on(server_path, at, span)
+        handler.close_connection = True             # less than was promised: say so
+
+    def _go_on(self, server_path, at, span):
+        """The stream again from byte ``at``, or None if it can't go on."""
+        _, last, size = span
+        broke, wait = time.monotonic(), 0.25
+        while self._httpd is not None:
             try:
-                shutil.copyfileobj(upstream, handler.wfile, CHUNK)
-            except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
-                pass                                # VLC seeked or closed: normal
+                upstream = self._open(server_path, f"bytes={at}-{last}")
+            except urllib.error.HTTPError as exc:
+                exc.close()
+                if exc.code < 500:                  # the link is no longer good
+                    log.warning("stream relay: the stream broke off and the server won't "
+                                "go on with it (%s)", exc.code)
+                    return None
+            except (OSError, http.client.HTTPException):
+                pass                                # still unreachable
+            else:
+                if _span(upstream) == (at, last, size):
+                    log.info("stream relay: the stream broke off at byte %s; went on after "
+                             "%.1fs", at, time.monotonic() - broke)
+                    return upstream
+                upstream.close()                    # not the same file any more
+                log.warning("stream relay: the stream broke off and the server's file changed")
+                return None
+            if time.monotonic() - broke + wait > GIVE_UP_S:
+                log.warning("stream relay: the stream broke off and the server didn't answer "
+                            "for %ss", GIVE_UP_S)
+                return None
+            time.sleep(wait)
+            wait = min(wait * 2, 4)
+        return None
 
     @staticmethod
     def _fail(handler, code):

@@ -245,7 +245,8 @@ class _WebHandler(BaseHTTPRequestHandler):
                     self.server.media_tickets = {k: v for k, v in self.server.media_tickets.items() if v[1] > now}
                     if len(self.server.media_tickets) >= 128:
                         return self._json({"ok": False, "error": "Too many active media links"}, 429)
-                    self.server.media_tickets[ticket] = (os.path.realpath(path), now + 6 * 3600)
+                    self.server.media_tickets[ticket] = (
+                        os.path.realpath(path), now + 6 * 3600, self._link_owner())
                 return self._json({"ok": True, "url": "/media/" + ticket})
             except (ValueError, OSError, TypeError):
                 return self._json({"ok": False, "error": "Could not open file"}, 400)
@@ -406,14 +407,28 @@ class _WebHandler(BaseHTTPRequestHandler):
             return self._media(u.path[7:], head=True)
         self._send(404, b"", "text/plain")
 
+    def _link_owner(self):
+        """The token a video link stands or falls with: removing the device
+        that asked for it ends its links too. "" for the desktop app on this
+        computer, so New PIN & QR doesn't stop what it's playing."""
+        token = self.headers.get("X-Viz-Token", "")
+        shared = (config.CFG.get("web") or {}).get("token", "")
+        here = self.client_address[0] in ("127.0.0.1", "::1")
+        return "" if here and shared and securelink.same_secret(token, shared) else token
+
+    @staticmethod
+    def _link_good(entry):
+        return not entry[2] or devices.authorized(entry[2])
+
     def _media(self, ticket, head=False):
         with self.server.media_lock:
             entry = self.server.media_tickets.get(ticket)
             if entry and entry[1] <= time.monotonic():
                 del self.server.media_tickets[ticket]
                 entry = None
-        if not entry or not web_path_ok(entry[0]):
+        if not entry or not self._link_good(entry) or not web_path_ok(entry[0]):
             return self._send(404, b"", "text/plain")
+        limit = self.connection.gettimeout()
         try:
             with open(entry[0], "rb") as f:
                 size = os.fstat(f.fileno()).st_size
@@ -451,15 +466,25 @@ class _WebHandler(BaseHTTPRequestHandler):
                     self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
                 self.end_headers()
                 if not head:
+                    # A paused player reads nothing, for hours perhaps. One
+                    # that's gone is noticed by TCP itself.
+                    self.connection.settimeout(None)
                     f.seek(start)
+                    checked = time.monotonic()
                     while length:
                         data = f.read(min(length, 256 * 1024))
+                        if time.monotonic() - checked >= 1:
+                            checked = time.monotonic()
+                            if not self._link_good(entry):
+                                data = b""          # its device was removed
                         if not data:
+                            self.close_connection = True    # less than was promised
                             break
                         self.wfile.write(data)
                         length -= len(data)
-        except (OSError, BrokenPipeError, ConnectionResetError):
-            return
+                    self.connection.settimeout(limit)
+        except OSError:
+            self.close_connection = True
 
 
 def path_inside(path, root):

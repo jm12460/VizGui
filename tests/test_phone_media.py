@@ -79,7 +79,8 @@ def test_media_handler_without_network(tmp_path, monkeypatch):
     movie.write_bytes(b'abcdefghij')
     monkeypatch.setattr(webremote, 'web_path_ok', lambda path: path == str(movie))
     handler = object.__new__(webremote._WebHandler)
-    handler.server = types.SimpleNamespace(media_lock=threading.Lock(), media_tickets={'ticket': (str(movie), float('inf'))})
+    handler.server = types.SimpleNamespace(media_lock=threading.Lock(), media_tickets={'ticket': (str(movie), float('inf'), '')})
+    handler.connection = types.SimpleNamespace(gettimeout=lambda: 15, settimeout=lambda s: None)
     handler.headers = {'Range': 'bytes=2-5'}
     handler.wfile = io.BytesIO()
     response = {}
@@ -90,6 +91,59 @@ def test_media_handler_without_network(tmp_path, monkeypatch):
     assert response['code'] == 206
     assert response['Content-Range'] == 'bytes 2-5/10'
     assert handler.wfile.getvalue() == b'cdef'
+
+
+def test_a_removed_devices_links_stop_working(media_server, monkeypatch, tmp_path):
+    from vizgui import devices
+    monkeypatch.setattr(config, 'save_config', lambda cfg: None)
+    base, movie, _ = media_server
+    kept, lost = devices.issue('Kept phone'), devices.issue('Lost phone')
+    links = {token: ticket(base, movie, token) for token in (kept, lost)}
+    for link in links.values():
+        with fetch(base + link) as response:
+            assert response.read() == b'0123456789'
+    devices.remove(next(d['id'] for d in devices.listing() if d['name'] == 'Lost phone'))
+    with fetch(base + links[kept]) as response:
+        assert response.read() == b'0123456789'
+    with pytest.raises(urllib.error.HTTPError) as err:
+        fetch(base + links[lost])
+    assert err.value.code == 404
+
+
+def test_a_removed_device_stops_getting_the_video_it_is_watching(media_server, monkeypatch, tmp_path):
+    import http.client
+    import time
+    from vizgui import devices
+    monkeypatch.setattr(config, 'save_config', lambda cfg: None)
+    base, _, _ = media_server
+    film = tmp_path / 'film.mp4'
+    size = 48 * 1024 * 1024                       # more than the sockets hold
+    with film.open('wb') as f:
+        f.truncate(size)
+    link = ticket(base, film, devices.issue('Lost phone'))
+    with fetch(base + link) as response:
+        response.read(1024)
+        devices.remove(devices.listing()[0]['id'])
+        time.sleep(1.1)
+        with pytest.raises(http.client.IncompleteRead):
+            response.read()
+
+
+def test_new_pin_ends_links_except_for_the_desktop_on_this_computer(media_server):
+    """"New PIN & QR" replaces the shared token. What this computer's own
+    window is playing goes on; a phone paired with it long ago stops."""
+    import types
+    base, movie, _ = media_server
+    link = ticket(base, movie)                    # asked for from this computer
+    handler = object.__new__(webremote._WebHandler)
+    handler.headers = {'X-Viz-Token': 'secret'}
+    handler.client_address = ('192.0.2.7', 50000)
+    phone = (str(movie), float('inf'), handler._link_owner())
+    assert handler._link_good(phone)
+    config.CFG['web']['token'] = 'a new one'
+    assert not handler._link_good(phone)
+    with fetch(base + link) as response:
+        assert response.read() == b'0123456789'
 
 
 def test_vlc_on_a_desktop_gets_links_for_every_video_type(media_server, tmp_path):

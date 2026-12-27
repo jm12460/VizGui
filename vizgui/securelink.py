@@ -440,6 +440,12 @@ class PendingExchanges:
         return entry[0], entry[1], entry[3], entry[4]
 
 
+# For the TLS handshake, and for a client to send its request or take a short
+# answer. Not for video: a paused player reads nothing for as long as it's
+# paused (webremote lifts the limit while it sends a file).
+REQUEST_TIMEOUT = 15
+
+
 def start_secure_server(handler_class, win, port, directory, bind="0.0.0.0"):
     """TLS twin of the phone web server (same handler, marked secure).
     The TLS handshake runs on the request thread, not the accept loop."""
@@ -454,7 +460,7 @@ def start_secure_server(handler_class, win, port, directory, bind="0.0.0.0"):
         daemon_threads = True
 
         def finish_request(self, request, client_address):
-            request.settimeout(15)
+            request.settimeout(REQUEST_TIMEOUT)
             try:
                 tls = ctx.wrap_socket(request, server_side=True)
             except (ssl.SSLError, OSError):
