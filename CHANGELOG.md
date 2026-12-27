@@ -22,6 +22,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   phones and every computer. The server's own VLC is now named after its
   computer ("VLC on cachyos") instead of "VLC (this PC)", which meant the
   wrong PC from another computer. Not offered on the server's own computer.
+- **Seeks and skips are logged:** the log says what was asked for and where the
+  player ended up, and when VLC went on to the next episode by itself, so a
+  skip that got lost can be told from one that worked.
 - **A frozen window leaves a trace:** if the window stops responding for 5
   seconds, every thread's stack is written to `ui-stalls.log` in the logs
   folder every 5 seconds until it recovers, with how much CPU time VizGui
@@ -46,6 +49,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pairing works.
 
 ### Fixed
+- **Scrubbing a converted video could make VizGui let go of it** (the desktop
+  app on Windows and macOS). Scrubbing restarts the stream, and the new one was
+  sometimes taken for another device's: "Another device started casting", no
+  title or controls while the TV played on, and no next episode afterwards.
+  VizGui now lets go only when the stream clearly comes from somewhere else,
+  twice in a row, and the log says from where.
+- **When another device does take over the TV,** the window and the phone page
+  say so instead of "Nothing playing", and no longer offer to seek its video.
+- **Beta and test installs are told about new releases.** A copy such as
+  0.10.0b1 or 0.9.1.dev16 was never offered an update. It's now offered any
+  newer finished release, including the finished version of the one it's
+  testing (0.10.0b1 → 0.10.0). Beta and test versions themselves are still
+  never offered to anyone.
 - **Switching screens while something is still loading** lost track of it: the
   TV began a moment later with no title and no saved place, and "Continue
   here" started at 0:00. A TV that hasn't started yet is now cancelled (one

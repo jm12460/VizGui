@@ -1,6 +1,11 @@
 import os
+import sys
+
+import pytest
 
 from vizgui import updates
+
+HUGE = "9" * 5000 + ".0.0"
 
 
 def test_parse_version():
@@ -8,6 +13,67 @@ def test_parse_version():
     assert updates.parse_version("1.2") == (1, 2, 0)
     assert updates.parse_version("v0.6.0-rc1") is None
     assert updates.parse_version(None) is None
+
+
+@pytest.mark.parametrize("current, release, offered", [
+    # A pre-release install: the final of its own version, or anything newer.
+    ("0.10.0.dev1", "0.10.0", True),
+    ("0.10.0a1", "0.10.0", True),
+    ("0.10.0b1", "0.10.0", True),
+    ("0.10.0rc2", "0.10.0", True),
+    ("0.10.0b1.dev3", "0.10.0", True),
+    ("v0.10b1", "0.10.0", True),
+    ("0.9.1.dev16", "0.9.1", True),
+    ("0.9.1.dev16", "0.10.0", True),
+    ("0.9.1.dev16", "0.9.0", False),
+    ("0.10.0b1", "0.9.9", False),
+    # A normal install: only a higher version.
+    ("0.9.0", "0.10.0", True),
+    ("0.10.0", "0.10.0", False),
+    ("0.10.1", "0.10.0", False),
+    # A pre-release is never offered, to anyone.
+    ("0.9.0", "0.10.0b1", False),
+    ("0.9.0", "0.10.0.dev1", False),
+    ("0.10.0b1", "0.10.0b2", False),
+    ("0.10.0b1", "0.10.0rc1", False),
+    # Not understood: nothing offered, nothing raised.
+    ("", "0.10.0", False),
+    (None, "0.10.0", False),
+    ("unknown", "0.10.0", False),
+    ("b1", "0.10.0", False),
+    ("0.9.0b", "0.10.0", False),
+    ("0.9.0.post1.dev2", "0.10.0", False),
+    ("0.9.0b1", "", False),
+    ("0.9.0b1", None, False),
+    ("0.9.0b1", "nightly", False),
+    ("0.9.0 b1", "0.10.0", False),
+    ("0.9.0 .dev1", "0.10.0", False),
+    ("0.9.0\tb1", "0.10.0", False),
+])
+def test_which_installs_are_offered_a_release(tmp_path, current, release, offered):
+    found = {"version": release, "url": "https://github.com/x/y/releases/tag/x"}
+    result = updates.latest(fetch=lambda: found, now=1000, path=str(tmp_path / "state.json"),
+                            current=current)
+    assert result == (found if offered else None)
+
+
+@pytest.mark.skipif(not hasattr(sys, "set_int_max_str_digits"),
+                    reason="this Python converts numbers of any length")
+@pytest.mark.parametrize("current, release", [
+    (HUGE, "0.10.0"),
+    (HUGE + "b1", "0.10.0"),
+    ("0.9.0", HUGE),
+    ("0.9.0b1", HUGE),
+])
+def test_numbers_too_long_to_convert_offer_nothing(tmp_path, current, release):
+    before = sys.get_int_max_str_digits()
+    # Python's normal limit, whatever PYTHONINTMAXSTRDIGITS says here.
+    sys.set_int_max_str_digits(sys.int_info.default_max_str_digits)
+    try:
+        assert updates.latest(fetch=lambda: {"version": release}, now=1000,
+                              path=str(tmp_path / "state.json"), current=current) is None
+    finally:
+        sys.set_int_max_str_digits(before)
 
 
 def test_checks_once_a_day_and_reports_only_newer(tmp_path):
@@ -57,7 +123,6 @@ def test_how_to_update(tmp_path, monkeypatch):
 
 
 def test_tests_cannot_reach_github():
-    import pytest
     with pytest.raises(OSError):
         updates._fetch()
     assert not updates.STATE_PATH.startswith(os.path.expanduser("~/.cache/"))
@@ -110,8 +175,6 @@ def test_main_window_notice_and_skip(monkeypatch):
 # ── updating a git clone (real git, local repositories only) ──────────────
 
 import subprocess
-
-import pytest
 
 
 def _git(cwd, *args):

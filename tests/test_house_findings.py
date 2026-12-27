@@ -202,3 +202,20 @@ def test_a_tv_that_goes_off_at_the_end(house, gone, goes_on):
     h.go(("play", LAPTOP, C2, False), 97, ("tv_drops_out", DEN, gone), gone + 60)
     assert (h.den.state == "PLAYING" and h.den.path == h.files[C3]) is goes_on
     assert h.saved(h.files[C2])["finished"]
+
+
+def test_scrubbing_on_windows_keeps_the_episode(houses):       # noqa: F811
+    """The desktop asks the TV what it plays while a converted episode restarts
+    where it was scrubbed to, and Windows can't tell whose stream that is: it
+    said "Another device started casting" and let go of its own episode."""
+    for seed in range(12):
+        h = houses(seed, bad_starts=0.0, on_windows=True)
+        h.do(("play", LAPTOP, C1, True))
+        for wait, share in ((15 + seed / 4, 0.5), (9 + seed / 4, 0.3), (12, 0.86)):
+            h.do(("wait", wait))
+            h.do(("jump", LAPTOP, share))
+        h.do(("wait", 75))
+        den = h.tvs["192.0.2.1"]
+        assert den.path == h.files[C2], (seed, "\n".join(h.trace))    # and the next one follows
+        assert h.computers[LAPTOP].status["now"]["path"] == h.files[C2]
+        assert not h.broken, h.broken

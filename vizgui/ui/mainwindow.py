@@ -1636,7 +1636,9 @@ class MainWindow(QMainWindow):
             return
 
         now = self._observer_snapshot.get("now") or {}
-        title = now.get("title") or "Nothing playing."
+        title = now.get("title") or ("Another device is using the TV."
+                                     if self._observer_snapshot.get("other_sender") is True
+                                     else "Nothing playing.")
         pos = int(now.get("pos") or 0)
         dur = int(now.get("dur") or 0)
         state = now.get("state") or ""
@@ -1708,7 +1710,8 @@ class MainWindow(QMainWindow):
             self.np_badge.hide()
             self.np_bar.setRange(0, 0); self.np_time.setText("")
         elif not e._now_path:
-            self.np_title.setText("Nothing playing.")
+            self.np_title.setText("Another device is using the TV." if e.other_sender_plays()
+                                  else "Nothing playing.")
             self.np_badge.hide()
             self.np_bar.setRange(0, 1000); self.np_bar.setValue(0); self.np_time.setText("")
         else:

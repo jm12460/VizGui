@@ -19,6 +19,7 @@ from dataclasses import asdict
 import secrets
 import stat
 import time
+from urllib.parse import urlsplit
 
 from . import config
 from . import chromecast
@@ -39,6 +40,15 @@ from .playback import (TARGET_FACTORIES, CastTarget, VlcTarget, PlaybackTarget,
 from .playback import media
 from .playback.targets import pause_opening, seek_parked
 from .places import Places
+from .seeklog import SeekLog
+
+
+def _sender(content):
+    """The address a stream comes from, for the log."""
+    try:
+        return urlsplit(content or "").netloc or "an unknown address"
+    except ValueError:
+        return "an unknown address"
 
 
 def run_sync(fn, on_done=None):
@@ -141,6 +151,8 @@ class Engine:
         self._receiver_content_id = None
         self._receiver_content_conflict = False
         self._foreign_content = None     # another sender's session on our receiver
+        self._suspect_content = None     # not ours, by one answer: see _other_sender
+        self._replaced_content = None    # what the TV had when the last start was asked for
         self._receiver_status_content_id = None
         self._receiver_status_file = None
         self._receiver_confirmed_position = None
@@ -149,6 +161,7 @@ class Engine:
         self._np_pos = 0; self._np_dur = 0; self._np_state = ""; self._np_playing = False
         self._resume_base = 0            # secs a live stream was resumed from
         self._last_save = 0.0            # throttle history writes during playback
+        self._seeks = SeekLog()
         self._media = {"audio": [], "subs": [], "chapters": []}   # ffprobe of current
         self._audio = None               # selected audio track (0-based), None=default
         self._sub = None                 # selected subtitle descriptor, None=off
@@ -280,6 +293,7 @@ class Engine:
         self._receiver_status_file = None
         self._receiver_confirmed_position = None
         self._network_recovery = None
+        self._suspect_content = self._replaced_content = None
         self.places.on(t)
         self.target = t.get("type", "cast")
         self.active = self.targets.get(self.target) or UnavailableTarget(self.target)
@@ -705,40 +719,47 @@ class Engine:
         return duration <= 0 or self.playback_position() >= duration - min(30, max(4, duration // 10))
 
     def _other_sender(self, st):
-        """True when the receiver is playing another sender's session (another
-        computer or phone cast to the TV). The first time, our item is released
-        with its place saved, so we never record its progress, auto-advance
-        past it, or adopt it as our own."""
+        """Whether the receiver plays another sender's session (another
+        computer or phone cast to the TV): True, False, or None while that
+        isn't certain. The first time, our item is released with its place
+        saved, so we never record its progress, auto-advance past it, or adopt
+        it as our own. Letting go of our own would lose its place and its next
+        episode, so it takes the same clear answer twice."""
         content = st.get("content_id")
         if not content:
             return False
         if content == self._foreign_content:
             return True
-        lost_to = getattr(type(self.active), "lost_to", None)
-        if (self._now_path and not self._casting and self._receiver_content_id is None
-                and callable(lost_to) and self.active.lost_to(content) is True):
-            # Ours never got to play. Its request must not wait for that, or
-            # take theirs for it.
-            self._taken_over(content)
-            self._cancel_playback_request(self._message)
-            return True
-        if (self._casting or not self._now_path or not self._receiver_content_id
-                or content == self._receiver_content_id
-                or st.get("state") not in ("PLAYING", "PAUSED", "BUFFERING")):
+        if not self._now_path or not self._certainly_theirs(content, st.get("state")):
+            self._suspect_content = None
             return False
-        check = getattr(self.active, "sender_matches_content", None)
-        if callable(check) and check(content) is True:
-            self._receiver_content_id = content     # still our own sender
-            return False
-        self._taken_over(content)
+        if self._suspect_content != content:
+            self._suspect_content = content
+            log.info("the TV plays something from %s, not ours at %s: looking again before letting go",
+                     _sender(content), _sender(self._receiver_content_id))
+            return None
+        self._taken_over(content, st.get("file"))
         return True
 
-    def _taken_over(self, content):
+    def _certainly_theirs(self, content, state):
+        if self._receiver_content_id is None:        # ours never got to play
+            lost_to = getattr(type(self.active), "lost_to", None)
+            return callable(lost_to) and self.active.lost_to(content) is True
+        if content == self._receiver_content_id or state not in ("PLAYING", "PAUSED", "BUFFERING"):
+            return False
+        not_ours = getattr(self.active, "not_ours", None)
+        if callable(not_ours) and not_ours(content) is True:
+            return True
+        self._receiver_content_id = content          # our own sender, as far as can be told
+        return False
+
+    def _taken_over(self, content, file=None):
         title = self.now_title or os.path.basename(self._now_path)
         self.remember()                  # our last position, before adopting theirs
-        log.warning("another sender took over the receiver; releasing %s",
+        log.warning("another sender took over the receiver (%s plays %s, ours was at %s); releasing %s",
+                    _sender(content), file or "something", _sender(self._receiver_content_id),
                     os.path.basename(self._now_path))
-        self._foreign_content = content
+        self._foreign_content, self._suspect_content = content, None
         self._now_path = None
         self.now_title = None
         self._resume_base = 0
@@ -754,7 +775,16 @@ class Engine:
         history.clear_current()
         self._message = (f"Another device started casting to the TV. "
                          f"Your place in {title} was saved.")
+        # A start still waiting mustn't go on doing so, or take theirs for it.
+        self._cancel_playback_request(self._message)
         self._status(self._message)
+
+    def other_sender_plays(self):
+        return self.target == "cast" and self._foreign_content is not None
+
+    def _is_our_stream(self, content):
+        owns = getattr(type(self.active), "owns_buffering_content", None)
+        return callable(owns) and self.active.owns_buffering_content(content) is True
 
     def _show_other_sender(self, st):
         """Display (never control or record) another sender's session."""
@@ -823,6 +853,9 @@ class Engine:
         if self.target == "cast":
             self._left = None            # one Cast stream at a time: this one replaces it
         self._network_recovery = None
+        self._replaced_content = (self._receiver_status_content_id or self._receiver_content_id
+                                  or self._replaced_content)
+        self._suspect_content = None
         self._receiver_content_id = None
         self._receiver_content_conflict = False
         self._foreign_content = None     # another sender's session on our receiver
@@ -860,6 +893,7 @@ class Engine:
         self._poll_generation += 1
         self._casting = False
         self.remember()                  # save position of the file we're leaving
+        self._seeks.drop()
         self._now_path = path
         self._resume_base = resume
         if self.target == "vlc":
@@ -1152,6 +1186,8 @@ class Engine:
                      "back" if secs < at else "ahead", at, secs)
             self.cast(self._now_path, secs, audio=self._audio, sub=self._sub)
         else:
+            self._seeks.asked(self.active_target_name(), f"seek to {secs}s",
+                              self.playback_position())
             if self._now_path:
                 self.places.moved_by_hand(self._now_path, secs)
             self._run(lambda: self.active.seek_to(secs), lambda _: self.poll_cast())
@@ -1289,6 +1325,9 @@ class Engine:
             offset = -30 if fn == self.rewind else 30
             self.jump_to(max(0, at + offset))
             return
+        if fn in (self.rewind, self.forward):
+            self._seeks.asked(self.active_target_name(),
+                              "skip back 30s" if fn == self.rewind else "skip ahead 30s", at)
         if fn == self.playpause and self._play_parked(fn):
             return
         self._press(fn)
@@ -1522,6 +1561,10 @@ class Engine:
                 and self.active.sender_matches_content(st["content_id"]) is False):
             # A fresh poll may still describe a different receiver session.
             return
+        if (not self._casting and self.target == "cast" and request.get("state") == "starting"
+                and st.get("content_id") and st["content_id"] == self._replaced_content
+                and not self._is_our_stream(st["content_id"])):
+            return                               # still what played before this start
         if (not self._casting and request.get("compatibility_mode") == "1080p"
                 and (request.get("state") == "starting"
                      or request.get("error_code") == "confirmation_timeout")
@@ -1667,9 +1710,17 @@ class Engine:
         self._receiver_idle = False
         if self._still_parked(st):
             return
-        if self.target == "cast" and self._other_sender(st):
-            self._show_other_sender(st)
+        if self.target == "cast" and self._casting:
+            # The stream this start replaces, or the new one: they can't be told
+            # apart yet. Taken for ours, the old one made the new one look like
+            # another sender's (a desktop polls while a start is under way).
             return
+        if self.target == "cast":
+            theirs = self._other_sender(st)
+            if theirs:
+                self._show_other_sender(st)
+            if theirs is not False:
+                return
         self._message = None
         if self.target == "cast" and not self._now_path:
             self._readopt(st)
@@ -1683,6 +1734,10 @@ class Engine:
                 # the item we're leaving before adopting the receiver's new
                 # path and position.
                 self.remember()
+                self._seeks.drop()
+                log.info("%s moved on from %s at %ss of %ss to %s", self.active_target_name(),
+                         os.path.basename(self._now_path), self.playback_position(),
+                         self.source_duration() or self._np_dur, os.path.basename(reported_path))
                 self._resume_base = 0
                 self._awaiting = None
                 self.now_title = os.path.basename(reported_path.rstrip(os.sep)) or reported_path
@@ -1707,6 +1762,7 @@ class Engine:
         self._np_state = st.get("state", "")
         self._np_playing = self._np_state in ("PLAYING", "")
         self._settled()
+        self._seeks.reported(self.active_target_name(), self._np_state, self.playback_position())
         if type(st.get("pos")) is int and st["pos"] >= 0:
             self._receiver_confirmed_position = self.playback_position()
         if st.get("content_id") and self._np_state == "PLAYING" and not self._receiver_content_conflict:
@@ -2056,6 +2112,7 @@ class Engine:
             "auto_next": self.auto_next,
             "playback_request": dict(self._playback_request) if self._playback_request else None,
             "receiver_unreachable": self._receiver_unreachable,
+            "other_sender": self.other_sender_plays(),
             "interrupted": (self._interrupted_playback
                             if self.target == "cast" and self._receiver_idle
                             and not self._casting and not self._cast_observer() else None),

@@ -317,3 +317,16 @@ assert.equal(h.sent('cast')[0].resume,400);
 h.run('openContinue()');await h.flush();
 assert.doesNotMatch(h.$('clist').textContent,/e01/);
 """)
+
+
+def test_another_devices_video_isnt_shown_as_ours():
+    page("""
+h.server.status={...h.server.status,other_sender:true,
+  now:{title:'',name:'',path:'',pos:700,dur:6000,state:'PLAYING',live:false}};
+h.run('poll()'); await h.flush();
+assert.equal(h.$('np').textContent,'Another device is using the TV.');
+assert.equal(h.$('time').textContent,'');
+h.server.status={...h.server.status,other_sender:false,now:{title:'',pos:0,dur:0,state:''}};
+h.run('poll()'); await h.flush();
+assert.equal(h.$('np').textContent,'Nothing playing.');
+""")

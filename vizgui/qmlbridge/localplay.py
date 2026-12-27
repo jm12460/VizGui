@@ -33,6 +33,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from .. import platforms
 from ..paths import log
 from ..qtasync import run_async
+from ..seeklog import SeekLog
 
 NAME = "VLC on this PC"
 REPORT_S = 15          # send the place to the server this often while playing
@@ -92,6 +93,7 @@ class LocalPlayer(QObject):
         self._hidden = False                 # paused here, but offered from another screen
         self._ended = None                   # where it stopped, for Play (see _play_again)
         self._last_report = 0.0
+        self._seeks = SeekLog(clock)
         # Who reports, to the server: random, so it names no one, and new
         # each run. The count lets the server drop reports that arrive late.
         self.player = secrets.token_hex(8)
@@ -174,6 +176,7 @@ class LocalPlayer(QObject):
         """A new generation: pending work for older ones is dropped."""
         self._gen += 1
         self._timer.stop()
+        self._seeks.drop()
         return self._gen
 
     def _starting(self):
@@ -283,6 +286,7 @@ class LocalPlayer(QObject):
                              or self.request.get("slow")):
             self.request = None
         pos = self._settled(int(status.get("pos") or 0), state)
+        self._seeks.reported(NAME, state, pos)
         self.now = {"title": self.title, "path": self.path, "pos": pos,
                     "dur": int(status.get("dur") or 0), "state": state,
                     "live": False, "source_dur": int(status.get("dur") or 0)}
@@ -374,6 +378,8 @@ class LocalPlayer(QObject):
             return                           # nothing of ours in VLC to control yet
         if action != "playpause":
             self._want = None
+            self._seeks.asked(NAME, f"skip {'back' if action == 'rewind' else 'ahead'} {SEEK_S}s",
+                              self.now.get("pos") or 0)
         elif self._ended is not None and self.path:
             return self._play_again()
         self._command(call, lambda _: self.poll())
@@ -447,6 +453,7 @@ class LocalPlayer(QObject):
         if self._starting():
             return
         self._want = None
+        self._seeks.asked(NAME, f"seek to {int(max(0, secs))}s", self.now.get("pos") or 0)
         self._command(lambda: self._vlc.seek_to(int(max(0, secs))), lambda _: self.poll())
 
     def key(self, cmd):

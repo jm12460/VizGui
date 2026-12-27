@@ -431,7 +431,9 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  $('rplaypause').disabled=CAPS.pause===false;$('rstop').disabled=CAPS.stop===false;
  $('rrewind').disabled=CAPS.seek===false;$('rforward').disabled=CAPS.seek===false;
  const n=d.now||{};
- $('np').textContent=n.name||n.title||'Nothing playing.';
+ const theirs=d.other_sender===true&&!n.title;       // someone else's video: not shown as ours
+ if(theirs)Object.assign(n,{pos:0,dur:0,live:false,state:''});
+ $('np').textContent=n.name||n.title||(theirs?'Another device is using the TV.':'Nothing playing.');
  $('badge').style.display=n.live?'inline-block':'none';
  const pp=$('ppath');if(pp)pp.setAttribute('d',n.state==='PLAYING'?I_PAUSE:I_PLAY);
  $('rplaypause').setAttribute('aria-label',n.state==='PLAYING'?'Pause':'Play');

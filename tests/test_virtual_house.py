@@ -6,6 +6,7 @@ the same rule. Look at more evenings than the few run here with
 
     VIZGUI_HOUSE_EVENINGS=500 VIZGUI_HOUSE_FROM=1000 python -m pytest tests/test_virtual_house.py
 """
+import functools
 import itertools
 import os
 import random
@@ -120,8 +121,10 @@ def report(new_house, seed, actions, rule):
     return f"seed {seed}: {house.broken[0]}\n\nactions = {actions}\n\n{lines}"
 
 
+@pytest.mark.parametrize("on_windows", [False, True], ids=["server", "windows desktop"])
 @pytest.mark.parametrize("seed", range(FIRST, FIRST + EVENINGS))
-def test_an_evening(houses, seed):
+def test_an_evening(houses, seed, on_windows):
+    houses = functools.partial(houses, on_windows=on_windows)
     house = houses(seed)
     actions = evening(house, seed)
     if house.broken:

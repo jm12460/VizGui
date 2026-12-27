@@ -8,6 +8,12 @@ deferred if they are not worth pursuing.
 
 ## Bugs
 
+- **Stop right after Play can miss VLC** — Open (found 2026-12-27 by the
+  simulated house, not seen for real). In the desktop app, Stop pressed within
+  about 2 seconds of Play, while VLC is still opening, can be overtaken by it:
+  VLC then plays anyway. The server isn't affected, as it does one thing at a
+  time. To see it: `VIZGUI_HOUSE_FROM=1003 VIZGUI_HOUSE_EVENINGS=1 python -m
+  pytest tests/test_virtual_house.py`.
 - **Direct 4K Cast showed a black screen** — Partially mitigated. HDR tone mapping
   now plays successfully on the tested Vizio 4K receiver, and its 1080p fallback
   works. Direct 4K H.264 and HEVC samples previously failed to show picture.
@@ -79,10 +85,6 @@ deferred if they are not worth pursuing.
   on Windows can't show it and remote administration needs a hand-edited
   `config.json`. Next: decide whether the headless server is meant to run on
   Windows at all; if so, give Setup another local way to read the code.
-- **Beta installs aren't offered updates** — Open. The update check reads only
-  plain `X.Y.Z` versions, so a pre-release install (e.g. `0.8.0b1`) is never
-  told about the final release. Next: parse PEP 440 pre-releases when the
-  first beta is cut.
 
 ## Technical Debt
 
@@ -167,6 +169,10 @@ deferred if they are not worth pursuing.
 
 ## Resolved
 
+- **Beta installs weren't offered updates** — Fixed, covered by automated tests;
+  not yet seen on a real beta install. A pre-release install (e.g. `0.10.0b1`
+  or `0.9.1.dev16`) is now offered any newer final release, including the final
+  release of its own version. Pre-releases are still never offered.
 - **Remembered compatibility reset and manual retry** — Verified on the Vizio
   using the dev server from both desktop and phone: clearing Napoleon Dynamite's
   choice left playback alone; the sample tried original resolution, then the

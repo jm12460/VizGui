@@ -84,6 +84,13 @@ can change with what testers find. The phases further down keep the detail.
   the experiments hold up, other TV types by demand), and a play queue the
   phone can edit. Then subtitle preferences, a playback information panel,
   favorites and a watchlist, local artwork, a mini player.
+- **0.15, music.** Play your own music on a speaker, receiver, TV or this
+  computer, controlled from the desktop or the phone. Needs the 0.14 queue
+  (with shuffle and "play next"), a library by artist and album read from the
+  files' tags, cover art, and a history that stays out of Continue watching.
+  Songs must follow each other without a long gap: today each file is started
+  on its own, so measure that first by playing an album folder from Browse on
+  `dev`. Not planned: streaming to a phone away from home.
 - **Once outside testers are happy with the new interface, retire the classic
   one**, rather than waiting for the 1.0 freeze: about 5,400 lines. First, the
   config-error dialog gets a new version, and the three helpers the new

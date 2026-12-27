@@ -35,7 +35,7 @@ Rectangle {
                     spacing: 2
                     Text { textFormat: Text.PlainText;
                         Layout.fillWidth: true
-                        text: playback.hasMedia ? (playback.showTitle || playback.line) : "Nothing playing"
+                        text: playback.hasMedia ? (playback.showTitle || playback.line) : playback.nothingText
                         color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.ExtraBold
                         elide: Text.ElideRight
                     }
