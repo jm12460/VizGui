@@ -6,6 +6,23 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **A long pause in "VLC on this PC":** playing from a server on another
+  computer, a film paused for more than about 15 seconds froze a little after
+  it went on. It now plays on however long it was paused, and through a short
+  loss of the network. If the server can't go on with it, VLC stops, with your
+  place kept, instead of waiting forever.
+- **Text subtitles on a TV** showed the lines from the beginning whenever the
+  video didn't start there: resumed, skipped ahead in a converted video, or
+  with subtitles turned on part way.
+- If subtitles can't be loaded (a very large file on a slow drive can take too
+  long), VizGui now says that it plays without them.
+- With a server and a desktop app without a server connection on the same
+  computer, a setting changed in one could undo what the other had just saved,
+  such as a newly paired phone or a removed one.
+- **Security:** removing a phone, or New PIN & QR, now also ends its video
+  links and what it's playing. They went on working for up to 6 hours.
+
 ## [0.10.0] - 2026-12-27
 
 Playback reliability. Move between the TV, VLC and your computers without

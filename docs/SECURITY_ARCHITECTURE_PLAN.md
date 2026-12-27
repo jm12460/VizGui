@@ -158,7 +158,9 @@ The harness ran the real `_WebHandler` and the real `Engine.web_pair` on
 - Re-sending the observed PIN was refused with "already used". The one-time
   PIN rotation works; the token remains replayable.
 - By code inspection, media tickets travel in the URL path and grant
-  6 hours of download without the token.
+  6 hours of download without the token. (Since 2026-12-27 they end with the
+  device: removing it, or New PIN & QR, stops them within about a second of
+  sending. Someone who copies a link can still use it until then.)
 
 ### Finding 3: Windows password in `net use` arguments. **Confirmed (argument construction)**
 

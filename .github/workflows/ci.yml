@@ -23,11 +23,13 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       # PySide6's offscreen platform plugin needs a few system libs even headless.
-      - name: Install headless Qt runtime libs
+      # VLC and ffmpeg: a few tests play and convert real (generated) videos,
+      # and are skipped without them.
+      - name: Install headless Qt runtime libs, VLC and ffmpeg
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libegl1 libgl1 libxkbcommon0 libdbus-1-3 gdb
+            libegl1 libgl1 libxkbcommon0 libdbus-1-3 gdb vlc ffmpeg
 
       - name: Install package + dev deps
         run: |

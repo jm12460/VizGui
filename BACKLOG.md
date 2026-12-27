@@ -19,6 +19,20 @@ deferred if they are not worth pursuing.
   item where it was first opened, and that is saved over the place it was
   stopped at. VizGui's Play goes on from the right place. Perhaps: when VLC
   starts what was just stopped, move it on to that place.
+- **Simulated evening 5039** — To look into (2026-12-27, the same on 0.10.0).
+  Hours after an episode ended, play/pause from a computer starts another one
+  in the server's VLC, and the rules count that as starting by itself. Either
+  the rule is too strict or VLC goes on with the wrong item. To see it:
+  `VIZGUI_HOUSE_FROM=5039 VIZGUI_HOUSE_EVENINGS=1 python -m pytest
+  tests/test_virtual_house.py`.
+- **Installs and updates get `main`, not the release** — Open (independent
+  review, 2026-12-27). `install.sh`, `pipx install git+...` and the update
+  button take whatever `main` has, which carries the last release's version
+  number until the next one: 39 commits called themselves 0.9.0, so a bug
+  report could name the wrong code. Follow the newest release tag instead.
+- **VLC's control password is the same everywhere** — Open (A10 in
+  docs/SECURITY_ARCHITECTURE_PLAN.md, with a design). It only answers on the
+  same computer, so another account or program there could control VLC.
 - **Direct 4K Cast showed a black screen** — Partially mitigated. HDR tone mapping
   now plays successfully on the tested Vizio 4K receiver, and its 1080p fallback
   works. Direct 4K H.264 and HEVC samples previously failed to show picture.

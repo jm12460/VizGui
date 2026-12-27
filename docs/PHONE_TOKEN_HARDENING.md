@@ -267,7 +267,7 @@ cookie-authenticated request.
 **Independent of transport, cheap:**
 
 - Shorten media tickets from 6 h to the length of the playback request plus
-  a margin, and revoke them when the device is removed.
+  a margin. (Revoking them when the device is removed: done 2026-12-27.)
 - Move `/api/scan` to POST.
 - Add a strict CSP to `remote.html`. Its inline script needs a hash or a move
   to a static file.

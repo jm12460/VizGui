@@ -39,6 +39,14 @@ can change with what testers find. The phases further down keep the detail.
 - **0.10.0, playback reliability.** Released 2026-12-27: R1–R7 below and what
   the simulated house and the tests on real devices found. Windows stays
   labelled experimental.
+- **0.10.1, fixes from an independent review of 0.10.0** (2026-12-27): long
+  pauses in "VLC on this PC", subtitles after a resume, settings shared by the
+  server and a desktop app, video links of a removed phone. Next to them, tests
+  with real VLC and ffmpeg: every player in the tests was a fake, and the
+  subtitle tests read the command, not the picture, so both main bugs got
+  through.
+- **After it:** installs and updates that follow releases instead of `main`,
+  and a random password for VLC's control interface (BACKLOG.md).
 - **From 0.10.0 on, outside testers.** Other people's TVs, networks and
   libraries, before 1.0 rather than during it, with a short redacted
   bug-report path.

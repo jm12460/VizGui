@@ -218,8 +218,8 @@ Appearance), or `viz-gui --ui=classic` for one start.
 - **Phone / AirPlay:** in the phone remote's Browse tab choose **Phone /
   AirPlay**, play an MP4, M4V or MOV, and pick AirPlay in the iPhone's video
   controls. No transcoding, progress or track selection. The temporary link
-  lets anyone who has it fetch that one file for six hours or until VizGui
-  closes.
+  lets anyone who has it fetch that one file for six hours, or until VizGui
+  closes or the phone is removed from the paired devices.
 
 ## Troubleshooting
 
