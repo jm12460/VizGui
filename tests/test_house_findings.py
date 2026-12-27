@@ -12,7 +12,7 @@ A1, A2, A3, A4, C1, C2, C3, C4 = range(8)
 
 @pytest.fixture
 def house(houses):                             # noqa: F811
-    h = houses(bad_starts=0.0)
+    h = houses(bad_starts=0.0, stuck=0.0)
     h.go = lambda *actions: [h.do(a if isinstance(a, tuple) else ("wait", a)) for a in actions]
     h.place = lambda n: h.saved(h.files[n]).get("pos", 0)
     h.den, h.bedroom, h.vlc = *h.tvs.values(), h.server_vlc
@@ -209,7 +209,7 @@ def test_scrubbing_on_windows_keeps_the_episode(houses):       # noqa: F811
     where it was scrubbed to, and Windows can't tell whose stream that is: it
     said "Another device started casting" and let go of its own episode."""
     for seed in range(12):
-        h = houses(seed, bad_starts=0.0, on_windows=True)
+        h = houses(seed, bad_starts=0.0, stuck=0.0, on_windows=True)
         h.do(("play", LAPTOP, C1, True))
         for wait, share in ((15 + seed / 4, 0.5), (9 + seed / 4, 0.3), (12, 0.86)):
             h.do(("wait", wait))

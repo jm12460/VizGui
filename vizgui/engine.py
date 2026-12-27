@@ -97,6 +97,11 @@ def _display(file_name):
 
 class Engine:
     PLAYBACK_CONFIRM_TIMEOUT = 45
+    # A TV that got stuck starting something is given this long, stopped,
+    # before it's sent the same again.
+    STUCK_REST_S = 5
+    TV_STUCK = ("The TV got stuck and didn't start this, twice. Turn it off and on "
+                "(or unplug it for 30 seconds), then play it again.")
     FALLBACK_BUFFER_WAIT = 8
     FALLBACK_BUFFER_MIN_POLLS = 3
     NETWORK_RECOVERY_WAIT = 10
@@ -129,6 +134,8 @@ class Engine:
         self._attempt_number = 0
         self._request_buffering_logged = False
         self._launch_generation = 0
+        self._start_waiting = None       # when the TV was last seen still waiting to start
+        self._original_forced = False
         self._fallback_buffer = None
         self._fallback_disallowed = False
         self._compatibility_key = None
@@ -846,8 +853,9 @@ class Engine:
 
     def cast(self, path, resume=0, audio=None, sub=None, *, _compatibility=False,
              _request_id=None, _compatibility_origin=None, _force_original=False,
-             _picked_up=False):
-        """``_picked_up``: nobody asked, a stream that was lost goes on."""
+             _picked_up=False, _stuck=False):
+        """``_picked_up``: nobody asked, a stream that was lost goes on.
+        ``_stuck``: the TV got stuck on this same request; it's tried again."""
         if self._observer_blocked(to_cast=True):
             log.warning("cast refused (%s): %s", self._message, path)
             return False
@@ -895,6 +903,9 @@ class Engine:
         if _compatibility:
             self._playback_request["compatibility_mode"] = "1080p"
             self._playback_request["compatibility_origin"] = _compatibility_origin or "per_file"
+        if _stuck:
+            self._playback_request["restarted"] = True
+        self._start_waiting = None
         self._fallback_buffer = None
         self._fallback_disallowed = False
         self._launch_generation += 1
@@ -903,7 +914,8 @@ class Engine:
         self._confirmation_deadline = None
         self._poll_generation += 1
         self._casting = False
-        self.remember()                  # save position of the file we're leaving
+        if resume or not _stuck:         # (from the start, but it never played: its place stays)
+            self.remember()              # save position of the file we're leaving
         self._seeks.drop()
         self._now_path = path
         self._resume_base = resume
@@ -936,6 +948,7 @@ class Engine:
                 self._playback_request.pop("compatibility_mode", None)
                 self._playback_request.pop("compatibility_origin", None)
                 log.info("Cast one-time original-resolution override applied")
+        self._original_forced = _force_original
         self._message = None
         self.now_title = os.path.basename(path.rstrip(os.sep)) or path
         if self.target == "cast":
@@ -972,6 +985,8 @@ class Engine:
                 options = {"current": current}
                 if _compatibility:
                     options["max_height"] = 1080
+                if _stuck:
+                    options["rest"] = self.STUCK_REST_S
                 if getattr(active, "supports_compatibility_learning", False) is True:
                     options.update(request_id=request_id, generation=launch_generation)
                     probe_result = probe.probe_with_profile(path)
@@ -1028,6 +1043,9 @@ class Engine:
                     history.clear_current()
                     self._let_go()               # whatever the TV shows now, it isn't this
                 message = str(res.get("error", res)) if isinstance(res, dict) else str(res)
+                if _stuck:                       # it's the TV, not the file
+                    log.warning("the second try failed: %s", message)
+                    message = self.TV_STUCK
                 self._playback_request.update(state="failed", error=message)
                 self._message = message
                 self._status(message)
@@ -1596,6 +1614,8 @@ class Engine:
                 return
         if request.get("state") == "starting" and not self._casting:
             content = st.get("content_id")
+            self._start_waiting = ((time.monotonic(), st.get("state") or "nothing yet")
+                                   if self._waits_to_start(st) else None)
             if (st.get("state") == "BUFFERING" and st.get("file") == "pipe_output"
                     and isinstance(content, str) and content
                     and callable(getattr(type(self.active), "owns_buffering_content", None))
@@ -1876,6 +1896,8 @@ class Engine:
         if (self._confirmation_deadline is not None
                 and self._try_early_compatibility_fallback(now)):
             return
+        if self._confirmation_deadline is not None and self._try_stuck_start(now):
+            return
         if (self._confirmation_deadline is not None
                 and now >= self._confirmation_deadline):
             self._confirmation_deadline = None
@@ -1903,7 +1925,8 @@ class Engine:
                 return
             self._record_format_observation("ambiguous", reason="confirmation_timeout")
             self._pending_format_fallback = None
-            message = "Playback was not confirmed by the receiver in time"
+            message = (self.TV_STUCK if request.get("restarted")
+                       else "Playback was not confirmed by the receiver in time")
             self._playback_request.update(state="failed", error=message,
                                           error_code="confirmation_timeout")
             self._status(message)
@@ -1914,6 +1937,45 @@ class Engine:
             else:
                 self._np_pos += 1
             self._changed()
+
+    def _waits_to_start(self, st):
+        """The TV was given our stream and either buffers it or shows nothing
+        yet. False when it might be someone else's."""
+        if self.target != "cast":
+            return False
+        if st.get("idle"):
+            return bool(st.get("busy"))                  # our caster still runs
+        matches = getattr(type(self.active), "sender_matches_content", None)
+        return (st.get("state") == "BUFFERING" and bool(st.get("content_id"))
+                and callable(matches)
+                and self.active.sender_matches_content(st["content_id"]) is not False)
+
+    def _try_stuck_start(self, now):
+        """Some TVs take a stream and never start it, mostly one that comes
+        right after another (2026-12-27: subtitles turned on, then a black
+        screen for minutes). Once per request, when a start takes longer than
+        any normal one, stop it and send it again from the same place."""
+        request = self._playback_request or {}
+        launched = getattr(self.active, "_caster_launched_at", None)
+        patience = getattr(self.active, "start_patience", None)
+        if (request.get("state") != "starting" or request.get("restarted")
+                or self.target != "cast" or self._cast_observer() or self._casting
+                or self._receiver_unreachable or not self._now_path
+                or not isinstance(launched, (int, float)) or not isinstance(patience, (int, float))
+                or now - launched < patience
+                or self._start_waiting is None or now - self._start_waiting[0] > 10):
+            return False
+        log.warning("Cast start stuck request=%s attempt=%s: not playing %.1fs after launch "
+                    "(the TV says %s); trying once more", request.get("id", "unknown"),
+                    self._attempt_number, now - launched, self._start_waiting[1])
+        self._record_format_observation("ambiguous", reason="stuck_start")
+        self._status("The TV got stuck starting this; trying once more")
+        self.cast(self._now_path, self._resume_base, audio=self._audio, sub=self._sub,
+                  _compatibility=bool(request.get("compatibility_mode")),
+                  _compatibility_origin=request.get("compatibility_origin"),
+                  _request_id=request["id"], _force_original=self._original_forced,
+                  _picked_up=True, _stuck=True)
+        return True
 
     def _try_early_compatibility_fallback(self, now):
         """Retry a 4K cast sooner only after sustained, verified sender buffering."""

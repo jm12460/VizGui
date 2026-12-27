@@ -41,7 +41,9 @@ can change with what testers find. The phases further down keep the detail.
   labelled experimental.
 - **0.10.1, fixes from an independent review of 0.10.0** (2026-12-27): long
   pauses in "VLC on this PC", subtitles after a resume, settings shared by the
-  server and a desktop app, video links of a removed phone. Next to them, tests
+  server and a desktop app, video links of a removed phone. Also a second try
+  when a TV gets stuck starting something, found while testing the subtitles
+  on the Vizio. Next to them, tests
   with real VLC and ffmpeg: every player in the tests was a fake, and the
   subtitle tests read the command, not the picture, so both main bugs got
   through.

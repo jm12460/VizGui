@@ -56,7 +56,8 @@ def describe(status):
     req_names = display_name(request.get("title") or "")
     if req_state in ("accepted", "starting"):
         tone = "info"
-        text = ("Trying 1080p for this TV…" if request.get("compatibility_mode")
+        text = ("The TV got stuck. Trying once more…" if request.get("restarted")
+                else "Trying 1080p for this TV…" if request.get("compatibility_mode")
                 else f"Starting on {target}…" if target else "Starting…")
         if not has_media:
             names = req_names

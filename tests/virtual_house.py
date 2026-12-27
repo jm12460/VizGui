@@ -32,7 +32,7 @@ from vizgui import engine as E, history, remote_controller
 from vizgui.paths import log as app_log
 from vizgui.playback.base import PlaybackTarget
 from vizgui.playback import targets as targets_module
-from vizgui.playback.targets import LAUNCH_FAILED, CastTarget, VlcTarget
+from vizgui.playback.targets import LAUNCH_FAILED, PATIENCE_S, CastTarget, VlcTarget
 from vizgui.qmlbridge import backend as backend_module, localplay
 from vizgui.qmlbridge.localplay import LocalPlayer
 from vizgui.qmlbridge.notices import NoticesModel
@@ -197,19 +197,26 @@ class Tv(Player):
         super().__init__(house, name)
         self.addr, self.caster, self.content, self.base, self.live = addr, None, None, 0, False
         self.reachable, self.foreign, self._cut = True, False, None
+        self._opened = -1e9
+        self.stuck_after = None              # got stuck: what was last before that
 
     def open(self, caster, path, live, resume, delay):
         """The stream arrives: idle, then buffering, then playing."""
         self.finish("replaced")
-        self.caster, self.live, self.foreign = caster, live, False
+        self.caster, self.live, self.foreign, self.stuck_after = caster, live, False, None
         self.content = f"http://192.0.2.9:{30000 + caster.pid}/?media_file={os.path.basename(path)}"
         turn = self._turn
+        soon, self._opened = self.house.clock.now - self._opened < 60, self.house.clock.now
+        stuck = soon and self.house.chance("stuck", self.house.stuck)
 
         def buffer():
             if turn == self._turn and caster.alive:
                 self.path, self.base = path, resume if live else 0
                 self.set("BUFFERING", resume)
                 again = self._turn
+                if stuck:
+                    self.stuck_after = (self.last,)
+                    return self.house.disturb(f"{self.name}: gets stuck starting it")
                 self.house.clock.at(delay * 0.25, lambda: again == self._turn and play())
 
         def play():
@@ -219,6 +226,8 @@ class Tv(Player):
 
     def finish(self, how):
         super().finish(how)
+        if self.stuck_after:                 # it never played, so that still is what was last
+            self.last, self.stuck_after = self.stuck_after[0], None
         caster, self.caster, self.content = self.caster, None, None
         self.foreign = False
         if caster is not None and how != "replaced":     # it notices, and quits, a moment later
@@ -294,6 +303,7 @@ class SimCast(PlaybackTarget):
 
     def __init__(self, house):
         self._house, self.handle, self.live = house, None, False
+        self.start_patience, self._caster_launched_at = PATIENCE_S, None
 
     tv = property(lambda self: self._house.tvs[self._house.cast_address])
 
@@ -305,14 +315,15 @@ class SimCast(PlaybackTarget):
         if handle is not None:
             handle.terminate()
 
-    def start_guarded(self, path, items, auto_next, resume=0, audio=None, sub=None, *, current, **_):
-        house = self._house
+    def start_guarded(self, path, items, auto_next, resume=0, audio=None, sub=None, *, current,
+                      rest=0, **_):
+        house, self._caster_launched_at = self._house, None
         if not current():
             return {"error": "Playback request superseded"}
         self.live = house.is_converted(path)
         self.shutdown()
         yield from self._ask("stop")
-        yield house.draw("idle", 0.45, 0.9)
+        yield house.draw("idle", 0.45, 0.9) + rest
         if not current():
             return {"error": "Playback request superseded"}
         tv = self.tv
@@ -323,6 +334,7 @@ class SimCast(PlaybackTarget):
             return LAUNCH_FAILED
         self.handle = handle = Caster(tv)
         house.log(f"{tv.name}: launching {house.label(path)} at {resume}")
+        self._caster_launched_at = house.clock.now
         tv.open(handle, path, self.live, int(resume), house.start_delay())
         for _ in range(20):
             yield 0.25
@@ -661,10 +673,12 @@ class Computer:
 class House(QObject):
     """Everything together. ``do(action)`` is one thing a person does.
     ``on_windows``: the desktop app on Windows has the TVs, not a server."""
-    def __init__(self, folder, seed=0, auto_next=True, bad_starts=0.02, on_windows=False):
+    def __init__(self, folder, seed=0, auto_next=True, bad_starts=0.02, on_windows=False,
+                 stuck=0.1):
         super().__init__()
         self.on_windows = on_windows
         self.clock, self.seed, self.bad_starts = Clock(), seed, bad_starts
+        self.stuck = stuck               # share of casts soon after another that never start
         self._draws = collections.Counter()
         self.trace, self.broken, self.slowest = [], [], 0.0
         self.acted = self.disturbed = -1e9      # when, and how often altogether

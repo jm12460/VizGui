@@ -15,6 +15,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Text subtitles on a TV** showed the lines from the beginning whenever the
   video didn't start there: resumed, skipped ahead in a converted video, or
   with subtitles turned on part way.
+- **A black screen when a cast comes right after another**, such as when
+  turning on subtitles: some TVs take the video and never start it. When a
+  start takes longer than any normal one (25 seconds, or 40 without a hardware
+  encoder), VizGui now stops it and sends it once more from the same place. If
+  that gets stuck too, it says to turn the TV off and on.
 - If subtitles can't be loaded (a very large file on a slow drive can take too
   long), VizGui now says that it plays without them.
 - With a server and a desktop app without a server connection on the same

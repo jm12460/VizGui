@@ -34,6 +34,12 @@ LAUNCH_FAILED = ("The TV couldn't start this file. It may be damaged, incomplete
 NO_SUBTITLES = "Playing without subtitles: they couldn't be loaded"
 
 
+# How long after launching a start can still be a normal one. On a real TV, 115
+# of them took 7 s in the middle and 15 s at most; a computer that converts
+# without a hardware encoder may need longer to get ahead.
+PATIENCE_S, PATIENCE_CPU_S = 25, 40
+
+
 class CastTarget(PlaybackTarget):
     name = "Cast"
     supports_compatibility_learning = True
@@ -117,17 +123,18 @@ class CastTarget(PlaybackTarget):
     def start_guarded(self, path, items, auto_next, resume=0, audio=None, sub=None, *, current,
                       max_height=None, request_id=None, generation=None,
                       compatibility_lookup=None, source_profile=None,
-                      probe_elapsed=None, profile_probe_completed=False):
+                      probe_elapsed=None, profile_probe_completed=False, rest=0):
         return self.start(path, items, auto_next, resume, audio, sub, current=current,
                           max_height=max_height, request_id=request_id,
                           generation=generation, compatibility_lookup=compatibility_lookup,
                           source_profile=source_profile, probe_elapsed=probe_elapsed,
-                          profile_probe_completed=profile_probe_completed)
+                          profile_probe_completed=profile_probe_completed, rest=rest)
 
     def start(self, path, items, auto_next, resume=0, audio=None, sub=None, *, current=None,
               max_height=None, request_id=None, generation=None,
               compatibility_lookup=None, source_profile=None, probe_elapsed=None,
-              profile_probe_completed=False):
+              profile_probe_completed=False, rest=0):
+        """``rest``: seconds to leave the TV alone between what it had and this."""
         started = time.monotonic()
         self.start_note = None
         self._learned_compatibility = None
@@ -154,6 +161,7 @@ class CastTarget(PlaybackTarget):
         encoder = (encoder_name() if plan == "transcode" else
                    "remux-aac" if plan == "remux" else "direct")
         encoder_selected = time.monotonic()
+        self.start_patience = PATIENCE_CPU_S if encoder == "cpu" else PATIENCE_S
         candidate_profile = media.cast_format_profile(
             source_profile, plan, tone_mapped=tone_mapped)
         candidate_pipeline = media.cast_pipeline_context(
@@ -216,6 +224,8 @@ class CastTarget(PlaybackTarget):
                                    # session, or go-chromecast's app-switch handshake
                                    # times out ("context deadline exceeded") on re-cast
         idle = time.monotonic()
+        while time.monotonic() - idle < rest and (current is None or current()):
+            time.sleep(0.25)
         if current is not None and not current():
             # A newer request may already own the target; never stop its caster.
             if ready is not None and self._prepared is ready[0]:
