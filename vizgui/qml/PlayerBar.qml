@@ -55,19 +55,22 @@ Rectangle {
             Layout.preferredWidth: 420
             Layout.maximumWidth: 640
             spacing: 6
-            Transport { Layout.alignment: Qt.AlignHCenter; showStop: true }
+            Transport { Layout.alignment: Qt.AlignHCenter }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
-                Text { textFormat: Text.PlainText; text: playback.positionText; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
+                TimeText { text: playback.positionText; alignRight: true
+                           longest: playback.duration > 0 ? playback.formatTime(playback.duration) : "" }
                 SeekBar {
                     Layout.fillWidth: true
                     value: playback.progress
                     seekable: playback.duration > 0
+                    now: playback.positionText
                     timeAt: f => playback.formatTime(Math.floor(f * playback.duration))
                     onSeek: f => playback.seekTo(f)
                 }
-                Text { textFormat: Text.PlainText; text: playback.remainingText; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
+                TimeText { text: playback.remainingText
+                           longest: playback.duration > 0 ? "−" + playback.formatTime(playback.duration) : "" }
             }
         }
 

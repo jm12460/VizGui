@@ -13,12 +13,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   them; use its own menus.)
 - **Go to any time from the phone:** tap or drag the position bar.
 - **The time you'd go to** shows in a bubble over the position bar: on the
-  phone while you drag it, in the window also when you point at it.
+  phone while you drag it, in the window also when you point at it. On the
+  dot it shows the current time, and clicking the dot no longer jumps.
 
 ### Changed
 - **The phone's Remote tab fits the screen:** all its buttons show without
   scrolling. They and the wheel share the room there is, and on a small phone
   the buttons move beside the wheel.
+- **Stop** is in the same place on Now playing as on every other page: last in
+  the row of playback buttons.
 
 ### Fixed
 - **The time shown for converted videos ran ahead** after resuming or skipping,
@@ -27,6 +30,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   from the real one. The time shown also never goes past the video's length.
 - **Silence after resuming or skipping** in a converted video: the picture
   began up to about 10 seconds before the sound. They now begin together.
+- The position bar no longer shifts from side to side as the time counts.
 - The desktop app's skip buttons were greyed out while a video was being
   converted for the TV, though they work.
 - Skipping past the end of a converted video left the TV waiting on an empty

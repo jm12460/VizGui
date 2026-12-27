@@ -707,6 +707,91 @@ def test_up_next_shows_without_opening_the_show(interface):
 
 # ── the position bar ──────────────────────────────────────────────────────
 
+def _position_bar(interface, page, pos, length):
+    """The page's visible position bar with a video at ``pos``: (bar, bubble, say, at)."""
+    from PySide6.QtCore import QObject, QPoint, QPointF
+    (ui, root, _), backend = interface, interface[0].backend
+    status = dict(backend.status)
+    root.setProperty("page", page)
+
+    def say(pos):
+        backend._set_status(dict(status, now={"title": "a.mkv", "path": "/a.mkv", "pos": pos, "dur": 90,
+                                              "source_dur": length, "live": True, "state": "PAUSED"}))
+        settle(20)
+    say(pos)
+    settle(100)
+    bubble = next(b for b in root.findChildren(QObject, "seekBubble")
+                  if b.parentItem().isVisible() and b.parentItem().width() > 0)
+    bar = bubble.parentItem()
+
+    def at(x):
+        spot = bar.mapToScene(QPointF(x, bar.height() / 2))
+        return QPoint(round(spot.x()), round(spot.y()))
+    return bar, bubble, say, at
+
+
+@pytest.mark.parametrize("page", ["home", "nowplaying"])
+@pytest.mark.parametrize("length, places", [(1312, (71, 80, 288, 599, 600, 1111, 1200, 1311)),
+                                            (6000, (71, 599, 3599, 3600, 4271, 4280, 5400))])
+def test_the_position_bar_stays_put_as_the_time_counts(interface, page, length, places):
+    """Digits differ in width, and the bar grew and shrank with them every second."""
+    bar, _, say, at = _position_bar(interface, page, 0, length)
+    seen = set()
+    for pos in places:
+        say(pos)
+        seen.add((at(0).x(), at(bar.width()).x(), bar.width()))
+    assert len(seen) == 1, seen
+    assert interface[2] == []
+
+
+def test_stop_is_in_the_same_place_on_every_page(interface):
+    """Last in the row, after Forward; Now playing had it in a corner (2026-12-27)."""
+    from PySide6.QtCore import QObject, QPointF
+    root, backend = interface[1], interface[0].backend
+    for page in ("home", "nowplaying"):
+        _position_bar(interface, page, 600, 6000)
+        shown = {b.property("tip"): b for b in root.findChildren(QObject)
+                 if b.property("tip") in ("Forward", "Stop") and b.isVisible() and b.width() > 0}
+        forward, stop = (shown[n].mapToScene(QPointF(0, shown[n].height() / 2)) for n in ("Forward", "Stop"))
+        assert abs(forward.y() - stop.y()) < 1
+        assert 0 < stop.x() - forward.x() - shown["Forward"].width() < 20
+        shown["Stop"].clicked.emit()
+    assert [c for c in backend.sent if c == ("transport", {"action": "stop"})] == [("transport", {"action": "stop"})] * 2
+    if os.environ.get("VIZGUI_SHOTS"):
+        root.grabWindow().save(os.path.join(os.environ["VIZGUI_SHOTS"], "stop.png"))
+
+
+@pytest.mark.parametrize("page", ["home", "nowplaying"])
+def test_on_its_knob_the_bubble_says_the_time_its_at(interface, page):
+    from PySide6.QtCore import QObject, Qt
+    from PySide6.QtTest import QTest
+    root, backend = interface[1], interface[0].backend
+    bar, bubble, say, at = _position_bar(interface, page, 2222, 6000)
+    time, knob = bubble.findChild(QObject, "seekTime"), bar.width() * 2222 / 6000
+    jumps = lambda: [c[1]["secs"] for c in backend.sent if c[0] == "jump"]        # noqa: E731
+    for off in (-6, 0, 6):
+        QTest.mouseMove(root, at(knob + off))
+        settle(20)
+        assert time.property("text") == "37:02" and abs(bubble.x() - knob) < 1
+    if os.environ.get("VIZGUI_SHOTS"):
+        root.grabWindow().save(os.path.join(os.environ["VIZGUI_SHOTS"], page + "-knob.png"))
+    say(2223)                                                 # it counts along
+    assert time.property("text") == "37:03"
+    QTest.mouseMove(root, at(knob + 30))
+    settle(20)
+    assert time.property("text") > "37:03" and abs(bubble.x() - knob - 30) < 1.5
+    # A click on the knob asks for nothing; dragging it doesn't make it jump.
+    QTest.mouseMove(root, at(knob + 5))
+    QTest.mouseClick(root, Qt.LeftButton, Qt.NoModifier, at(knob + 5))
+    assert jumps() == []
+    QTest.mousePress(root, Qt.LeftButton, Qt.NoModifier, at(knob + 5))
+    QTest.mouseMove(root, at(knob + 105))
+    settle(20)
+    QTest.mouseRelease(root, Qt.LeftButton, Qt.NoModifier, at(knob + 105))
+    assert len(jumps()) == 1 and abs(jumps()[0] - 2223 - 100 * 6000 / bar.width()) < 1.6 * 6000 / bar.width()
+    assert interface[2] == []
+
+
 @pytest.mark.parametrize("page", ["home", "nowplaying"])
 def test_the_position_bar_says_which_time_the_pointer_is_at(interface, page):
     """In the bar at the bottom and on Now playing: pointed at, or dragged."""

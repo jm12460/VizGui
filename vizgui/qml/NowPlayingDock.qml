@@ -23,11 +23,14 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 14
-            Text { textFormat: Text.PlainText; text: playback.positionText; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
+            TimeText { text: playback.positionText; pixelSize: 13; alignRight: true
+                       longest: playback.duration > 0 ? playback.formatTime(playback.duration) : "" }
             SeekBar { Layout.fillWidth: true; value: playback.progress; thickness: 8; knob: true
                       seekable: playback.duration > 0; onSeek: f => playback.seekTo(f)
+                      now: playback.positionText
                       timeAt: f => playback.formatTime(Math.floor(f * playback.duration)) }
-            Text { textFormat: Text.PlainText; text: playback.remainingText; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
+            TimeText { text: playback.remainingText; pixelSize: 13
+                       longest: playback.duration > 0 ? "−" + playback.formatTime(playback.duration) : "" }
         }
         RowLayout {
             Layout.fillWidth: true
@@ -43,9 +46,7 @@ Rectangle {
                          onClicked: playback.retry1080() }
             PillButton { visible: playback.canResetQuality; text: playback.resetQualityLabel; outlined: true
                          pillHeight: 40; onClicked: playback.resetQuality() }
-            Item { Layout.fillWidth: true }
-            PillButton { text: "Stop"; glyph: "stop"; outlined: true; pillHeight: 40
-                         enabled: playback.hasMedia && playback.canStop; onClicked: playback.transport("stop") }
+            Item { Layout.fillWidth: true; implicitHeight: 40 }      // (the same height without any)
         }
     }
 }
