@@ -661,3 +661,22 @@ def test_web_status_flags_a_tv_problem_only_with_tv_keys(monkeypatch):
         assert s["tv_problem"] is True and s["tv"] == "TV: not answering"
     with mock.patch.object(E.config, "HOST", None):
         assert e.web_status()["tv_problem"] is False
+
+
+def test_a_tv_paired_again_while_it_plays_keeps_what_plays(monkeypatch):
+    """Setup re-applies the screen's settings: the new key is used, and the
+    title stays (without one, windows say "Nothing playing" and Stop is off)."""
+    from vizgui import config
+    tv = {"type": "cast", "name": "TV", "addr": "192.0.2.5", "auth_token": "old"}
+    monkeypatch.setattr(config, "CFG", {"targets": [tv]})
+    for name in ("TV_IP", "CAST_PORT", "HOST", "TOK", "ACTIVE_CAST"):
+        monkeypatch.setattr(config, name, None)
+    e = E.Engine(run_async=lambda fn, cb=None: None)
+    e.set_target_index(0)
+    e._now_path, e.now_title, e._receiver_content_id = "/m/a.mkv", "a.mkv", "http://192.0.2.9:1/a"
+    config.CFG["targets"][0] = dict(tv, auth_token="new")
+    e.set_target_index(0)
+    assert (e.now_title, e._receiver_content_id, config.TOK) == ("a.mkv", "http://192.0.2.9:1/a", "new")
+    config.CFG["targets"][0] = dict(tv, addr="192.0.2.6")        # another TV in its place
+    e.set_target_index(0)
+    assert e.now_title is None and config.TV_IP == "192.0.2.6"

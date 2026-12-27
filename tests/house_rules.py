@@ -10,7 +10,7 @@
     unwatched      a VLC that's left for another screen doesn't play on
     went back      a saved place only goes back when a person went back
     place lost     the saved place is where it was watched to
-    shown          every window shows what its screen really does
+    shown          every window shows what its screen really does, by name
     no answer      play, stop, next and auto-next do happen
     crash          nothing fails inside VizGui
 
@@ -206,6 +206,8 @@ class Rules(logging.Handler):
         # (The TV's own remote doesn't call off something else already on its way.)
         coming = any(a["screen"] is screen and self.now - a["when"] < 15
                      and screen.path not in a["paths"] for a in self.asks)
+        if what == "play":                               # VLC: from where it was first opened
+            self._ask(screen, {screen.last[0]}, None)
         if what in ("stop", "close") and not coming:
             self.stops[screen] = self.now
         if what == "foreign":
@@ -363,3 +365,5 @@ class Rules(logging.Handler):
                 self.broken("shown", f"{shown}, but {s.name} plays {house.label(s.path)} at {s.pos:.0f}")
         elif s.path is None and now.get("state") in ("PLAYING", "PAUSED"):
             self.broken("shown", f"{shown}, but {s.name} is idle")
+        if s.path and now.get("path") == s.path and not c.window.hasMedia:
+            self.broken("shown", f"{shown}, but without its title: \"Nothing playing\", and Stop is off")

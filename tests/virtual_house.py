@@ -896,6 +896,10 @@ class House(QObject):
     def do_by_hand(self, screen, what):
         """Someone uses the TV's own remote, or the VLC window itself."""
         s = self.screens[screen]
+        if what == "play" and not s.path and getattr(s, "_items", None) and not s.closed:
+            self._say(f"by hand on {s.name}: play")      # after a stop: its item again
+            self.rules.by_hand(s, "play")
+            return s.pause()
         if not s.path or getattr(s, "foreign", False):
             return False
         what = "pause" if what == "close" and isinstance(s, Tv) else what

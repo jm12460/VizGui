@@ -219,3 +219,50 @@ def test_scrubbing_on_windows_keeps_the_episode(houses):       # noqa: F811
         assert den.path == h.files[C2], (seed, "\n".join(h.trace))    # and the next one follows
         assert h.computers[LAPTOP].status["now"]["path"] == h.files[C2]
         assert not h.broken, h.broken
+
+
+# ── what plays keeps its title, and with it the Stop button ───────────────
+
+def window_of(h, who):
+    w = h.computers[who].window
+    return w.hasMedia, w.fileName, w.playing
+
+
+@pytest.mark.parametrize("screen", [SERVER_VLC, DEN])
+def test_coming_back_to_the_screen_the_server_is_on(house, screen):
+    """2026-12-27: one episode on the laptop's own VLC, stopped, then another on
+    the server's from the desk. Back on the server's, the laptop's pick made
+    every window say "Nothing playing", and Stop did nothing, while it played."""
+    h = house
+    h.go(("pick", DESK, screen), 3, ("pick", LAPTOP, OWN_VLC), 3, ("play", LAPTOP, A1, True), 120,
+         ("button", LAPTOP, "stop"), 5, ("play", DESK, A3, True), 60, ("pick", LAPTOP, screen), 10)
+    for who in (LAPTOP, DESK):
+        assert window_of(h, who) == (True, "S01E03.mkv", True)
+    playing = h.computers[LAPTOP].screen
+    h.go(("button", LAPTOP, "playpause"), 5)
+    assert playing.state == "PAUSED"
+    h.go(("button", DESK, "playpause"), 5)
+    assert playing.state == "PLAYING"
+    assert h.do(("button", LAPTOP, "stop"))
+    h.go(5)
+    assert playing.state != "PLAYING" and playing.last[1] > 45
+    assert h.place(A3) == pytest.approx(playing.last[1], abs=5)
+    assert h.place(A1) == pytest.approx(120, abs=5)
+
+
+def test_playing_again_in_vlc_itself_is_shown(house):
+    """Stopped in VizGui, then Play in the VLC window: it's shown, and Stop works."""
+    h = house
+    h.go(("pick", DESK, SERVER_VLC), 3, ("play", DESK, A3, True), 60, ("button", DESK, "stop"), 10)
+    assert window_of(h, DESK)[0] is False
+    h.go(("by_hand", 2, "play"), 40)
+    assert h.vlc.state == "PLAYING" and window_of(h, DESK) == (True, "S01E03.mkv", True)
+    assert h.do(("button", DESK, "stop"))
+    h.go(5)
+    assert h.vlc.state != "PLAYING" and window_of(h, DESK)[0] is False
+
+
+def test_after_a_restart_vlc_is_followed_by_name(house):
+    h = house
+    h.go(("pick", DESK, SERVER_VLC), 3, ("play", DESK, A3, True), 60, ("restart",), 40)
+    assert h.vlc.state == "PLAYING" and window_of(h, DESK) == (True, "S01E03.mkv", True)

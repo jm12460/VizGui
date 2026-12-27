@@ -306,6 +306,16 @@ class Engine:
         targets = config.CFG.get("targets", [])
         if not (0 <= i < len(targets)):
             return
+        if (i == self.target_index and self.places.is_on(targets[i])
+                and (self._now_path or self._is_starting())):
+            # Picked again, as when a computer comes back from its own VLC:
+            # what plays here goes on, and everything known about it stays.
+            log.info("target %s picked again: it goes on", targets[i].get("name"))
+            if self.target == "cast":
+                config.set_active_cast(targets[i])       # (paired again in Setup)
+            self._changed()
+            self.poll_cast()
+            return
         if i != self.target_index:
             left = targets[self.target_index] if 0 <= self.target_index < len(targets) else {}
             launching, starting = self._casting, self._is_starting()
@@ -631,12 +641,13 @@ class Engine:
         self._changed()
 
     def handoff(self):
-        """{id, path, pos, title} to offer on the current target, or None."""
+        """{id, path, pos, title, name} to offer on the current target, or None."""
         offer = self._handoff
         if (offer is None or self._now_path
                 or time.monotonic() - offer["at"] > self.HANDOFF_TTL):
             return None
-        return {k: offer[k] for k in ("id", "path", "pos", "title")}
+        return {**{k: offer[k] for k in ("id", "path", "pos", "title")},
+                "name": _display(offer["title"])}
 
     def active_target_name(self):
         targets = config.CFG.get("targets", [])
@@ -1302,6 +1313,9 @@ class Engine:
             return
         self._network_recovery = None
         self._fallback_disallowed = True
+        if fn in (self.stop, self.playpause):       # (skips: see SeekLog)
+            log.info("%s: %s asked at %ss", self.active_target_name(),
+                     "stop" if fn == self.stop else "play/pause", int(self.playback_position()))
         if fn == self.stop:
             self._moving = None
             job = self._stopping()
@@ -1740,7 +1754,6 @@ class Engine:
                          self.source_duration() or self._np_dur, os.path.basename(reported_path))
                 self._resume_base = 0
                 self._awaiting = None
-                self.now_title = os.path.basename(reported_path.rstrip(os.sep)) or reported_path
                 self._new_turn(reported_path)
                 # Its own length, chapters and tracks, not the last one's.
                 self._media = {"audio": [], "subs": [], "chapters": []}
@@ -1748,6 +1761,10 @@ class Engine:
                 self._run(lambda: probe.probe(reported_path) if os.path.isfile(reported_path)
                           else None, lambda res: self._probe_done(reported_path, res))
             self._now_path = reported_path
+            # Also for one VizGui didn't start (Play in VLC itself, or it played
+            # on while the server restarted): without a title nothing seems to
+            # play, and Stop is off.
+            self.now_title = os.path.basename(reported_path.rstrip(os.sep)) or reported_path
         if self.target == "vlc":
             title = st.get("file") or self.now_title or "VLC"
         else:

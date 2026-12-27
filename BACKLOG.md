@@ -14,6 +14,11 @@ deferred if they are not worth pursuing.
   VLC then plays anyway. The server isn't affected, as it does one thing at a
   time. To see it: `VIZGUI_HOUSE_FROM=1003 VIZGUI_HOUSE_EVENINGS=1 python -m
   pytest tests/test_virtual_house.py`.
+- **Play in VLC itself forgets the place** — Open (found 2026-12-27 by the
+  simulated house). After Stop in VizGui, VLC's own Play button starts the
+  item where it was first opened, and that is saved over the place it was
+  stopped at. VizGui's Play goes on from the right place. Perhaps: when VLC
+  starts what was just stopped, move it on to that place.
 - **Direct 4K Cast showed a black screen** — Partially mitigated. HDR tone mapping
   now plays successfully on the tested Vizio 4K receiver, and its 1080p fallback
   works. Direct 4K H.264 and HEVC samples previously failed to show picture.

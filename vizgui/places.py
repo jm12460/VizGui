@@ -189,6 +189,9 @@ class Places:
     def _screen(target):
         return {"type": target.get("type", "cast"), "addr": target.get("addr") or ""}
 
+    def is_on(self, target):
+        return self._screen(target) == self.screen
+
     def on(self, target):
         """This engine is on ``target`` now. What it finds playing on another
         screen isn't its last start, unless it knows better (Engine._readopt)."""
