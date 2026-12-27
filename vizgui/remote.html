@@ -41,6 +41,13 @@ header .t{font-weight:800;font-size:17px}
 /* connection banner: one line of plain language while VizGui is unreachable */
 #conn{display:none;margin:0 16px 8px;padding:10px 12px;border-radius:10px;background:#3a2f17;color:#f5cf7a;border:1px solid #6b5420;font-size:14px;line-height:1.35}
 #conn.on{display:block}
+/* "Continue here", after another screen was picked. */
+#handoff{display:none;margin:0 16px 10px;padding:12px;border-radius:14px;background:var(--card);border:1px solid var(--ac)}
+#handoff.on{display:block}
+#handoff b{display:block;font-size:15px;overflow-wrap:anywhere}
+#handoff p{margin:4px 0 10px;color:var(--dim);font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+#handoff div{display:flex;gap:10px}
+#handoff button{flex:1;padding:11px}
 #toast{position:fixed;left:16px;right:16px;bottom:90px;z-index:15;display:none;padding:12px 14px;border-radius:14px;background:#1c2230;border:1px solid #3a4250;color:var(--txt);font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45)}
 #toast.on{display:block}
 .time{color:var(--dim);font-size:12px;text-align:right;min-height:14px}
@@ -180,6 +187,8 @@ nav .ico{display:block;width:56px;margin:0 auto 3px;padding:4px 0;border-radius:
   <button id="gear" onclick="openSettings()" title="Settings" aria-label="Settings"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>
  </header>
  <div id="conn" role="status" aria-live="polite"></div>
+ <div id="handoff" role="status" aria-live="polite"><b id="handoff-title"></b><p id="handoff-detail"></p>
+  <div><button onclick="showOffer(null)">Not now</button><button class="ac" onclick="continueHere()">Continue here</button></div></div>
  <div id="npbar">
   <div class="np-top"><div id="np" class="np-title">Nothing playing.</div><span id="badge" class="badge">● LIVE</span></div>
   <div class="bar"><i id="prog"></i></div>
@@ -418,6 +427,52 @@ async function chooseRecovery(kind){const context=recoveryContext;if(!context)re
 }
 function dismissRecovery(){return chooseRecovery('dismiss_interrupted');}
 function resumeRecovery(){return chooseRecovery('resume_interrupted');}
+/* ---- continue on the newly picked screen ----
+   Another screen was picked, here or on a computer, while something played:
+   offer to go on with it there, as VizGui's window does (notices.py). VLC was
+   paused at its place; a TV plays on, as someone may be watching it, and is
+   stopped only by "Continue here". What a phone saw before it was locked is
+   too old to offer, and so is an offer that was left lying. */
+const SEEN_MS=30000, OFFER_MS=600000;
+let playedOn=null, offer=null, offeredTo=null, givenId=null;
+function showOffer(o){offer=o;$('handoff').classList.toggle('on',!!o);if(!o)return;
+ $('handoff-title').textContent='Continue '+o.name+(o.on?' on '+o.on:'')+'?';$('handoff-detail').textContent=o.text;}
+function syncHandoff(d){
+ const n=d.now||{},r=d.playback_request||{},i=d.target_index,at=Date.now();
+ const screen=x=>(d.targets||[]).find(t=>t.i===x)||{};
+ const busy=!!n.title&&['PLAYING','PAUSED','BUFFERING','LOADING'].includes(n.state);
+ const starting=r.state==='accepted'||r.state==='starting', free=!busy&&!starting;
+ if(playedOn&&at-playedOn.at>SEEN_MS)playedOn=null;
+ if(offer&&at-offer.at>OFFER_MS)showOffer(null);
+ if(offer&&(i!==offer.to||!free)){
+  const was=offer.played,moved=i!==offer.to;showOffer(null);
+  /* Neither taken up nor turned down: as good on this one. A TV still plays. */
+  if(moved&&free&&was)playedOn=Object.assign({},was,{at,loading:false,running:was.running&&was.type==='cast'&&!was.loading});
+ }
+ if(offeredTo&&(busy||i!==offeredTo.to))offeredTo=null;
+ if(playedOn&&i===playedOn.index&&free)playedOn=null;      // ended or stopped there: its place goes stale
+ const g=d.handoff;
+ if(g&&g.path&&g.id!==givenId&&i>=0&&free){                // a computer came here from its own VLC
+  givenId=g.id;playedOn=null;
+  if(!(offeredTo&&offeredTo.path===g.path))showOffer({path:g.path,pos:g.pos|0,name:g.name||g.title||'it',to:i,on:screen(i).name,at,
+   text:'From '+fmt(g.pos)+', where it was on another computer.'});
+  return;}
+ if(playedOn&&i>=0&&i!==playedOn.index&&free&&!screen(i).note){
+  const p=playedOn;playedOn=null;offeredTo={path:p.path,to:i};
+  showOffer({path:p.path,pos:p.pos,name:p.name,to:i,on:screen(i).name,from:p.index,played:p,at,
+   text:p.loading?'It was still loading on '+p.on+'.':
+    p.running&&p.type==='cast'?"It's still playing on "+p.on+'. Continuing here stops it there and carries on from the same place.':
+    'From '+fmt(p.pos)+', where it was on '+p.on+'.'});
+  return;}
+ const it=n.path?n:starting?r:{};
+ if(!free&&it.path&&i>=0)playedOn={index:i,path:it.path,name:it.name||it.title||'it',pos:it.pos|0,at,
+  loading:starting,running:n.state!=='PAUSED'||starting,type:screen(i).type,on:screen(i).name||'the other screen'};
+}
+async function continueHere(){const o=offer;if(!o)return;showOffer(null);
+ const b={kind:'cast',path:o.path,resume:o.pos};if(o.from!==undefined)b.move_from=o.from;
+ setTimeout(poll,400);const d=await cmd(b);
+ if(d.__net&&!offer)showOffer(o);                          // not sent: it can be tried again
+}
 async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==pollSeq)return;
  if(d.__401)return;
  if(d.__net){fails++;if(fails>=LOST_AFTER&&!lost)setLost(true,/restart/i.test(d.error)?'VizGui is restarting. Reconnecting\u2026':NET_MSG);return;}
@@ -427,6 +482,7 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  if(ts!==lastTargets){lastTargets=ts;tsel.replaceChildren(...d.targets.map(t=>opt(t.i,t.name+(t.selectable===false&&t.note?' ('+t.note+')':''),t.selectable===false)));}
  tsel.value=d.target_index;
  const on=d.targets.find(t=>t.i===d.target_index);TARGET=on?on.name:'';
+ syncHandoff(d);
  CAPS=d.capabilities||{};
  $('rplaypause').disabled=CAPS.pause===false;$('rstop').disabled=CAPS.stop===false;
  $('rrewind').disabled=CAPS.seek===false;$('rforward').disabled=CAPS.seek===false;

@@ -84,6 +84,7 @@ function load(opts) {
     }
   }
 
+  const EPOCH = 1.7e12;
   let now = 0, nextId = 0;
   const timers = new Map();
   const intervals = [];
@@ -152,6 +153,7 @@ function load(opts) {
   const ctx = {
     document, console, AbortController, setImmediate,
     setTimeout: setTimeout_, clearTimeout: clearTimeout_,
+    Date: class extends Date { static now() { return EPOCH + now; } },     // the same clock
     setInterval: (fn, ms) => { intervals.push(ms); return 0; }, clearInterval: () => {},
     fetch: fetch_,
     localStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) },

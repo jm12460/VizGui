@@ -8,7 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 - **Continue on the new screen:** pick another TV or player while something
-  is playing and a banner offers to continue it there, from the same place.
+  is playing and a banner offers to continue it there, from the same place,
+  in the window and on the phone page.
   VLC is paused when you switch away from it; a TV plays on, since someone
   may be watching it. "Continue here" stops the TV and carries on from where
   it is by then; "Not now" leaves it playing.
@@ -22,8 +23,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   phones and every computer. The server's own VLC is now named after its
   computer ("VLC on cachyos") instead of "VLC (this PC)", which meant the
   wrong PC from another computer. Not offered on the server's own computer.
-- **Seeks and skips are logged:** the log says what was asked for and where the
-  player ended up, and when VLC went on to the next episode by itself, so a
+- **Seeks, skips, play/pause and Stop are logged:** the log says what was asked
+  for and where the player ended up, and when VLC went on to the next episode by itself, so a
   skip that got lost can be told from one that worked.
 - **A frozen window leaves a trace:** if the window stops responding for 5
   seconds, every thread's stack is written to `ui-stalls.log` in the logs
@@ -55,6 +56,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   title or controls while the TV played on, and no next episode afterwards.
   VizGui now lets go only when the stream clearly comes from somewhere else,
   twice in a row, and the log says from where.
+- **"Nothing playing" while an episode played, and Stop did nothing:** picking
+  the TV or player VizGui was already on (as when a computer goes back from
+  its own VLC to the server's) cleared the title in every window and on the
+  phone. The same happened to a VLC that played on while the server
+  restarted, and after Play in VLC itself. The title now stays, so Stop works.
 - **When another device does take over the TV,** the window and the phone page
   say so instead of "Nothing playing", and no longer offer to seek its video.
 - **Beta and test installs are told about new releases.** A copy such as
