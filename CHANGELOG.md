@@ -21,6 +21,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the buttons move beside the wheel.
 
 ### Fixed
+- **The time shown for converted videos ran ahead** after resuming or skipping,
+  by up to about 10 seconds, so an episode seemed to go on past its end. Such a
+  stream can only begin at certain points in the video, and VizGui now counts
+  from the real one. The time shown also never goes past the video's length.
+- **Silence after resuming or skipping** in a converted video: the picture
+  began up to about 10 seconds before the sound. They now begin together.
 - The desktop app's skip buttons were greyed out while a video was being
   converted for the TV, though they work.
 - Skipping past the end of a converted video left the TV waiting on an empty

@@ -29,6 +29,8 @@ def describe(status):
         dur = source_dur              # the receiver only knows its buffer
     elif dur <= 0 and source_dur > 0:
         dur = source_dur
+    if dur > 0:
+        pos = min(pos, dur)
     state = (now.get("state") or "").upper()
     live = bool(now.get("live"))
     has_media = bool(now.get("title"))

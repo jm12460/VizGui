@@ -44,6 +44,7 @@ from house_rules import Rules
 # a TV may have been up to about 3 s quicker than it says here (start_delay).
 STARTS = (5.6, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8, 7.0, 7.3, 10.1, 15.2)
 UNREACHABLE_S = 3.0        # go-chromecast gives up on a TV that's gone after this (measured: 3.007)
+KEYFRAMES_S = 10           # a repackaged video begins at one of these, not in between
 TV_BUFFER_S = 20           # what a TV plays on with when its stream is cut off
 ELSEWHERE = "/not/ours/holiday.mp4"
 SHOWS = {"Show A": (1310, 1295, 1320, 1302), "Clips": (240, 95, 260, 310)}
@@ -211,8 +212,9 @@ class Tv(Player):
 
         def buffer():
             if turn == self._turn and caster.alive:
-                self.path, self.base = path, resume if live else 0
-                self.set("BUFFERING", resume)
+                begins = resume // KEYFRAMES_S * KEYFRAMES_S if live else resume
+                self.path, self.base = path, begins if live else 0
+                self.set("BUFFERING", begins)
                 again = self._turn
                 if stuck:
                     self.stuck_after = (self.last,)
@@ -302,7 +304,7 @@ class SimCast(PlaybackTarget):
     supports_compatibility_learning = True         # it's told what the file is, in one go
 
     def __init__(self, house):
-        self._house, self.handle, self.live = house, None, False
+        self._house, self.handle, self.live, self.began_at = house, None, False, None
         self.start_patience, self._caster_launched_at = PATIENCE_S, None
 
     tv = property(lambda self: self._house.tvs[self._house.cast_address])
@@ -321,6 +323,7 @@ class SimCast(PlaybackTarget):
         if not current():
             return {"error": "Playback request superseded"}
         self.live = house.is_converted(path)
+        self.began_at = int(resume) // KEYFRAMES_S * KEYFRAMES_S if self.live and resume else None
         self.shutdown()
         yield from self._ask("stop")
         yield house.draw("idle", 0.45, 0.9) + rest

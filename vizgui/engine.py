@@ -16,6 +16,7 @@ here too, so the phone works identically with or without the desktop window.
 import os
 from copy import deepcopy
 from dataclasses import asdict
+import math
 import secrets
 import stat
 import time
@@ -166,7 +167,8 @@ class Engine:
         self._network_recovery = None
         # last-known playback, advanced locally once a second between polls
         self._np_pos = 0; self._np_dur = 0; self._np_state = ""; self._np_playing = False
-        self._resume_base = 0            # secs a live stream was resumed from
+        self._resume_base = 0            # where in the file a live stream begins, in secs
+        self._began_early = None         # (path, that, the later place that was asked for)
         self._last_save = 0.0            # throttle history writes during playback
         self._seeks = SeekLog()
         self._media = {"audio": [], "subs": [], "chapters": []}   # ffprobe of current
@@ -672,7 +674,8 @@ class Engine:
 
     def _reported_position(self):
         base = self._resume_base if self.now_live and not self._cast_observer() else 0
-        return self._np_pos + base
+        pos, length = self._np_pos + base, self.source_duration()
+        return min(pos, length) if length else pos
 
     def remember(self):
         """Record where the current file stopped. For a live stream the reported
@@ -682,13 +685,12 @@ class Engine:
         # Some receivers report position before duration. A known position is
         # sufficient for history, which supports an unknown duration (zero).
         if self._now_path and (self._np_dur > 0 or self.now_live or self._np_pos > 0):
-            base = self._resume_base if self.now_live else 0
             # A transcoded stream's duration can describe only the portion
             # after the seek, while its saved position is an absolute offset.
             # Those values must not be used together to decide it finished;
             # the source file's probed length is absolute, so prefer it.
             duration = self.source_duration() or (0 if self.now_live else self._np_dur)
-            self.places.record(self._now_path, self._np_pos + base, duration,
+            self.places.record(self._now_path, self._reported_position(), duration,
                                self.now_title or "")
             self._last_save = time.time()
 
@@ -1053,6 +1055,7 @@ class Engine:
                 if self.target == "cast" and not _compatibility:
                     self._playback_request["compatibility_available"] = bool(
                         getattr(active, "_can_fallback_1080", False))
+                self._stream_begins(path, int(resume or 0), getattr(active, "began_at", None))
                 note = getattr(active, "start_note", None)
                 if isinstance(note, str) and note:       # it plays, but not as asked
                     self._playback_request["note"] = note
@@ -1076,6 +1079,19 @@ class Engine:
                       if (self._playback_request["id"] == request_id
                           and self._launch_generation == launch_generation) else None)
         return True
+
+    def _stream_begins(self, path, asked, began):
+        """A stream whose video is only repackaged begins at a keyframe, up to
+        several seconds before the place asked for. Counting from that place
+        ran ahead, and went past the end (2026-12-27: 21:56 of 21:52)."""
+        if not isinstance(began, (int, float)) or self._now_path != path:
+            return
+        self._resume_base = base = min(asked, math.ceil(began))    # (up: starting there again
+        self._began_early = (path, base, asked)                    # begins at the same keyframe)
+        if self._awaiting is not None:
+            self._awaiting[0] = base
+        if self.target == "cast":
+            history.set_current(path, self.now_title, base)
 
     def _format_observation_context(self):
         if (self.target != "cast" or self._cast_observer()
@@ -1348,6 +1364,9 @@ class Engine:
                 self._run(job, lambda _: self.poll_cast())
             return
         at = self.playback_position()
+        if (fn == self.forward and self.now_live and self._began_early
+                and self._began_early[:2] == (self._now_path, self._resume_base)):
+            at = max(at, self._began_early[2])      # pressed twice, it goes on 60 s
         if fn in (self.rewind, self.forward):
             self._awaiting = None
             if self._now_path:

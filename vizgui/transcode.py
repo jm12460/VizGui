@@ -160,7 +160,10 @@ def ffmpeg_command(path, copy_video=False, start=0, audio=None, sub=None, max_he
     src = ["-i", os.path.abspath(path)]
     upload = ""
     if copy_video:
-        vin, venc = seek + src, ["-c:v", "copy"]
+        # Copied video can only begin at one of its keyframes, up to several
+        # seconds before `start` (see stream_began). The sound begins there too,
+        # instead of those seconds being silent.
+        vin, venc = (["-noaccurate_seek"] if seek else []) + seek + src, ["-c:v", "copy"]
     else:
         hw = platforms.hw_encode_args()
         if hw:
@@ -187,6 +190,52 @@ def ffmpeg_command(path, copy_video=False, start=0, audio=None, sub=None, max_he
             ["-c:a", "aac", "-ac", "2", "-b:a", "192k",
              "-movflags", "frag_keyframe+empty_moov+default_base_moof",
              "-f", "mp4", "-loglevel", "error", "pipe:1"])
+
+
+def stream_began(path, start, audio=None):
+    """Where in the file a copy_video stream asked to begin at ``start`` really
+    begins, in seconds: ffmpeg opens it the same way and gives its first packet.
+    ``start`` when that can't be found out."""
+    start = int(start or 0)
+    if start <= 0:
+        return 0
+    try:
+        out = subprocess.run(
+            [platforms.find_tool("ffmpeg") or "ffmpeg", "-nostdin", "-loglevel", "error",
+             "-copyts", "-start_at_zero", "-noaccurate_seek", "-ss", str(start),
+             "-i", os.path.abspath(path), "-map", "0:v:0", "-map", f"0:a:{int(audio or 0)}?",
+             "-c", "copy", "-copypriorss", "1", "-frames:v", "1", "-frames:a", "1",
+             "-f", "framecrc", "-"],
+            capture_output=True, text=True, timeout=BEGAN_TIMEOUT_S, **platforms.no_window()).stdout
+        return min([start, *_packet_times(out)])
+    except (OSError, ValueError, ZeroDivisionError, subprocess.SubprocessError) as exc:
+        log.warning("couldn't find where %s begins from %ss: %s", os.path.basename(path), start,
+                    type(exc).__name__)
+        return start
+
+
+BEGAN_TIMEOUT_S = 5
+
+
+def _packet_times(framecrc):
+    """The packets' times in seconds, from ffmpeg's framecrc output:
+    "#tb 0: 1/1000", then "stream, dts, pts, duration, size, checksum"."""
+    base, times = {}, []
+    for line in framecrc.splitlines():
+        if line.startswith("#tb"):
+            stream, _, unit = line[3:].partition(":")
+            num, _, den = unit.partition("/")
+            base[int(stream)] = int(num) / int(den)
+        elif line and not line.startswith("#"):
+            stream, dts, pts = (int(v) for v in line.split(",")[:3])
+            if pts == _NO_TIME:              # (AVI has only the other)
+                pts = dts
+            if pts != _NO_TIME and stream in base:
+                times.append(max(0.0, pts * base[stream]))
+    return times
+
+
+_NO_TIME = -(1 << 63)
 
 
 def subtitle_dir():

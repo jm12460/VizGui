@@ -16,7 +16,7 @@ from .. import platforms
 from .. import health
 from ..paths import GC, CACHE, CASTER_LOG, log
 from ..chromecast import gc
-from ..transcode import (ffmpeg_command, prepare_subtitle, encoder_name, can_tonemap,
+from ..transcode import (ffmpeg_command, stream_began, prepare_subtitle, encoder_name, can_tonemap,
                          can_burn_text_subtitles, subtitle_dir)
 from ..helpers import cast_plan, parse_status
 from ..vlc import (vlc_cmd, vlc_status, vlc_volume, mpris_volume, vlc_any_status,
@@ -137,6 +137,7 @@ class CastTarget(PlaybackTarget):
         """``rest``: seconds to leave the TV alone between what it had and this."""
         started = time.monotonic()
         self.start_note = None
+        self.began_at = None         # where the stream really begins, when that isn't `resume`
         self._learned_compatibility = None
         self._caster_launched_at = None
         probe_started = started
@@ -214,6 +215,10 @@ class CastTarget(PlaybackTarget):
         if sub is not None and sub.get("kind") != "image" and not can_burn_text_subtitles():
             return ("This ffmpeg can't burn in text subtitles (it was built without "
                     "libass). Turn subtitles off, or install an ffmpeg with libass.")
+        if plan == "remux" and resume:       # (before the TV is stopped: a slow disk may take a moment)
+            self.began_at = stream_began(path, resume, audio)
+            log.info("Cast start: asked for %ss, the stream begins at %.1fs",
+                     int(resume), self.began_at)
         self._kill()
         self._prepared = ready[0] if ready is not None else None
         stop_started = time.monotonic()
@@ -245,7 +250,7 @@ class CastTarget(PlaybackTarget):
                 log_path=CASTER_LOG)
             what = "direct"
         else:
-            # a live stream resumes by seeking the input (-ss); it begins at `resume`
+            # a live stream resumes by seeking the input (-ss)
             sub_desc = prepare_subtitle(path, sub) if sub else None
             if sub and not sub_desc:
                 self.start_note = NO_SUBTITLES

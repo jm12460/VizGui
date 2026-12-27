@@ -571,7 +571,7 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  if(drag&&(drag.path!==(n.path||'')||starting||!(dur>0))){drag=null;$('seek').classList.toggle('drag',false);}
  if(going&&(Date.now()>going.until||request.state==='failed'||(n.path&&n.path!==going.path)
    ||(!starting&&n.state&&Math.abs(n.pos-going.at)<15)))going=null;
- PLAYED={path:n.path||'',pos:going?going.at:n.pos|0,dur:!starting&&n.title&&CAPS.seek!==false?dur:0};
+ PLAYED={path:n.path||'',pos:going?going.at:Math.min(n.pos|0,dur||Infinity),dur:!starting&&n.title&&CAPS.seek!==false?dur:0};
  $('badge').style.display=n.live&&!dur?'inline-block':'none';
  $('seek').classList.toggle('can',PLAYED.dur>0);$('seek').setAttribute('aria-disabled',PLAYED.dur>0?'false':'true');
  $('seek').setAttribute('tabindex',PLAYED.dur>0?'0':'-1');

@@ -35,6 +35,8 @@ assert.deepEqual(say(),['25%','5:25 / 21:40']);
 assert.equal(h.$('badge').style.display,'none'); assert.ok(bar.classList.contains('can'));
 now({pos:650,state:'PAUSED'}); await h.advance(1600);
 assert.deepEqual(say(),['50%','10:50 / 21:40  ·  paused']);
+now({pos:1304}); await h.advance(1600);                   // never past its end
+assert.deepEqual(say(),['100%','21:40 / 21:40']);
 """)
 
 
