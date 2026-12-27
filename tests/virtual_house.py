@@ -124,23 +124,26 @@ def work(house, fn, delay, done):
 
 
 class Worker:
-    """The server's one worker thread: jobs in order, one at a time."""
-    def __init__(self, house):
-        self._house, self._jobs, self._busy, self.stopped = house, collections.deque(), False, False
+    """The server's one worker thread: jobs in order, one at a time. The
+    desktop app has ``threads`` of them, so it asks the TV what it plays while
+    a start is still under way."""
+    def __init__(self, house, threads=1):
+        self._house, self._jobs, self._busy, self.stopped = house, collections.deque(), 0, False
+        self._threads = threads
 
     def run(self, fn, on_done=None):
         self._jobs.append((fn, on_done, self._house.clock.now))
         self._house.clock.at(0, self._next)
 
     def _next(self):
-        if self._busy or not self._jobs or self.stopped:
+        if self._busy >= self._threads or not self._jobs or self.stopped:
             return
-        self._busy = True
+        self._busy += 1
         fn, on_done, asked = self._jobs.popleft()
         self._house.slowest = max(self._house.slowest, self._house.clock.now - asked)
 
         def done(result):
-            self._busy = False
+            self._busy -= 1
             if not self.stopped and on_done is not None:
                 on_done(result)
             self._next()
@@ -372,7 +375,15 @@ class SimCast(PlaybackTarget):
         handle = self.handle
         if handle is None or not handle.alive:
             return None
+        if self._house.on_windows and "192.0.2.9:" in (content_id or ""):
+            return None                        # which program it comes from can't be looked up
         return f":{30000 + handle.pid}/" in (content_id or "")
+
+    def not_ours(self, content_id):
+        if "192.0.2.9:" not in content_id:
+            return True
+        ours = self.sender_matches_content(content_id)
+        return None if ours is None else not ours
 
     def lost_to(self, content_id):
         return self.handle is not None and not self.handle.alive and "192.0.2.9:" not in content_id
@@ -508,7 +519,8 @@ class Server:
     count = itertools.count(1)
 
     def __init__(self, house):
-        self.house, self.id, self.worker = house, next(self.count), Worker(house)
+        self.house, self.id, self.worker = house, next(self.count), Worker(
+            house, threads=4 if house.on_windows else 1)
         cast = SimCast(house)
         self.engine = e = E.Engine(run_async=self.worker.run)
         e.targets = {"cast": cast, "vlc": house.server_vlc}
@@ -647,9 +659,11 @@ class Computer:
 
 
 class House(QObject):
-    """Everything together. ``do(action)`` is one thing a person does."""
-    def __init__(self, folder, seed=0, auto_next=True, bad_starts=0.02):
+    """Everything together. ``do(action)`` is one thing a person does.
+    ``on_windows``: the desktop app on Windows has the TVs, not a server."""
+    def __init__(self, folder, seed=0, auto_next=True, bad_starts=0.02, on_windows=False):
         super().__init__()
+        self.on_windows = on_windows
         self.clock, self.seed, self.bad_starts = Clock(), seed, bad_starts
         self._draws = collections.Counter()
         self.trace, self.broken, self.slowest = [], [], 0.0

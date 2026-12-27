@@ -297,6 +297,23 @@ class CastTarget(PlaybackTarget):
         except (ValueError, TypeError):
             return None
 
+    def not_ours(self, content_id):
+        """Whether what the TV plays is certainly another sender's: it comes
+        from another address, or from another program on this computer. None
+        when that can't be told: which program a stream here comes from is
+        only known on Linux."""
+        host = self._fallback_host or self._fallback_sender_host()
+        try:
+            address = urllib.parse.urlsplit(content_id).hostname
+        except (ValueError, TypeError, AttributeError):
+            return None
+        if not host or not address:
+            return None
+        if address != host:
+            return True
+        ours = self.sender_matches_content(content_id)
+        return None if ours is None else not ours
+
     def lost_to(self, content_id):
         """Whether the TV went to someone else before our stream played: ours
         has ended, and what the TV has can't have come from this computer."""

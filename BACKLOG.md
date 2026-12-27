@@ -8,6 +8,12 @@ deferred if they are not worth pursuing.
 
 ## Bugs
 
+- **Stop right after Play can miss VLC** — Open (found 2026-12-27 by the
+  simulated house, not seen for real). In the desktop app, Stop pressed within
+  about 2 seconds of Play, while VLC is still opening, can be overtaken by it:
+  VLC then plays anyway. The server isn't affected, as it does one thing at a
+  time. To see it: `VIZGUI_HOUSE_FROM=1003 VIZGUI_HOUSE_EVENINGS=1 python -m
+  pytest tests/test_virtual_house.py`.
 - **Direct 4K Cast showed a black screen** — Partially mitigated. HDR tone mapping
   now plays successfully on the tested Vizio 4K receiver, and its 1080p fallback
   works. Direct 4K H.264 and HEVC samples previously failed to show picture.

@@ -32,8 +32,15 @@ def describe(status):
     state = (now.get("state") or "").upper()
     live = bool(now.get("live"))
     has_media = bool(now.get("title"))
+    # Someone else's video isn't shown as ours: no title, place or seeking.
+    theirs = status.get("other_sender") is True and not has_media
+    if theirs:
+        pos, dur, state, live = 0, 0, "", False
 
     tone, text = "idle", "Nothing playing"
+    nothing = "Another device is using the TV" if theirs else text
+    if theirs:
+        tone, text = "info", f"Another device is using {target}" if target else nothing
     if has_media:
         if state == "PLAYING":
             tone, text = "ok", f"Playing on {target}" if target else "Playing"
@@ -76,6 +83,7 @@ def describe(status):
     subs = (status.get("subs") or {}).get("tracks") or []
     return {
         "hasMedia": has_media or req_state in ("accepted", "starting", "failed"),
+        "nothingText": nothing,          # in place of a title, without media
         "showTitle": names["show"],
         "episodeLabel": names["episode"],
         "episodeTitle": names["episode_title"],
@@ -189,6 +197,7 @@ class PlaybackModel(QObject):
         return lambda self: self._values[name]
 
     hasMedia = Property(bool, _get("hasMedia"), notify=changed)
+    nothingText = Property(str, _get("nothingText"), notify=changed)
     showTitle = Property(str, _get("showTitle"), notify=changed)
     episodeLabel = Property(str, _get("episodeLabel"), notify=changed)
     episodeTitle = Property(str, _get("episodeTitle"), notify=changed)

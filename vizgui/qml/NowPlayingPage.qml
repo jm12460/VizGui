@@ -36,7 +36,7 @@ Flickable {
                 Text { textFormat: Text.PlainText;
                     Layout.fillWidth: true
                     text: playback.hasMedia ? (playback.episodeTitle || playback.showTitle || playback.line)
-                                            : "Nothing playing"
+                                            : playback.nothingText
                     wrapMode: Text.WordWrap
                     color: Theme.text; font.family: Theme.font; font.pixelSize: 46
                     font.weight: Font.ExtraBold; font.letterSpacing: -1.2

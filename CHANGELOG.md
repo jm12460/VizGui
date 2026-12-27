@@ -49,6 +49,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pairing works.
 
 ### Fixed
+- **Scrubbing a converted video could make VizGui let go of it** (the desktop
+  app on Windows and macOS). Scrubbing restarts the stream, and the new one was
+  sometimes taken for another device's: "Another device started casting", no
+  title or controls while the TV played on, and no next episode afterwards.
+  VizGui now lets go only when the stream clearly comes from somewhere else,
+  twice in a row, and the log says from where.
+- **When another device does take over the TV,** the window and the phone page
+  say so instead of "Nothing playing", and no longer offer to seek its video.
 - **Beta and test installs are told about new releases.** A copy such as
   0.10.0b1 or 0.9.1.dev16 was never offered an update. It's now offered any
   newer finished release, including the finished version of the one it's

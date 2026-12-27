@@ -33,6 +33,9 @@ class FakeTarget:
     def needs_advance_on_end(self):
         return self._advance
 
+    def not_ours(self, content):
+        return "other" in content
+
     def shutdown(self):
         pass
 
@@ -430,6 +433,9 @@ def test_another_sender_taking_over_releases_our_episode():
         e._poll_done(_st("http://me/a", 310))
         record.reset_mock()
         e._poll_done(_st("http://other/b", 10, 6000, file="movie.mkv"))
+        record.assert_not_called()                      # one answer isn't enough
+        assert e._now_path == "/m/ep1.mkv" and e._np_pos == 310
+        e._poll_done(_st("http://other/b", 13, 6000, file="movie.mkv"))
         record.assert_called_once_with("/m/ep1.mkv", 310, 1300, "ep1.mkv")
         assert e._now_path is None and "place in ep1.mkv was saved" in e._message
         assert any("Another device" in s for s in statuses)
@@ -446,7 +452,6 @@ def test_another_sender_taking_over_releases_our_episode():
 
 def test_content_change_confirmed_as_our_own_sender_is_kept():
     e, _ = _owned_episode()
-    e.active.sender_matches_content = lambda content: True
     with mock.patch.object(E.history, "record"), \
          mock.patch.object(E.history, "clear_current") as clear:
         e._poll_done(_st("http://me/a", 300))
@@ -463,7 +468,8 @@ def test_casting_again_after_a_takeover_owns_the_receiver():
          mock.patch.object(E.probe, "probe", return_value={"audio": [], "subs": [], "chapters": []}), \
          mock.patch.object(E.media, "folder_queue", return_value=["/m/ep1.mkv"]):
         e._poll_done(_st("http://me/a", 300))
-        e._poll_done(_st("http://other/b", 10, 6000, file="movie.mkv"))
+        for pos in (10, 13):
+            e._poll_done(_st("http://other/b", pos, 6000, file="movie.mkv"))
         assert e._foreign_content == "http://other/b"
         e.cast("/m/ep1.mkv", 310)
     assert e._foreign_content is None and e._now_path == "/m/ep1.mkv"
