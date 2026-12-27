@@ -4,13 +4,13 @@ Where vizgui is headed: from a working single-user Linux app to something
 **anyone can download and use, cross-platform, with ease-of-use and
 functionality out of the box.**
 
-Current release: **v0.10.0** · Linux daily-driven, with a redesigned interface
+Current release: **v0.10.1** · Linux daily-driven, with a redesigned interface
 (Qt Quick, now the default; the classic window stays available), a
 streaming-style Library, an optional headless server, connected GUI with full Setup, TV remote
 keys for Vizio, Samsung, LG and Google TV, an encrypted link for desktops on
 other computers, a Flatpak (signed repository on GitHub Pages), an
 experimental Windows installer, and experimental native SMB mounting on
-Windows and macOS (checked on GitHub's runners). `main` has **2158 passing
+Windows and macOS (checked on GitHub's runners). `main` has **2207 passing
 tests** (full isolated run: 2026-12-27), covering the Library scanner and API, reconnect,
 interrupted-playback recovery, playback-request feedback, HDR tone mapping,
 guarded 4K compatibility fallback, SPAKE2 pairing, and the TV remote protocols
@@ -39,14 +39,13 @@ can change with what testers find. The phases further down keep the detail.
 - **0.10.0, playback reliability.** Released 2026-12-27: R1–R7 below and what
   the simulated house and the tests on real devices found. Windows stays
   labelled experimental.
-- **0.10.1, fixes from an independent review of 0.10.0** (2026-12-27): long
-  pauses in "VLC on this PC", subtitles after a resume, settings shared by the
-  server and a desktop app, video links of a removed phone. Also a second try
-  when a TV gets stuck starting something, found while testing the subtitles
-  on the Vizio. Next to them, tests
-  with real VLC and ffmpeg: every player in the tests was a fake, and the
-  subtitle tests read the command, not the picture, so both main bugs got
-  through.
+- **0.10.1, fixes from an independent review of 0.10.0.** Released 2026-12-27:
+  long pauses in "VLC on this PC", subtitles after a resume, settings shared by
+  the server and a desktop app, video links of a removed phone. Also a second
+  try when a TV gets stuck starting something, found while testing the
+  subtitles on a real TV. Next to them, tests with real VLC and ffmpeg: every
+  player in the tests was a fake, and the subtitle tests read the command, not
+  the picture, so both main bugs got through.
 - **After it:** installs and updates that follow releases instead of `main`,
   and a random password for VLC's control interface (BACKLOG.md).
 - **From 0.10.0 on, outside testers.** Other people's TVs, networks and
@@ -279,7 +278,7 @@ makes manual testing untenable.
       and cuts a GitHub release (AUR & Flatpak can reference these tags).
 - [x] **`CHANGELOG.md`** (keep-a-changelog style).
 - [x] Cut tags **`v0.1.0`**, **`v0.2.0`**, **`v0.3.0`**,
-      **`v0.4.0`**, **`v0.4.1`**, **`v0.5.0`**, **`v0.6.0`**, **`v0.6.1`**, **`v0.7.0`**, **`v0.8.0`**, **`v0.8.1`**, **`v0.9.0`**, and **`v0.10.0`**. The release workflow builds
+      **`v0.4.0`**, **`v0.4.1`**, **`v0.5.0`**, **`v0.6.0`**, **`v0.6.1`**, **`v0.7.0`**, **`v0.8.0`**, **`v0.8.1`**, **`v0.9.0`**, **`v0.10.0`**, and **`v0.10.1`**. The release workflow builds
       sdist/wheel artifacts and creates GitHub Releases from version tags.
 - [x] Add a stable `vizgui` PKGBUILD targeting v0.5.0
       (`packaging/vizgui/`), alongside the rolling `vizgui-git`

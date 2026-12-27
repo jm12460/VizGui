@@ -6,6 +6,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-27
+
+Fixes for playback and subtitles, from an independent review of 0.10.0 and
+more testing on a real TV.
+
+**Known problems:** the two listed under 0.10.0 (Stop within about 2 seconds of
+Play can miss VLC; Play in VLC's own window after a Stop) are still there.
+
 ### Fixed
 - **A long pause in "VLC on this PC":** playing from a server on another
   computer, a film paused for more than about 15 seconds froze a little after
@@ -1179,7 +1187,8 @@ First tagged release.
   are additive rather than rewrites.
 - Pure-logic test suite (85 tests, no GUI/network/hardware).
 
-[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/jm12460/VizGui/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/jm12460/VizGui/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/jm12460/VizGui/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/jm12460/VizGui/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/jm12460/VizGui/compare/v0.8.0...v0.8.1

@@ -63,6 +63,15 @@
   <url type="bugtracker">https://github.com/jm12460/VizGui/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.10.1" date="2026-12-27">
+      <description>
+        <p>Fixes: a film paused for a while in VLC on a connected computer plays
+        on instead of freezing, subtitles on a TV match when a video starts part
+        way in, a TV that gets stuck starting a video is tried once more, and
+        VizGui says so when subtitles can't be loaded. Removing a phone now also
+        ends what it was playing.</p>
+      </description>
+    </release>
     <release version="0.10.0" date="2026-12-27">
       <description>
         <p>Move between the TV, VLC and your computers without losing your
