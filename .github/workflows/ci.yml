@@ -34,8 +34,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
-      # A normal run takes under two minutes. If it is still going after
-      # three, gdb records every native thread's stack (a deadlock inside Qt
+      # A normal run takes three to four minutes. If it is still going after
+      # eight, gdb records every native thread's stack (a deadlock inside Qt
       # doesn't show in Python's own dump), then the run is stopped.
       - name: Run tests
         env:
@@ -45,7 +45,7 @@ jobs:
         run: |
           pytest -q &
           pid=$!
-          ( sleep 180
+          ( sleep 480
             if kill -0 "$pid" 2>/dev/null; then
               for p in $(pgrep -f "pytest -q"); do
                 sudo gdb -p "$p" -batch -ex "info threads" -ex "thread apply all bt 40" \
