@@ -543,7 +543,8 @@ def test_buttons_follow_what_the_target_can_do():
     unknown = describe({"now": {"title": "a.mkv", "pos": 5, "dur": 60, "state": "PLAYING"}})
     assert unknown["canPause"] and unknown["canSeek"] and unknown["canStop"]
     live = describe({"now": {"title": "a.mkv", "pos": 5, "dur": 0, "state": "PLAYING", "live": True}})
-    assert not live["canSeek"]
+    assert not live["canSeek"]                          # an endless stream
+    assert describe(LIVE)["canSeek"]                    # a converted file: starts again there
 
 
 def test_the_source_menu_choice_is_remembered_by_name(tmp_path):

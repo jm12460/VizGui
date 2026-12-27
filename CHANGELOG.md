@@ -21,6 +21,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the buttons move beside the wheel.
 
 ### Fixed
+- The desktop app's skip buttons were greyed out while a video was being
+  converted for the TV, though they work.
+- Skipping past the end of a converted video left the TV waiting on an empty
+  stream. It now goes to 5 seconds before the end.
 - On iPhones, the end of each tab of the phone page, such as the TV's status
   line, stayed hidden behind the tab bar.
 - The phone page showed a full bar and "live" for a video that's converted for

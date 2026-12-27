@@ -1,6 +1,8 @@
 import os
 from unittest import mock
 
+import pytest
+
 from vizgui import engine as E
 
 
@@ -199,6 +201,18 @@ def _live_engine(pos, base=923, duration=1352):
     e._np_state = "PLAYING"; e._saw_playing = True
     e._media = {"audio": [], "subs": [], "chapters": [], "duration": duration}
     return e
+
+
+@pytest.mark.parametrize("pos, press, goes_to", [
+    (100, "forward", 1053), (100, "rewind", 993),       # 923 + 100 = 1023 of 1352
+    (410, "forward", 1347),                             # 1333: 30 s on is past the end
+    (425, "rewind", 1318)])
+def test_skipping_in_a_converted_video_stays_inside_it(pos, press, goes_to):
+    """Converting from past the end gives an empty stream, and the TV gets stuck on it."""
+    e = _live_engine(pos=pos)
+    with mock.patch.object(e, "cast") as cast:
+        e.transport(getattr(e, press))
+    assert cast.call_args.args == ("/m/ep13.mkv", goes_to)
 
 
 def test_receiver_error_mid_episode_is_not_treated_as_finished():

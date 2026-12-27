@@ -63,7 +63,7 @@ def test_an_episode_that_never_played_keeps_its_place(house):      # noqa: F811
     as it came up by itself, and sending it again put its place back to 0."""
     h = house
     h.left_at(C2, h.lengths[h.files[C2]])
-    h.go(("play", PHONE, C1, True), 20, ("jump", PHONE, 0.9), 12)
+    h.go(("play", PHONE, C1, True), 20, ("jump", PHONE, 0.835), 12)
     h.stuck = 1.0
     h.go(55)
     assert any("gets stuck" in line for line in h.trace)

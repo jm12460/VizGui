@@ -1215,6 +1215,9 @@ class Engine:
         secs = int(secs)
         if self.now_live and self._now_path:
             at = self.playback_position()
+            length = self.source_duration()
+            if length:                       # past its end there's nothing to convert, and
+                secs = min(secs, max(0, int(length) - 5))    # the TV waits on an empty stream
             log.info("seek %s from %ss to %ss: restarting the converted stream there",
                      "back" if secs < at else "ahead", at, secs)
             self.cast(self._now_path, secs, audio=self._audio, sub=self._sub)

@@ -110,7 +110,8 @@ def describe(status):
         "autoNext": bool(status.get("auto_next")),
         # What the target can do (AirPlay: no pause or seek); unknown = yes.
         "canPause": caps.get("pause", True) is not False,
-        "canSeek": caps.get("seek", True) is not False and not live,
+        # A converted video starts again at the new time, so its length must be known.
+        "canSeek": caps.get("seek", True) is not False and (not live or dur > 0),
         "canStop": caps.get("stop", True) is not False,
         "audioTracks": [{"index": i, "label": _track_label(t, i)} for i, t in enumerate(audio)]
         if caps.get("audio_selection", True) and len(audio) > 1 else [],
