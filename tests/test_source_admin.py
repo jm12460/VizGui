@@ -348,9 +348,11 @@ def test_whose_devices_and_screens_are(admin):
     assert not ask("device_owner", id=phone["id"], who="nobody")["ok"]
     assert not ask("device_owner", id="gone", who=bob)["ok"]
     index = next(i for i, t in enumerate(ask("setup_get")["targets"]))
-    assert ask("screen_people", index=index, people=["main", bob])["targets"][index]["people"] == f"main {bob}"
-    assert not ask("screen_people", index=index, people=[])["ok"]
-    assert not ask("screen_people", index=99, people="everyone")["ok"]
+
+    def let(people, index=index):
+        return ask("screen_people", revision=ask("setup_get")["revision"], index=index, people=people)
+    assert let(["main", bob])["targets"][index]["people"] == f"main {bob}"
+    assert not let([])["ok"] and not let("everyone", index=99)["ok"]
     said = []
     controller.engine.pair_for, controller.engine.pairing_for = said.append, lambda: bob
     assert ask("pairing_for", who=bob)["whose"] == bob and said == [bob]
@@ -360,6 +362,38 @@ def test_whose_devices_and_screens_are(admin):
     saved = ask("setup_save", revision=before["revision"], targets=before["targets"], tmdb_key="")
     assert saved["ok"], saved
     assert config.CFG["targets"][index]["people"] == f"main {bob}"
+
+
+def test_an_older_list_of_screens_isnt_saved_over_a_newer_one(admin):
+    """Settings was open on one computer while something else changed the list."""
+    from vizgui import access, profiles
+    identity, _, _, controller = admin
+    controller.targets_updated = lambda before: None
+    bob = profiles.add("Bob", first="Ann")
+
+    def ask(action, **more):
+        return source_admin.request("127.0.0.1", identity, action, **more)
+    config.CFG["targets"] = [{"type": "cast", "name": "Den TV", "addr": "192.0.2.1"}]
+    config.save_config(config.CFG)
+    open_page = ask("setup_get")
+
+    def save(page):
+        return ask("setup_save", revision=page["revision"], tmdb_key="",
+                   targets=[dict(t, name="Renamed") for t in page["targets"]])
+    assert ask("screen_people", revision=open_page["revision"], index=0, people=["main"])["ok"]
+    assert "changed" in save(open_page)["error"] and not access.may_use(0, bob)
+    assert "changed" in ask("screen_people", revision=open_page["revision"], index=0,
+                            people="everyone")["error"] and not access.may_use(0, bob)
+    open_page = ask("setup_get")
+    config.CFG["targets"].append({"type": "cast", "name": "Bedroom TV", "addr": "192.0.2.2"})
+    config.save_config(config.CFG)                           # a phone adds one
+    assert "changed" in save(open_page)["error"] and len(config.CFG["targets"]) == 2
+    newest = ask("setup_get")
+    assert controller.engine._sources_revision == newest["revision"]
+    saved = save(newest)
+    assert saved["ok"] and [t["name"] for t in config.CFG["targets"]] == ["Renamed"] * 2
+    assert not access.may_use(0, bob)
+    assert save({**newest, "revision": saved["revision"]})["ok"]     # its own save isn't a change
 
 
 def test_setup_server_vlc_option(admin):

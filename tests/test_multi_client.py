@@ -803,6 +803,33 @@ def test_hand_edited_non_digit_pin_is_not_an_empty_pin(session, tls, monkeypatch
     assert _remote(session, tls).secure_pair("pin", "secret") == {"ok": True}
 
 
+def test_a_code_pairs_one_computer_and_only_for_whom_it_was_made(session, tls, monkeypatch):
+    from vizgui import devices, profiles, securelink
+    monkeypatch.setitem(config.CFG["web"], "pin", "123456")
+    monkeypatch.setitem(config.CFG, "profiles", [{"id": "main", "name": "Ann"}, {"id": "b0b", "name": "Bob"}])
+    refused = _remote(session, tls).secure_pair("pin", "123456")
+    assert not refused["ok"] and refused["error"] == devices.WHOSE
+    session.controller.engine.pair_for("b0b")
+    pin = config.CFG["web"]["pin"]
+    pinned = securelink.opener(tls.fingerprint)
+
+    def post(**body):
+        req = urllib.request.Request(f"https://127.0.0.1:{tls.server_port}/api/secure/pair",
+                                     data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with pinned.open(req, timeout=3) as response:
+            return json.loads(response.read())
+    slower = securelink.ClientExchange("pin", pin, tls.fingerprint)
+    started = post(step="start", **slower.start())           # with the same code, not done yet
+    assert _remote(session, tls).secure_pair("pin", pin)["ok"]
+    assert [d["who"] for d in devices.listing()] == ["b0b"] and config.CFG["web"]["pin"] != pin
+    late = post(step="finish", id=started["id"], confirm=slower.finish(started))
+    assert not late["ok"] and "code changed" in late["error"]
+    assert not _remote(session, tls).secure_pair("pin", pin)["ok"]
+    assert session.controller.web_pair(pin)["used"] and len(devices.listing()) == 1
+    assert session.controller.engine.pairing_for() is None and profiles.known("b0b")
+
+
 def test_non_ascii_secrets_are_refused_not_crashed_on(session, tls, monkeypatch):
     """compare_digest raises TypeError for non-ASCII str: every check that sees
     a client-chosen value must still answer, and answer no."""

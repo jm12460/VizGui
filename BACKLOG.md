@@ -39,7 +39,8 @@ deferred if they are not worth pursuing.
   82141 (no next episode on a computer's own VLC), 81059, 81151, 81156 and
   82072 (Stop right after Play misses VLC), and to look into: 84005, 84019, 84094, 85017,
   86067, 86488 (Windows app: VLC plays on after Stop), 86470 (a place
-  goes back to the start).
+  goes back to the start), 88008, 88047, 88054, and with a private screen 88526
+  (nothing saved yet after 50 seconds on a TV that nobody has picked anymore).
 - **A place that couldn't be sent is lost** — Open (2026-12-28, evening 87084
   with a private screen). A computer that plays in its own VLC and loses its
   connection until after the video ended never tells the server where it got to:

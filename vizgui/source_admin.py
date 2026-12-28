@@ -46,11 +46,33 @@ def socket_path():
     return os.path.join(runtime, _socket_name())
 
 
+CHANGED = "Sources changed; refresh and try again"
+
+
 class SourceManager:
     """All access is serialized on the headless controller's owner thread."""
     def __init__(self, controller=None):
         self.revision = 0
         self.controller = controller
+        self._screens = None             # the list that goes with this revision
+
+    def _look_again(self):
+        """The list of screens also changes elsewhere: a phone adds a TV, or it's
+        said who can use one. An older copy of it, in a window that was open
+        meanwhile, must not be saved over that."""
+        screens = config.CFG.get("targets", [])
+        if self._screens is not None and screens != self._screens:
+            self._new_revision()
+        self._screens = copy.deepcopy(screens)
+
+    def _new_revision(self):
+        self.revision += 1
+        self._screens = copy.deepcopy(config.CFG.get("targets", []))
+        if self.controller is not None:
+            self.controller.engine._sources_revision = self.revision
+
+    def _is_newest(self, request):
+        return type(request.get("revision")) is int and request["revision"] == self.revision
 
     def handle(self, request, source=None, deadline=None, local=True):
         if not isinstance(request, dict):
@@ -60,6 +82,7 @@ class SourceManager:
         identity = server_identity.server_info()
         if request.get("server_id") != identity["id"] or request.get("instance_id") != identity["instance_id"]:
             return {"ok": False, "error": "Server connection changed"}
+        self._look_again()
         action = request.get("action")
         if action == "list":
             return {"ok": True, "sources": public_sources(config.CFG["sources"]),
@@ -135,6 +158,8 @@ class SourceManager:
                         str(request.get("id", "")), str(request.get("who") or "")):
                     return {"ok": False, "error": "That device is no longer paired"}
                 elif action == "screen_people":
+                    if not self._is_newest(request):   # (else its number may be another screen's)
+                        return {"ok": False, "error": CHANGED}
                     access.set_people(request.get("index"), request.get("people"))
             except ValueError as exc:
                 return {"ok": False, "error": str(exc)}
@@ -150,8 +175,8 @@ class SourceManager:
                     request.get("oids"), request.get("title"), request.get("year"))
             except ValueError as exc:
                 return {"ok": False, "error": str(exc)}
-        elif type(request.get("revision")) is not int or request["revision"] != self.revision:
-            return {"ok": False, "error": "Sources changed; refresh and try again"}
+        elif not self._is_newest(request):
+            return {"ok": False, "error": CHANGED}
         try:
             with open(config.CONFIG_PATH, encoding="utf-8") as f:
                 disk_config = json.load(f)
@@ -218,11 +243,9 @@ class SourceManager:
             for key in set(renamed + library.LIBRARY.keys_for(rename[0])):
                 artwork.forget(key)
             return {"ok": True, "server": identity}
-        self.revision += 1
-        if self.controller is not None:
-            self.controller.engine._sources_revision = self.revision
-            if action == "setup_save":
-                self.controller.targets_updated(previous_targets)
+        self._new_revision()
+        if self.controller is not None and action == "setup_save":
+            self.controller.targets_updated(previous_targets)
         if action == "setup_save":
             if key_changed:
                 from . import artwork

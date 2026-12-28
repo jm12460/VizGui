@@ -1,5 +1,6 @@
 """Headless mode smoke tests: no display or real Chromecast required."""
 from unittest import mock
+import pytest
 import threading
 
 
@@ -45,3 +46,27 @@ def test_server_vlc_setting_adds_a_saved_vlc_target(monkeypatch):
     assert [t["type"] for t in cfg["targets"]] == ["cast", "vlc"] and saved
     cfg["server"]["vlc"] = False
     assert not server._dev_server_vlc_enabled()
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_vlc_here_is_turned_on_and_off_by_a_restart(monkeypatch, tmp_path, on):
+    """Not right away: that would pause what plays in it."""
+    from vizgui import config, history, server
+    vlc = {"type": "vlc", "name": "VLC (server)"}
+    monkeypatch.setattr(config, "CFG", {"targets": [{"type": "cast", "addr": "192.0.2.1"}, vlc],
+                                        "server": {"vlc": on}})
+    monkeypatch.setattr(config, "save_config", lambda c: None)
+    monkeypatch.setattr(history, "CURRENT_PATH", str(tmp_path / "current_playback.json"))
+    monkeypatch.setattr(server.platforms, "has_vlc", lambda: True)
+    monkeypatch.delenv(server.DEV_SERVER_VLC_ENV, raising=False)
+    controller = server.HeadlessController()
+    try:
+        managed = controller._managed()
+        assert managed == ([0, 1] if on else [0])
+        config.CFG["server"]["vlc"] = not on
+        assert controller._managed() == managed
+        monkeypatch.setattr(controller, "call", lambda fn, *args: "picked")
+        assert controller.web_dispatch("target", {"index": 1}) == ("picked" if on else None)
+    finally:
+        controller.screens.shutdown()
+        controller.workers.shutdown(wait=False, cancel_futures=True)

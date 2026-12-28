@@ -50,6 +50,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   update. For the development version, set `VIZGUI_BRANCH=main`.
 
 ### Fixed
+- **The PIN also pairs only one computer.** For phones that was so already.
+- **Settings left open on one computer** could undo what was changed elsewhere
+  meanwhile: a TV added with a phone disappeared again. It's told to look again
+  now.
+- **Removing a TV from the list** while another one was starting could cancel
+  that and leave it on "Starting". And a TV that was removed while it played
+  went on to the next episode by itself.
+- **Continue watching** could show an old place when the same video also played
+  on another TV.
+- **Turning off "Play VLC on the server computer"** paused what played there
+  right away, not from the next start as it says.
 - **Play on "VLC on this PC" right after picking it again** could start something
   VizGui then no longer controlled, if the server was slow to answer.
 - **Covers from before the TMDB key was added** never changed: only shows and

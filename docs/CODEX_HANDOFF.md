@@ -182,6 +182,10 @@ first-visible-frame timing, or network behavior.
   `ScreenEngine` replaces what an engine that goes from screen to screen (the
   desktop app's) does when another one is picked. What they share is in
   `Common` (engine.py) and the `Book` (places.py).
+- A target's number changes when one before it is removed. To tell later
+  whether it's still the same screen, keep `engine.where()`, not `target_index`.
+  A window's list of targets has a revision (`source_admin.py`): an older one
+  isn't saved.
 - `vizgui/profiles.py`: the people who watch. Each has a history file of their
   own (`history-<id>.json`; the first person's stays `history.json`). Anything
   that reads or saves a place takes `who`.
@@ -191,8 +195,9 @@ first-visible-frame timing, or network behavior.
   `who`, `sure` and `locked` in every command from the device's own key, over
   whatever the request said, and `web_do` starts with `kept_from`; what a
   device may see goes through `access.shown`. With one person all of it is off.
-  A new way to reach another screen has to ask `access.may_use` too. The
-  classic window can't say whose a new phone is: that's in the current one.
+  A new way to reach another screen has to ask `access.may_use` too, and so
+  does anything that belongs to a TV but works from elsewhere: its remote stays
+  with VLC (`tv_index`), a scan finds it (`access.hides`). The classic window can't say whose a new phone is: that's in the current one.
 - `vizgui/places.py`: whose place in a file counts, explained in
   [WHOSE_PLACE.md](WHOSE_PLACE.md).
 - `vizgui/playback/`: target adapters, media probes, seekable preparation, and

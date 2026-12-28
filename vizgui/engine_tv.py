@@ -2,7 +2,7 @@
 Part of ``Engine`` (engine.py)."""
 import time
 
-from . import tvremote
+from . import config, tvremote
 from .paths import log
 from .playback import PlaybackTarget
 from .smartcast import KEYS, sc_key, sc_status
@@ -22,6 +22,11 @@ class TvRemote:
         if not self._target_has_volume():
             return False
         return self.target != "cast" or not self.has_tv_keys()
+
+    def tv_index(self):
+        """Whose remote the keys are: that TV's place in the list, or None."""
+        return next((i for i, t in enumerate(config.CFG.get("targets", [])) if t.get("type") == "cast"
+                     and self.tv.get("addr") and t.get("addr") == self.tv["addr"]), None)
 
     def _tv_remote(self):
         """The paired remote of a TV that isn't a Vizio, or None."""

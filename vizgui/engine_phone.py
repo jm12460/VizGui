@@ -1,6 +1,7 @@
 """What phones and connected desktops ask of the engine: pairing, the status
 they show, and their commands. Part of ``Engine`` (engine.py), which holds the
 state it works on; no Qt, no widgets."""
+import hashlib
 import os
 import secrets
 import time
@@ -62,9 +63,7 @@ class PhoneCommands:
         with devices.locked():
             updated = deepcopy(config.CFG)
             web = updated.setdefault("web", {})
-            old = web.get("pin")
-            while web.get("pin") == old:
-                web["pin"] = f"{secrets.randbelow(1000000):06d}"
+            web["pin"] = self._other_pin(str(web.get("pin", "")))
             save_config(updated)
             config.CFG = updated
             self._pin_for = (web["pin"], who)
@@ -73,7 +72,41 @@ class PhoneCommands:
     def web_pair(self, pin, name="Phone"):
         """Validate a pairing PIN and give this device its own token.
         Repeated wrong PINs make the next try wait (see attempts.py)."""
-        want = str(config.CFG.get("web", {}).get("pin", ""))
+        with devices.locked():           # one at a time: a PIN pairs one device
+            before = self._pin()
+            answer = self._pair(pin, name)
+            used = self._pin() != before
+        if used:
+            self._changed()
+        return answer
+
+    @staticmethod
+    def _pin():
+        return str((config.CFG.get("web") or {}).get("pin", ""))
+
+    @staticmethod
+    def _other_pin(pin):
+        new = pin
+        while new == pin:
+            new = f"{secrets.randbelow(1000000):06d}"
+        return new
+
+    def pair_desktop(self, name, pin):
+        """A computer proved over the encrypted port that it knows ``pin``: its
+        own key. That uses the PIN up, like a phone does."""
+        with devices.locked():
+            owner = self.pairing_for()
+            if self._pin() != pin:
+                raise devices.CodeChanged
+            if owner is None:
+                raise ValueError(devices.WHOSE)
+            token = devices.issue(name, "desktop", pin=self._other_pin(pin), who=owner)
+            self._used_pin = pin
+        self._changed()
+        return token
+
+    def _pair(self, pin, name):
+        want = self._pin()
         used = self._used_pin
         if pin and used and same_secret(pin, used) and str(pin) != want:
             # A stale QR or PIN, not a guess: say so without counting a try.
@@ -92,9 +125,7 @@ class PhoneCommands:
         # first so encrypted pairings in progress with it can't finish.
         devices.revoke("pin")
         self._used_pin = want
-        new = want
-        while new == want:
-            new = f"{secrets.randbelow(1000000):06d}"
+        new = self._other_pin(want)
         try:
             # One save holds the new device AND the new PIN (devices.issue).
             token = devices.issue(name, pin=new, who=owner)
@@ -104,10 +135,8 @@ class PhoneCommands:
             log.warning("pairing not saved; no token issued: %s", exc)
             with devices.locked():
                 config.CFG.setdefault("web", {})["pin"] = new
-            self._changed()
             return {"ok": False, "error": "Could not save the pairing. Check the "
                     "server's free disk space, then pair with the new PIN."}
-        self._changed()
         return {"ok": True, "token": token}
 
     def web_history(self, who=history.FIRST):
@@ -115,19 +144,22 @@ class PhoneCommands:
         screen it's marked "playing": lists leave it out, but playing it again
         asks first."""
         playing = self._playing_for(who)
+        here = self._now_path if self._np_playing and who == self.places.who else None
 
         def by_now(it):
             path = it.get("path")
-            if path not in playing:
-                return it
-            here = {"playing": True} if path == self._now_path else {}
-            return dict(it, pos=playing[path], finished=False, **here)
+            if path in playing:
+                it = dict(it, pos=playing[path], finished=False)
+            return dict(it, playing=True) if path and path == here else it
         return [by_now(it) for it in history.watch_recent(who=who)]
 
     def _playing_for(self, who):
-        """{file: its place by now} of what plays for ``who``."""
-        return ({self._now_path: self.playback_position()}
-                if self._now_path and self._np_playing and who == self.places.who else {})
+        """{file: its place by now} of what plays for ``who``, unless they got
+        further with it on another screen or computer since."""
+        path = self._now_path
+        return ({path: self.playback_position()}
+                if path and self._np_playing and who == self.places.who
+                and self.places.owner(path) in (None, self.places.writer) else {})
 
     REMOTE_PLAY_TTL = 60      # a desktop that stopped reporting this long ago isn't playing
     REMOTE_PLAY_KEEP = 600    # how long a player's last report is remembered (order check)
@@ -172,8 +204,9 @@ class PhoneCommands:
         # file it wasn't on before) makes it the one whose place counts.
         session = p.get("session")
         session = session if type(session) is int and session >= 0 else None
-        writer = (places.name("player", player, session or 0, profiles.resolve(p.get("who")))
-                  if player else key)
+        writer = places.name("player", player or "older-" + hashlib.sha256(
+            path.encode("utf-8", "surrogatepass")).hexdigest()[:16], session or 0,
+            profiles.resolve(p.get("who")))
         if self.places.new_start(key, path, session):
             self.places.played_for.pop(player, None)
             self.places.claim(path, writer)
@@ -314,6 +347,7 @@ class PhoneCommands:
                             and not self._casting and not self._cast_observer() else None),
             "tv": self._tv_text if self.has_tv_keys() else "",
             "tv_keys": self.has_tv_keys(),
+            "tv_index": self.tv_index() if self.has_tv_keys() else None,
             "tv_problem": self._tv_text.startswith("TV: ") and self.has_tv_keys(),
             "remote_playing": self.remote_playing(),
             "screens": self.screens_playing(),
@@ -323,6 +357,7 @@ class PhoneCommands:
             "started_by": list(self._started_by),
             "tvs_at": self.server_label() if self.playback_role == "observer" else "",
             "volume": self.has_tv_keys() or self.volume_via_target(),
+            "volume_here": self.volume_via_target(),         # (without the TV's remote)
             # source_dur: the file's own length. A live (converted) stream's
             # receiver reports only what it has buffered as "dur".
             # name: the title people read ("King of the Hill · S5 E5"), not the file's.
@@ -442,6 +477,11 @@ class PhoneCommands:
     def kept_from(self, kind, p):
         """A refusal when the screen isn't for whoever asks (access.py)."""
         who, sure = profiles.resolve(p.get("who")), p.get("sure") is not False
+        if kind == "addcast":
+            tv = {"addr": p.get("addr")}
+            if access.hides(tv, who, sure) or access.hides(
+                    chromecast.discovered(tv["addr"]) or tv, who, sure):
+                return {"ok": False, "error": access.PRIVATE}
         if kind in self.ANY_SCREEN or kind.startswith("profile_"):
             return None
         if kind == "target":
@@ -454,6 +494,9 @@ class PhoneCommands:
         if kind == "take" and not access.may_use(p.get("index"), who, sure):
             return {"ok": False, "error": access.PRIVATE}
         if access.may_use(self.target_index, who, sure):
+            if (kind == "key" and not access.may_use(self.tv_index(), who, sure)
+                    and not (p.get("cmd") in self.VOLUME_KEYS and self.volume_via_target())):
+                return {"ok": False, "error": access.PRIVATE}
             return None
         if kind != "target":
             return {"ok": False, "error": "Pick a screen first"}

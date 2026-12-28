@@ -248,17 +248,23 @@ class SetupModel(QObject):
             self._say("Choose someone else first, or everyone")
             return
         if self._backend.mode == "connected":
+            if self._server is None:
+                self._say("The server's settings aren't loaded yet")
+                return
+
             def saved(result):
                 result = result if isinstance(result, dict) else {}
                 self._busy = False
                 if result.get("ok") is not True:
-                    self._say("The server didn't save it: " + str(result.get("error", "no answer")))
+                    error = "The server didn't save it: " + str(result.get("error", "no answer"))
+                    self._say(error)
+                    self.load(lambda: self._say(error))     # what the server really has
                     return
                 self._backend.refresh()
                 self.load()                              # (its settings are at a new revision)
             self._busy = True
             self._say("Saving to the server…")
-            self._server_call("screen_people", saved, index=index, people=said)
+            self._server_call("screen_people", saved, revision=self._server[1], index=index, people=said)
             return
         from .. import config
         try:

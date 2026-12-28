@@ -28,6 +28,10 @@ _lock = threading.RLock()
 _generations = {"pin": 0, "admin": 0}
 
 
+class CodeChanged(Exception):
+    """The PIN was used up, or replaced, while a device was pairing with it."""
+
+
 def locked():
     """Hold while replacing credentials in config.CFG (copy, save, swap), so a
     pairing finishing on another thread can't save an older copy over them."""

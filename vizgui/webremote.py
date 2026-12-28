@@ -198,9 +198,10 @@ class _WebHandler(BaseHTTPRequestHandler):
             q = urllib.parse.parse_qs(u.query)
             return self._json(web_search(int(q.get("src", ["0"])[0]), q.get("q", [""])[0]))
         if u.path == "/api/scan":
-            scan = discover_cast_devices()
+            scan, who = discover_cast_devices(), self._who()
             # error/message say why nothing came back (not installed, timed out...)
-            return self._json({"ok": True, **scan})
+            return self._json({"ok": True, **scan, "devices": [
+                d for d in scan.get("devices") or [] if not access.hides(d, who, self.asking["sure"])]})
         if u.path == "/api/library":
             q = urllib.parse.parse_qs(u.query)
             return self._json(web_library(q.get("refresh", ["0"])[0] == "1", self._who()))
@@ -373,6 +374,8 @@ class _WebHandler(BaseHTTPRequestHandler):
             if callable(secret):          # a token made for this device
                 try:
                     secret = issued = secret(str(body.get("name") or "Desktop"))
+                except devices.CodeChanged:
+                    return self._json(revoked)
                 except Exception:
                     return self._json({"ok": False, "error": "Could not save the pairing"})
             found = pairing(kind)
@@ -454,7 +457,7 @@ class _WebHandler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _link_good(entry):
-        return not entry[2] or devices.authorized(entry[2])
+        return not entry[2] or access.asker(entry[2], here=False) is not None
 
     def _media(self, ticket, head=False):
         with self.server.media_lock:

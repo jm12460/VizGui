@@ -57,11 +57,12 @@ def _configure_dev_server_targets():
             log.warning("Could not save the server VLC target")
 
 
-def _server_managed_target(target, adapter):
-    """Honor declared capabilities; keep legacy Cast adapters server-manageable."""
+def _server_managed_target(target, adapter, vlc=None):
+    """Honor declared capabilities; keep legacy Cast adapters server-manageable.
+    ``vlc``: whether VLC here was on when the server started."""
     is_vlc_adapter = adapter is VlcTarget or isinstance(adapter, VlcTarget)
     if target.get("type") == "vlc":
-        return _dev_server_vlc_enabled() and is_vlc_adapter
+        return (_dev_server_vlc_enabled() if vlc is None else vlc) and is_vlc_adapter
     caps = getattr(adapter, "capabilities", None)
     if not isinstance(caps, TargetCapabilities):
         return target.get("type") == "cast"
@@ -92,6 +93,7 @@ class HeadlessController:
 
     def __init__(self):
         _configure_dev_server_targets()
+        self.vlc_on = _dev_server_vlc_enabled()  # turned on or off since: from the next start
         self.events = queue.Queue()
         self.stop_event = threading.Event()
         self.workers = Workers()
@@ -121,14 +123,14 @@ class HeadlessController:
                               run_async=lambda fn, done=None: self._run_on(worker, fn, done))
         engine.headless = True
         vlc = engine.targets.get("vlc")
-        if _dev_server_vlc_enabled() and isinstance(vlc, VlcTarget):
+        if self.vlc_on and isinstance(vlc, VlcTarget):
             vlc.capabilities = replace(vlc.capabilities, server_owned_session=True)
         return engine
 
     def _managed(self):
         """The targets this server can play on."""
         return [i for i, target in enumerate(config.CFG.get("targets", []))
-                if _server_managed_target(target, TARGET_FACTORIES.get(target.get("type")))]
+                if _server_managed_target(target, TARGET_FACTORIES.get(target.get("type")), self.vlc_on)]
 
     def on_status(self, message):
         log.info("headless: %s", message)
@@ -168,7 +170,7 @@ class HeadlessController:
         if kind == "pin":
             # Each desktop gets its own token, made only when pairing succeeds.
             code, limiter = web.get("pin"), self.engine._pair_attempts
-            secret = lambda name: self.call(self._issue, name)
+            secret = lambda name: self.call(self.engine.pair_desktop, name, str(code))
         elif kind == "admin":
             code, secret, limiter = (web.get("admin_code"), web.get("admin_token"),
                                      self._admin_attempts)
@@ -181,12 +183,6 @@ class HeadlessController:
     def pairing_refused(self, kind):
         """Why nothing can pair with the PIN right now, or ""."""
         return devices.WHOSE if kind == "pin" and self.engine.pairing_for() is None else ""
-
-    def _issue(self, name):
-        owner = self.engine.pairing_for()
-        if owner is None:
-            raise ValueError(devices.WHOSE)
-        return devices.issue(name, "desktop", who=owner)
 
     def reset_admin_lockout(self):
         self._admin_attempts.reset()
@@ -216,7 +212,7 @@ class HeadlessController:
                 idx = int(payload.get("index", -1))
                 target = config.CFG.get("targets", [])[idx]
                 adapter = self.engine.targets.get(target.get("type"))
-                if idx < 0 or not _server_managed_target(target, adapter):
+                if idx < 0 or not _server_managed_target(target, adapter, self.vlc_on):
                     return
             except (ValueError, TypeError, IndexError):
                 return

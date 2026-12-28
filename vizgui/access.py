@@ -79,6 +79,16 @@ def may_use(index, who, sure=True):
     return type(index) is int and (not 0 <= index < len(targets) or open_to(targets[index], who, sure))
 
 
+def hides(tv, who, sure=True):
+    """Whether this Cast device, found on the network, is a screen that isn't
+    for them: the one at its address, or the same TV at a new address."""
+    def number(device):
+        return str(device.get("uuid") or "").replace("-", "").lower()
+    return any(t.get("type") == "cast" and not open_to(t, who, sure)
+               and (t.get("addr") == tv.get("addr") or number(tv) and number(t) == number(tv))
+               for t in config.CFG.get("targets", []))
+
+
 def set_people(index, who):
     """``who``: "everyone", or a list of ids."""
     if who != EVERYONE:
@@ -105,6 +115,12 @@ def shown(status, who, asking):
     hidden = {t["i"] for t in status.get("targets") or [] if not may_use(t["i"], who, asking["sure"])}
     if not hidden:
         return out
+    if status.get("tv_index") in hidden:         # (VLC has the remote of the TV before it)
+        out.update(tv="", tv_keys=False, tv_problem=False, volume=status.get("volume_here", False))
+    if (status.get("taken") or {}).get("i") in hidden:
+        out["taken"] = None
+    if status.get("handoff") and not asking["sure"]:       # (it may have been on one of these)
+        out["handoff"] = {**status["handoff"], "on": ""}
     out["targets"] = [t if t["i"] not in hidden else {
         "i": t["i"], "name": "Private screen", "type": "", "addr": "", "note": PRIVATE,
         "selectable": False, "hidden": True} for t in status["targets"]]
@@ -114,7 +130,7 @@ def shown(status, who, asking):
     if status.get("target_index") in hidden:     # picked on a device that does get to it
         out.update({key: None for key in ("playback_request", "interrupted", "handoff")},
                    target_index=-1, chapters=[], tv="", tv_keys=False, tv_problem=False, volume=False,
-                   other_sender=None, still_playing="", started_by=[],
+                   other_sender=None, still_playing="", started_by=[], receiver_unreachable=False,
                    audio={"tracks": [], "current": None}, subs={"tracks": [], "current": None},
                    now={"title": "", "name": "", "path": "", "pos": 0, "dur": 0, "state": "",
                         "live": False, "source_dur": 0, "who": ""})

@@ -45,6 +45,14 @@ class ScreenEngine(Engine):
     def _played_since(self, writer):
         return self.places.turns.get(whose(writer), 0)
 
+    def where(self):
+        """Always on the same one: its number changes with the list, when a
+        screen before it is removed."""
+        return self.places.key
+
+    def on_ended(self, allow_auto_next=True, finished=True):
+        super().on_ended(allow_auto_next and self.target_index >= 0, finished)   # (-1: removed)
+
     @property
     def in_use(self):
         """Something plays here, starts, or waits to be played on."""
@@ -152,7 +160,9 @@ class ScreenEngine(Engine):
 
     def _arrive(self, p):
         player, vlc = self._player_id(p), self.screens.vlc
-        if vlc is None or vlc is self or not vlc._now_path or player not in vlc._started_by:
+        if (vlc is None or vlc is self or not vlc._now_path or player not in vlc._started_by
+                or not access.may_use(vlc.target_index, profiles.resolve(p.get("who")),
+                                      p.get("sure") is not False)):
             return super()._arrive(p)
         answer = Engine._arrive(vlc, p)          # played on there by hand
         if "last" in answer:
@@ -278,6 +288,9 @@ class Screens:
                     engine.use_tv(targets[i])
                 elif engine.target == "airplay":
                     engine.active.configure(targets[i])
+            if engine.target != "cast" and engine.tv:      # whose remote it has
+                engine.use_tv(next((t for t in targets if t.get("type") == "cast"
+                                    and t.get("addr") == engine.tv.get("addr")), {}))
         for who, engine in list(self._picked.items()) if managed else ():
             if engine.target_index not in managed:
                 self._go(engine, (self._open_to(who) or managed)[0], who)

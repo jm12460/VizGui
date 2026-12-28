@@ -31,7 +31,7 @@ import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from . import config
+from . import access, config
 from . import cast_compatibility
 from . import history
 from . import probe
@@ -106,7 +106,7 @@ class _Launch:
     generation: int
     active: object
     kind: str
-    target_index: int
+    where: object                   # the screen (Engine.where)
     target: dict
     probe_result: dict = None
 
@@ -398,6 +398,10 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._changed()
         self.poll_cast()
 
+    def where(self):
+        """The screen it's on, to tell later whether another one was picked."""
+        return self.target_index
+
     def start_on(self, indexes):
         """The server starts on the screen it was on last, if that's still one
         of ``indexes``: what plays there is followed again. Else the first."""
@@ -545,7 +549,9 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         out, player = {"ok": True}, self._player_id(p)
         if not player or self.playback_role == "observer":
             return out
-        ours = bool(self._now_path) and player in self._started_by
+        who = profiles.resolve(p.get("who"))
+        ours = (bool(self._now_path) and player in self._started_by
+                and access.may_use(self.target_index, who, p.get("sure") is not False))
         opening = self._is_starting()
         pause = getattr(self.active, "pause_only", None)
         if (ours and self.target == "vlc" and pause is not None
@@ -563,11 +569,10 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             self._run(pause, lambda _: self.poll_cast())
             self._changed()
         last = self.places.played_for.get(player)
-        if last:
+        if last and (ours or self.places.owner(last, who)):      # (else it was for someone else)
             out["last"] = {"path": last, "there": ours}
         path = p.get("path")
         if isinstance(path, str) and path and web_path_ok(path):
-            who = profiles.resolve(p.get("who"))
             newest = history.place(path, who)
             if newest is not None:
                 owner = self.places.owner(path, who) or ""
@@ -1012,7 +1017,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         launch = _Launch(path, items, resume, audio, sub, compatibility=_compatibility,
                          force_original=_force_original, stuck=_stuck, request_id=request_id,
                          generation=generation, active=self.active, kind=self.target,
-                         target_index=self.target_index, target=target)
+                         where=self.where(), target=target)
         self._run(lambda: self._launch(launch), lambda res: self._launched(launch, res))
         if getattr(launch.active, "supports_compatibility_learning", False) is not True:
             self._run(lambda: probe.probe(path),
@@ -1089,7 +1094,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         return (self._playback_request["id"] == launch.request_id
                 and self._launch_generation == launch.generation
                 and self._playback_request["state"] == "starting"
-                and self.active is launch.active and self.target_index == launch.target_index)
+                and self.active is launch.active and self.where() == launch.where)
 
     def _launch(self, launch):
         """Start it on the TV or in VLC. Blocking: runs on a worker thread."""
@@ -1144,7 +1149,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
     def _launched(self, launch, res):
         """``res`` is "playing", or what went wrong."""
         if not self._is_current(launch):
-            if self.target_index != launch.target_index or self._left_launching(launch):
+            if self.where() != launch.where or self._left_launching(launch):
                 # Its stream, unless a newer start has replaced that by now.
                 handle = (res.get("handle") if isinstance(res, dict) else None) or (
                     getattr(launch.active, "handle", None)
@@ -1350,6 +1355,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._user_stopped = True
         self.remember()
         player, index, launch = self.active, self.target_index, self._launch_generation
+        where = self.where()
         if self.target == "vlc":
             self.now_title = None
             self._np_state, self._np_playing = "", False
@@ -1362,7 +1368,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         tv = dict(targets[index]) if 0 <= index < len(targets) else {}
 
         def job():
-            if self.target_index != index and hasattr(player, "end_start"):
+            if self.where() != where and hasattr(player, "end_start"):
                 return player.end_start(tv, handle)      # that TV, not the one picked since
             if self._launch_generation != launch and (
                     self._playback_request or {}).get("state") != "failed":
@@ -1432,8 +1438,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._press(fn)
 
     def _press(self, fn):
-        index = self.target_index            # not for a screen picked since
-        self._run(lambda: fn() if self.target_index == index else None,
+        where = self.where()                 # not for a screen picked since
+        self._run(lambda: fn() if self.where() == where else None,
                   lambda _: self.poll_cast())
 
     def _play_parked(self, fn):
@@ -1602,7 +1608,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
                     and self._receiver_confirmed_position is not None):
                 self._network_recovery = {"content_id": self._receiver_content_id,
                                           "path": self._now_path,
-                                          "target": self.target_index,
+                                          "where": self.where(),
                                           "generation": self._poll_generation,
                                           "minimum": self._receiver_confirmed_position,
                                           "buffering_since": None}
@@ -1690,7 +1696,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         if recovery:
             if (st.get("idle") or st.get("content_id") != recovery["content_id"]
                     or self._now_path != recovery["path"]
-                    or self.target_index != recovery["target"]
+                    or self.where() != recovery["where"]
                     or self._poll_generation != recovery["generation"]
                     or st.get("state") != "BUFFERING"):
                 log.info("Cast network recovery cancelled: receiver state=%s, same content=%s, idle=%s",

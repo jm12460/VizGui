@@ -233,6 +233,8 @@ A computer connected to the server and a phone.
       TVs → Who can use it: it's in the list a moment later. Take them off
       while they play there: it pauses, their place is saved, and they're on
       another screen.
+- [ ] With a paired TV remote: make that TV private, pick it, then the server's
+      VLC. The second person, on the same VLC, has no TV remote; you do.
 - [ ] Say that the phone is for anyone, in the list of paired devices: it asks
       who's watching, and the server's VLC is gone from its list.
 - [ ] Remove the second person: their history is gone, the first one's isn't,

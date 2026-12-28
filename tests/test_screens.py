@@ -769,6 +769,79 @@ def test_a_target_thats_removed_plays_to_its_end_and_is_let_go(episodes):
     assert s.screens.engines == [s.screens.on(0)] and place(episodes[2]) == 600
 
 
+def without_the_den(s):
+    """It's removed in Setup, so the others move up."""
+    before, config.CFG["targets"] = config.CFG["targets"], [BED, VLC]
+    s.screens.targets_updated(before, [0, 1])
+
+
+@pytest.mark.parametrize("sent", [False, True])
+def test_a_start_goes_on_when_a_screen_before_it_is_removed(episodes, sent):
+    s = Server()
+    s.do("target", index=1)
+    s.do("cast", settle=False, path=episodes[2], resume=0)
+    bed = s.screens.on(1)
+    if sent:
+        fn, done = s.jobs[bed].pop(0)
+        res = fn()
+    without_the_den(s)
+    if sent:
+        done(res)
+    s.poll()
+    assert bed.target_index == 0 and not bed._casting and len(s.told("start")) == 1
+    assert s.status()["now"]["state"] == "PLAYING" and not s.told("stop_left")
+
+
+def test_a_press_and_a_recovery_go_on_when_a_screen_before_it_is_removed(episodes):
+    s = Server()
+    s.play(1, episodes[2])
+    bed = s.screens.on(1)
+    pressed = []
+    bed._press(lambda: pressed.append("pause"))
+    bed._network_recovery = {"content_id": s.tv(1).says["content_id"], "path": episodes[2],
+                             "where": bed.where(), "generation": bed._poll_generation,
+                             "minimum": 5, "buffering_since": None}
+    without_the_den(s)
+    bed._watch_recovery({"state": "BUFFERING", "content_id": s.tv(0).says["content_id"]})
+    assert bed._network_recovery["buffering_since"] is not None
+    s.settle()
+    assert pressed == ["pause"]
+
+
+def test_a_tv_thats_removed_doesnt_go_on_to_the_next_episode(episodes):
+    s = Server()
+    s.play(1, episodes[1])
+    s.tv(1).plays(episodes[1], 1290)
+    s.poll()
+    tv = s.tv(1)
+    before, config.CFG["targets"] = config.CFG["targets"], [DEN, VLC]
+    s.screens.targets_updated(before, [0, 1])
+    s.settle()
+    tv.says = {"idle": True, "busy": False}
+    for _ in range(4):
+        s.poll()
+    assert len(s.told("start")) == 1 and s.screens.engines == [s.screens.on(0)]
+    assert history.load()[episodes[1]]["finished"]
+
+
+def test_the_place_shown_is_where_they_got_to_last_not_what_another_tv_plays_on_with(episodes):
+    s = Server()
+    s.play(0, episodes[0])
+    s.tv(0).plays(episodes[0], 100)
+    s.poll()
+    s.play(1, episodes[0])                                   # the same one, further on
+    s.tv(1).plays(episodes[0], 900)
+    s.poll()
+    s.do("transport", action="stop")
+    s.tv(0).says["pos"] = 130
+    s.poll()
+    shown = next(it for it in s.screens.of().web_history() if it["path"] == episodes[0])
+    assert shown["pos"] == place(episodes[0]) == 900 and not shown.get("playing")
+    s.do("target", index=0)                                  # it's still what plays on this one
+    shown = next(it for it in s.screens.of().web_history() if it["path"] == episodes[0])
+    assert shown["pos"] == 900 and shown["playing"]
+
+
 def test_the_tv_remote_stays_the_last_tvs_while_vlc_plays(episodes):
     config.CFG["targets"] = [DEN, dict(BED, smartcast_host="192.0.2.2"), VLC]
     s = Server()

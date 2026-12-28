@@ -1,6 +1,7 @@
 """Whose each paired device is, and who gets to which screen (access.py), asked
 the way a phone does: over HTTP, also by one that lies about who it is."""
 import json
+import threading
 import urllib.error
 import urllib.request
 from types import SimpleNamespace
@@ -252,7 +253,137 @@ def test_what_a_computer_plays_by_itself_has_no_title_for_others(home, episodes)
     assert playing and playing["title"] == ""
 
 
+def test_an_older_computer_of_his_doesnt_write_in_her_history(home, episodes):  # noqa: F811
+    """(VizGui before 0.10 doesn't say which computer it is.)"""
+    for player in ({}, {"player": ""}, {"player": "not / one"}):
+        assert home.ask("bob", "progress", path=episodes[3], pos=500, dur=1300, playing=True, **player)["ok"]
+    assert place(episodes[3], "b0b") == 500 and place(episodes[3]) is None
+    home.ask("ann", "progress", path=episodes[3], pos=200, dur=1300, playing=True)
+    home.ask("bob", "progress", path=episodes[3], pos=560, dur=1300, playing=True)
+    assert place(episodes[3]) == 200 and place(episodes[3], "b0b") == 560
+
+
+@pytest.fixture
+def pressed(monkeypatch):
+    """The keys that a TV's own remote (Vizio's) was sent."""
+    from vizgui import engine_tv
+    sent = []
+    monkeypatch.setattr(engine_tv, "sc_key", lambda tv, *key: sent.append(tv["name"]) or {})
+    return sent
+
+
+def test_the_remote_of_a_private_tv_isnt_shared_along_with_vlc(home, pressed):
+    config.CFG["targets"] = [dict(DEN, smartcast_host="192.0.2.1", people="main"), BED,
+                             dict(VLC, people="everyone")]
+    home.ask("ann", "target", index=0)
+    home.ask("ann", "target", index=2)                       # the remote stays the last TV's
+    home.ask("bob", "target", index=2)
+    hers, his = home.ask("ann"), home.ask("bob")
+    assert hers["tv_keys"] and hers["volume"]
+    assert not his["tv_keys"] and his["tv"] == "" and not his["tv_problem"]
+    assert his["volume"] == home.s.screens.on(2).volume_via_target()
+    for cmd in ("power", "input", "up"):
+        assert home.ask("bob", "key", cmd=cmd)["error"] == access.PRIVATE
+    home.s.settle()
+    assert not pressed
+    assert home.ask("ann", "key", cmd="power")["ok"] and pressed == ["Den TV"]
+    before, config.CFG["targets"] = config.CFG["targets"], config.CFG["targets"][1:]
+    home.s.screens.targets_updated(before, [0, 1])           # that TV is removed: so is its remote
+    assert not home.ask("bob")["tv_keys"] and not home.ask("ann")["tv_keys"]
+
+
+def test_a_private_tv_isnt_found_or_added_by_others(home, monkeypatch):
+    from vizgui import chromecast
+    config.CFG["targets"][1] = dict(BED, uuid="AB-12", people="main")
+    den, bed, new = ({"name": n, "addr": f"192.0.2.{i}", "cast_port": "8009", "uuid": u}
+                     for n, i, u in (("Den TV", 1, ""), ("Bedroom TV", 2, "ab12"), ("Attic TV", 5, "cd34")))
+    moved = dict(bed, addr="192.0.2.77")                     # it got a new address
+    scan = [den, bed, moved, new]
+    monkeypatch.setattr(webremote, "discover_cast_devices", lambda: {"devices": list(scan), "error": None})
+    monkeypatch.setattr(chromecast, "discovered", lambda addr: next((d for d in scan if d["addr"] == addr), None))
+    for device, says in (("bob", None), ("tablet", "main")):
+        found = home.ask(device, url="/api/scan", says=says)["devices"]
+        assert [d["name"] for d in found] == ["Den TV", "Attic TV"]
+        for tv in (bed, moved):
+            assert home.ask(device, "addcast", says=says, addr=tv["addr"])["error"] == access.PRIVATE
+    assert len(config.CFG["targets"]) == 3 and home.ask("bob")["target_index"] == 0
+    assert len(home.ask("ann", url="/api/scan")["devices"]) == 4
+    assert home.ask("ann", "addcast", addr=bed["addr"])["ok"] and home.ask("ann")["target_index"] == 1
+    assert home.ask("bob", "addcast", addr=new["addr"])["ok"] and len(config.CFG["targets"]) == 4
+
+
+def test_what_was_taken_over_on_a_private_screen_isnt_told_to_others(home, episodes):  # noqa: F811
+    eve = profiles.add("Eve")
+    home.tokens["eve"] = devices.issue("Eve's phone", who=eve)
+    access.set_people(0, ["main", eve])
+    home.ask("ann", "target", index=0)
+    home.ask("ann", "cast", path=episodes[0])
+    home.s.tv(0).plays(episodes[0], 300)
+    home.s.poll()
+    home.ask("eve", "target", index=0)
+    assert home.ask("eve", "cast", path=episodes[1], take_over=True)["ok"]
+    assert home.ask("ann")["taken"]["by"] == eve
+    assert home.ask("tablet", says="main")["taken"] is None
+    home.ask("ann", "target", index=1)                       # she's offered it on the next one
+    home.ask("ann", "target", index=1, left={"path": episodes[0], "pos": 300})
+    offers = [home.ask(d, says="main")["handoff"] for d in ("ann", "tablet")]
+    assert all(o["path"] == episodes[0] for o in offers) and offers[1]["on"] == ""
+
+
+def test_his_computer_doesnt_pause_a_vlc_he_no_longer_gets_to(home, episodes):  # noqa: F811
+    access.set_people(2, "everyone")
+    home.ask("ann", "target", index=2)
+    home.ask("ann", "cast", path=episodes[0], player="annspc")
+    home.s.server_vlc.plays(episodes[0], 300)
+    home.s.poll()
+    home.ask("bob", "target", index=2)
+    assert home.ask("bob")["started_by"] == ["annspc"]
+    access.set_people(2, ["main"])
+    for picked in (0, None):                                 # also when he has no other screen
+        if picked is None:
+            access.set_people(0, ["main"])
+            access.set_people(1, ["main"])
+        answer = home.ask("bob", "arrive", player="annspc")
+        assert answer["ok"] and "last" not in answer
+    assert not home.s.told("pause") and home.s.screens.on(2)._np_playing
+    assert home.ask("ann", "arrive", player="annspc")["last"]["path"] == episodes[0]
+    home.s.settle()
+    assert home.s.told("pause")
+
+
+def test_a_video_link_ends_with_the_key_that_asked_for_it(home):
+    """An old phone's, once there's a second person. This computer's has none."""
+    good = webremote._WebHandler._link_good
+    assert good(("a.mkv", 0, "")) and good(("a.mkv", 0, home.tokens["bob"]))
+    assert not good(("a.mkv", 0, SHARED)) and not good(("a.mkv", 0, "made up"))
+    config.CFG["profiles"] = []
+    assert good(("a.mkv", 0, SHARED))
+
+
 # ── pairing ────────────────────────────────────────────────────────────────
+
+def test_two_at_once_dont_both_get_in_with_one_code(home, monkeypatch):
+    """The app by itself answers phones on several threads."""
+    engine = home.s.screens.of()
+    engine.pair_for("b0b")
+    pin, both = config.CFG["web"]["pin"], threading.Barrier(2)
+    issue = devices.issue
+
+    def slow(*args, **more):
+        try:
+            both.wait(0.3)
+        except threading.BrokenBarrierError:
+            pass
+        return issue(*args, **more)
+    monkeypatch.setattr(devices, "issue", slow)
+    answers = []
+    threads = [threading.Thread(target=lambda: answers.append(engine.web_pair(pin))) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(a["ok"] for a in answers) == [False, True] and len(devices.listing()) == 4
+
 
 def test_pairing_waits_until_its_said_whose_it_is(home):
     engine = home.s.screens.of()

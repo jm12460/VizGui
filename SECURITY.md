@@ -25,6 +25,10 @@ Knowing the design helps tell a bug from intended behaviour:
 - VizGui runs on a trusted home network. The phone remote page is plain HTTP
   on the local network. Phones pair with a one-time PIN or QR code, and paired
   phones can only control playback.
+- With more than one person, a paired device belongs to someone or to anyone,
+  and a screen can be only for some people. The server decides that by the
+  device's own key, never by what it says. A device for anyone can still show
+  the history of whoever is picked on it.
 - Desktops on other computers use an encrypted, certificate-pinned link, and
   the pairing PIN and admin code never cross the network
   ([how pairing works](docs/PAKE_DECISION.md)).

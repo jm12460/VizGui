@@ -415,7 +415,8 @@ def test_connected_asks_the_server_whom_a_screen_is_for():
     backend.statusChanged.emit(PEOPLE)
     model.setWho(0, "b0b")
     assert state["asked"]["people"] == ["main", "b0b"] and model.targets[0]["people"] == ["main", "b0b"]
-    state["ok"] = False
+    assert state["asked"]["revision"] == 3
+    state["ok"], state["people"] = False, "main b0b"
     model.setWho(0, "main")
     assert "Choose at least one person" in model.status and not model.busy
     assert model.targets[0]["people"] == ["main", "b0b"]

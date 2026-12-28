@@ -51,7 +51,7 @@ class FormatFallback:
                 return False
         self._pending_format_fallback = {
             "request_id": (self._playback_request or {}).get("id"),
-            "target_index": self.target_index,
+            "where": self.where(),
             "path": self._now_path,
             "format": key,
             "file": file_key,
@@ -62,7 +62,7 @@ class FormatFallback:
     def _record_format_fallback_success(self):
         pending = self._pending_format_fallback
         if (not pending or pending.get("request_id") != (self._playback_request or {}).get("id")
-                or pending.get("target_index") != self.target_index
+                or pending.get("where") != self.where()
                 or pending.get("path") != self._now_path):
             self._pending_format_fallback = None
             return False
