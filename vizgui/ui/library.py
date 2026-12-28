@@ -68,12 +68,11 @@ class LocalProvider:
             return f.read()
 
     def still(self, path):
-        """A frame from an episode file inside the configured sources."""
-        from .. import artwork
-        from ..webremote import web_path_ok
+        """The picture of an episode file inside the configured sources."""
+        from ..webremote import episode_picture, web_path_ok
         if not web_path_ok(path):
             return None
-        found = artwork.episode_still(path)
+        found = episode_picture(path)
         if not found:
             return None
         with open(found, "rb") as f:

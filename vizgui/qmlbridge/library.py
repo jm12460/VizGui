@@ -18,20 +18,26 @@ def greeting(hour):
     return "Good evening."
 
 
-def _art(key):
-    return f"image://art/{key}" if key else ""
+def _art(item):
+    """``image://art/<key>?<version>``: QML keeps pictures by address, so the
+    version (artwork.art_version) makes it ask again for one that changed."""
+    key, version = item.get("key"), item.get("art_v")
+    return f"image://art/{key}" + (f"?{version}" if version else "") if key else ""
 
 
-def still_url(path):
+def still_url(path, picture=""):
     """``image://still/<id>`` for an episode file. The path is base64url
-    encoded so slashes, spaces and '#' survive the image URL untouched."""
+    encoded so slashes, spaces and '#' survive the image URL untouched.
+    ``picture``: TMDB's name for it, as the version (see _art)."""
     if not path:
         return ""
+    version = "?" + "".join(c for c in picture if c.isalnum()) if picture else ""
     token = base64.urlsafe_b64encode(path.encode("utf-8", "surrogateescape")).decode("ascii")
-    return "image://still/" + token.rstrip("=")
+    return "image://still/" + token.rstrip("=") + version
 
 
 def still_path(token):
+    token = token.partition("?")[0]
     padded = token + "=" * (-len(token) % 4)
     return base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8", "surrogateescape")
 
@@ -52,7 +58,7 @@ def card(item):
     """A show or movie summary from the library, shaped for a QML card."""
     kind = item.get("kind")
     out = {"key": item.get("key", ""), "kind": kind, "title": item.get("title", ""),
-           "year": item.get("year") or 0, "art": _art(item.get("key")),
+           "year": item.get("year") or 0, "art": _art(item),
            "progress": 0.0, "subtitle": "", "detail": "", "path": "", "resume": 0,
            "added": item.get("added") or 0, "lastWatched": item.get("last_ts") or 0,
            "src": item["src"] if isinstance(item.get("src"), int) else -1}
@@ -96,7 +102,7 @@ def episode_row(ep):
     title = ep.get("title") or ""
     label = ep.get("label", "")
     number = ep.get("episode")
-    return {"path": ep.get("path", ""), "still": still_url(ep.get("path", "")),
+    return {"path": ep.get("path", ""), "still": still_url(ep.get("path", ""), str(ep.get("still") or "")),
             "number": str(number) if number is not None else "",
             "title": title if title and title != label else _short_label(label),
             "label": _short_label(label), "state": state, "finished": bool(ep.get("finished")),
@@ -116,7 +122,7 @@ def show_page(data):
     nxt = data.get("next") or {}
     return {"key": data.get("key", ""), "title": data.get("title", ""),
             "year": data.get("year") or 0, "overview": data.get("overview", ""),
-            "source": data.get("source", ""), "art": _art(data.get("key")),
+            "source": data.get("source", ""), "art": _art(data),
             "seasons": seasons, "watched": data.get("watched", 0), "total": data.get("total", 0),
             "nextPath": nxt.get("path", ""), "nextResume": int(nxt.get("pos") or 0),
             "nextLabel": " · ".join(p for p in (_short_label(nxt.get("label", "")),
@@ -205,7 +211,7 @@ def movie_page(data):
                          size_text(data.get("size"))) if c]
     return {"key": data.get("key", ""), "title": data.get("title", ""),
             "year": data.get("year") or 0, "overview": data.get("overview", ""),
-            "source": data.get("source", ""), "art": _art(data.get("key")),
+            "source": data.get("source", ""), "art": _art(data),
             "path": data.get("path", ""), "file": data.get("file", ""),
             "length": f"{duration // 3600} h {duration % 3600 // 60} min" if duration >= 3600
             else f"{duration // 60} min" if duration else "",
@@ -514,7 +520,7 @@ class ArtProvider(QQuickImageProvider):
     def requestImage(self, key, size, requested):
         image = QImage()
         try:
-            data = self._provider.art(key)
+            data = self._provider.art(key.partition("?")[0])
         except Exception:
             data = None
         if data:
@@ -533,7 +539,7 @@ class ArtProvider(QQuickImageProvider):
 
 
 class StillProvider(QQuickImageProvider):
-    """``image://still/<id>`` (see still_url): one frame from an episode file,
+    """``image://still/<id>`` (see still_url): an episode's picture,
     from this PC or the server. A 1x1 transparent image means "none"."""
 
     def __init__(self, provider):

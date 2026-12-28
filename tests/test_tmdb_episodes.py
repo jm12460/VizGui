@@ -14,7 +14,8 @@ def meta_dir(tmp_path):
         yield tmp_path
 
 
-SEASON5 = {"episodes": [{"episode_number": 5, "name": "High Anxiety", "overview": "Hank's dad visits."},
+SEASON5 = {"episodes": [{"episode_number": 5, "name": "High Anxiety", "overview": "Hank's dad visits.",
+                         "still_path": "/ha.jpg"},
                         {"episode_number": 6, "name": "Naked Ambition", "overview": ""}]}
 
 
@@ -26,8 +27,8 @@ def test_season_names_are_fetched_once_and_cached(meta_dir):
         return SEASON5
     first = artwork.season_episodes("k1", 5, api_key="key", get=get, now=lambda: 1000)
     again = artwork.season_episodes("k1", 5, api_key="key", get=get, now=lambda: 2000)
-    assert first == again == {"5": {"name": "High Anxiety", "overview": "Hank's dad visits."},
-                              "6": {"name": "Naked Ambition", "overview": ""}}
+    assert first == again == {"5": {"name": "High Anxiety", "overview": "Hank's dad visits.", "still": "/ha.jpg"},
+                              "6": {"name": "Naked Ambition", "overview": "", "still": ""}}
     assert calls == ["/tv/2122/season/5"]                       # only the id and season go out
     later = 1000 + artwork.SEASON_REFRESH + 1
     artwork.season_episodes("k1", 5, api_key="key", get=get, now=lambda: later)

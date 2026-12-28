@@ -381,11 +381,11 @@ class _WebHandler(BaseHTTPRequestHandler):
         return self._jpeg(path)
 
     def _still(self, media):
-        """A frame from one episode file, for the desktop's episode rows. Only
+        """One episode's picture, for the desktop's episode rows. Only
         files inside the configured sources, like casting (web_path_ok)."""
         if not media or not web_path_ok(media):
             return self._send(404, b"", "text/plain")
-        return self._jpeg(artwork.episode_still(media))
+        return self._jpeg(episode_picture(media))
 
     def _jpeg(self, path):
         if not path:
@@ -606,7 +606,20 @@ def web_search(src_idx, query, limit=300):
 def _titled(entry):
     out = dict(entry)
     out["title"] = artwork.display_title(entry)
+    out["art_v"] = artwork.art_version(entry["key"])
     return out
+
+
+def episode_picture(path):
+    """An episode's picture: TMDB's, when there's a key and it has one, else a
+    frame from the file. Arc seasons (One Pace) are VizGui's own numbering."""
+    if artwork.tmdb_key():
+        show, ep = LIBRARY.episode_at(path)
+        if show and not ep.get("arc"):
+            found = artwork.tmdb_still(show, ep.get("season"), ep.get("episode"))
+            if found:
+                return found
+    return artwork.episode_still(path)
 
 
 def web_library(refresh=False):
@@ -637,6 +650,7 @@ def web_library_show(key):
         item = LIBRARY.item(key) or {}
         data["title"] = artwork.display_title(data)
         data["overview"] = _overview(key, item)
+        data["art_v"] = artwork.art_version(data["key"])
         names = _source_names()
         src = data.get("src")
         data["source"] = names[src]["name"] if isinstance(src, int) and 0 <= src < len(names) else ""
@@ -685,6 +699,7 @@ def web_library_movie(key):
     if not data.get("ok"):
         return data
     data["title"] = artwork.display_title(data)
+    data["art_v"] = artwork.art_version(data["key"])
     names = _source_names()
     src = data.get("src")
     data["source"] = names[src]["name"] if isinstance(src, int) and 0 <= src < len(names) else ""
@@ -723,7 +738,7 @@ def _media_facts(path):
 
 def _episode_names(key, data):
     """Fill in TMDB episode names (and overviews) where neither the file name
-    nor an .nfo gave one, when a TMDB key is set. Arc seasons (One Pace) are VizGui's own
+    nor an .nfo gave one, and which picture it has, when a TMDB key is set. Arc seasons (One Pace) are VizGui's own
     numbering, so they're left alone."""
     if not artwork.tmdb_key():
         return
@@ -742,6 +757,8 @@ def _episode_names(key, data):
                 ep["title"] = info["name"]
             if info["overview"] and not ep.get("overview"):
                 ep["overview"] = info["overview"]
+            if info.get("still"):
+                ep["still"] = info["still"]
             by_path[ep.get("path")] = ep
     nxt = data.get("next")
     if isinstance(nxt, dict) and nxt.get("path") in by_path:

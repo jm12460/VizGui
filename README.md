@@ -158,9 +158,9 @@ Appearance), or `viz-gui --ui=classic` for one start.
   (`tvshow.nfo`, `movie.nfo`, `<video name>.nfo`) and from a video's own
   description tag, with nothing sent anywhere. If you add a free
   [TMDB](https://www.themoviedb.org/) key in Settings → Library → **TMDB key**,
-  TMDB fills in what's missing and supplies posters (only titles and TMDB ids
-  are sent). Without one, posters come from `poster.jpg` / `folder.jpg` /
-  `cover.jpg` or a frame of the video. Shows and movies whose names were read
+  TMDB fills in what's missing and supplies posters and episode pictures (only
+  titles, TMDB ids and season numbers are sent). Without one, posters come from
+  `poster.jpg` / `folder.jpg` / `cover.jpg` or a frame of the video. Shows and movies whose names were read
   wrong can be renamed.
 - **Files and Search:** browse each source's folders, and search shows,
   movies, episodes and files at once (Ctrl+F).

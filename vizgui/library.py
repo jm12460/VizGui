@@ -1105,6 +1105,11 @@ class Library:
         """The key of the scanned show that has the file ``path``, or None."""
         return self._show_with(path)[0]
 
+    def episode_at(self, path):
+        """(show, episode) of the scanned show that has the file ``path``, or
+        (None, None)."""
+        return self._show_with(path)[1:]
+
     def _show_with(self, path):
         """(key, show, episode) of the scanned show that has the file
         ``path``, by its whole path: names repeat across shows. Never scans."""

@@ -6,6 +6,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Episode pictures from TMDB**, when there's a TMDB key in Settings. Without
+  one, or for an episode TMDB has no picture of, it stays a frame of the file.
+
+### Fixed
+- **Covers from before the TMDB key was added** never changed: only shows and
+  movies without any picture were looked up. The others now are too, when
+  they're next shown. If TMDB has nothing or doesn't answer, the old one stays.
+
 ## [0.10.2] - 2026-12-27
 
 The right time and sound in converted videos, a phone page that fits its

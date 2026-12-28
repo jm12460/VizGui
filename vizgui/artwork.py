@@ -1,14 +1,17 @@
-"""Poster artwork for library items, cached on disk.
+"""Pictures for library items and their episodes, cached on disk.
 
-Lookup order per item: cached file -> TMDB (only if a key is configured in
-Settings) -> an image in the item's folder (poster/folder/cover...) -> a frame
-grabbed from the video with ffmpeg. Misses are remembered so nothing is retried
-on every request.
+Lookup order per item: TMDB (only if a key is configured in Settings) -> an
+image in the item's folder (poster/folder/cover...) -> a frame grabbed from
+the video with ffmpeg. For an episode: TMDB -> a frame. Each is looked up once
+and kept; a picture found before there was a key is looked up on TMDB when
+it's next shown. Misses are remembered so nothing is retried on every request.
 
 TMDB is only contacted when the user has entered an API key; the request carries
 the show or movie title (and year), nothing else: the one in its .nfo file
-when it has one, else the one parsed from the file name.
+when it has one, else the one parsed from the file name. For episodes it's the
+show's TMDB id and the season's number.
 """
+import collections
 import hashlib
 import json
 import os
@@ -31,7 +34,9 @@ META_PATH = os.path.join(ART_DIR, "meta.json")
 
 TMDB_API = "https://api.themoviedb.org/3"
 TMDB_IMG = "https://image.tmdb.org/t/p/w342"
+TMDB_STILL = "https://image.tmdb.org/t/p/w500"
 MISS_RETRY = 7 * 86400          # retry a failed lookup after a week
+TMDB_REST = 10 * 60             # it didn't answer: what's there already will do for this long
 LOCAL_NAMES = ("poster", "folder", "cover", "show", "movie", "default")
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
 
@@ -120,6 +125,19 @@ def meta(key):
 
 # ── TMDB ───────────────────────────────────────────────────────────────────
 
+_no_answer = {"key": None, "at": 0.0}
+
+
+def _tmdb_failed(api_key):
+    _no_answer.update(key=api_key, at=time.monotonic())
+
+
+def _tmdb_rests(api_key):
+    """True for a while after TMDB didn't answer (offline, or a wrong key), so
+    pictures that are only to be replaced don't each wait for it."""
+    return _no_answer["key"] == api_key and time.monotonic() - _no_answer["at"] < TMDB_REST
+
+
 def _tmdb_get(path, params, key, opener=urllib.request.urlopen):
     headers = {"Accept": "application/json"}
     params = dict(params)
@@ -157,8 +175,8 @@ SEASON_REFRESH = 30 * 86400      # re-read a season's episode names monthly
 
 
 def season_episodes(key, season, api_key=None, get=None, now=time.time):
-    """TMDB names and overviews for one season of a library show, as
-    {"5": {"name", "overview"}, ...} keyed by episode number. Needs a TMDB
+    """TMDB names, overviews and pictures for one season of a library show, as
+    {"5": {"name", "overview", "still"}, ...} keyed by episode number. Needs a TMDB
     key and the show's TMDB match (made when its poster was looked up);
     otherwise {}. Cached in meta.json (a failed lookup is retried after
     MISS_RETRY). Blocking: call from a worker or HTTP thread.
@@ -175,17 +193,24 @@ def season_episodes(key, season, api_key=None, get=None, now=time.time):
             return {}
         cached = (entry.get("seasons") or {}).get(str(season)) or {}
         age = now() - cached.get("ts", 0)
-        if cached and age < (MISS_RETRY if cached.get("miss") else SEASON_REFRESH):
-            return cached.get("episodes") or {}
+        known = cached.get("episodes") or {}
+        # (one read by an older version has no pictures: read it again)
+        current = cached.get("miss") or all("still" in e for e in known.values())
+        if cached and current and age < (MISS_RETRY if cached.get("miss") else SEASON_REFRESH):
+            return known
+        if known and _tmdb_rests(api_key):
+            return known
         try:
             data = get(f"/tv/{int(tmdb_id)}/season/{season}", {}, api_key)
             episodes = {str(e["episode_number"]): {"name": str(e.get("name") or ""),
-                                                   "overview": str(e.get("overview") or "")}
+                                                   "overview": str(e.get("overview") or ""),
+                                                   "still": str(e.get("still_path") or "")}
                         for e in data.get("episodes") or []
                         if isinstance(e, dict) and isinstance(e.get("episode_number"), int)}
             record = {"ts": now(), "episodes": episodes} if episodes else {"ts": now(), "miss": True}
         except Exception as e:                       # noqa: BLE001 - offline, 404, bad JSON
             log.info("library: TMDB season %s lookup failed for %s: %s", season, key, e)
+            _tmdb_failed(api_key)
             if cached.get("episodes"):
                 return cached["episodes"]            # keep showing last month's names
             record = {"ts": now(), "miss": True}
@@ -281,7 +306,85 @@ def episode_still(video, frame=None, now=time.time):
         return None
 
 
+_STILL_NAME = re.compile(r"/([0-9A-Za-z_-]{1,80})\.jpg")
+
+
+def tmdb_still(item, season, episode, download=None):
+    """Path to TMDB's picture of one episode of a library show, downloading it
+    the first time. None without a key, a match or a picture. Blocking."""
+    api_key = tmdb_key()
+    if not api_key or not isinstance(episode, int):
+        return None
+    if not meta(item["key"]).get("tmdb_checked"):
+        poster_path(item)                       # which finds the show on TMDB
+    episodes = season_episodes(item["key"], season)
+    names = {n: m[1] for n, e in episodes.items() if (m := _STILL_NAME.fullmatch(e.get("still") or ""))}
+    name = names.pop(str(episode), None)
+    if name is None:
+        return None
+    if not os.path.isfile(_still_file(name)):
+        _fetch_stills(names.values(), api_key, download)
+    return _fetch_still(name, api_key, download)
+
+
+def _still_file(name):
+    return os.path.join(STILL_DIR, f"tmdb-{name}.jpg")
+
+
+def _fetch_still(name, api_key, download=None):
+    dest = _still_file(name)
+    with _key_lock("still:" + name):
+        if os.path.isfile(dest):
+            return dest
+        if _tmdb_rests(api_key):
+            return None
+        os.makedirs(STILL_DIR, exist_ok=True)
+        try:
+            (download or _download)(f"{TMDB_STILL}/{name}.jpg", dest)
+            return dest
+        except Exception as e:                  # noqa: BLE001 - offline, 404
+            log.info("library: episode picture download failed: %s", e)
+            _tmdb_failed(api_key)
+            return None
+
+
+STILLS_AT_ONCE = 5
+_wanted_stills = collections.deque()
+_still_threads = threading.BoundedSemaphore(STILLS_AT_ONCE)
+
+
+def _fetch_stills(names, api_key, download=None):
+    """The other pictures of a season, in the background: the window asks for
+    them one after another, and TMDB can take seconds over one."""
+    waiting = set(_wanted_stills)
+    _wanted_stills.extend(n for n in names if n not in waiting and not os.path.isfile(_still_file(n)))
+
+    def work():
+        try:
+            while True:
+                _fetch_still(_wanted_stills.popleft(), api_key, download)
+        except IndexError:                      # none left
+            pass
+        finally:
+            _still_threads.release()
+    for _ in range(min(len(_wanted_stills), STILLS_AT_ONCE)):
+        if not _still_threads.acquire(blocking=False):
+            break
+        threading.Thread(target=work, name="tmdb-stills", daemon=True).start()
+
+
 # ── entry point ────────────────────────────────────────────────────────────
+
+def art_version(key):
+    """Changes when an item's picture does, or should be asked for again, for
+    whoever keeps pictures by address (the window, a phone's browser)."""
+    try:
+        st = os.stat(os.path.join(POSTER_DIR, key + ".jpg"))
+    except OSError:
+        return ""
+    waits = "" if meta(key).get("tmdb_checked") or not tmdb_key() else "t"
+    return f"{st.st_mtime_ns // 1_000_000:x}{waits}"
+
 
 def poster_path(item, tmdb=None, download=None, frame=None, now=time.time):
     """Path to a cached poster image for a library item, creating it if
@@ -291,18 +394,20 @@ def poster_path(item, tmdb=None, download=None, frame=None, now=time.time):
     key = item["key"]
     dest = os.path.join(POSTER_DIR, key + ".jpg")
     with _key_lock(key):
-        if os.path.isfile(dest):
+        have = os.path.isfile(dest)            # maybe from before there was a key
+        entry, api_key = meta(key), tmdb_key()
+        ask = api_key and not entry.get("tmdb_checked")
+        if have and (not ask or _tmdb_rests(api_key)):
             return dest
-        entry = meta(key)
-        if entry.get("miss") and now() - entry.get("ts", 0) < MISS_RETRY:
+        if not have and entry.get("miss") and now() - entry.get("ts", 0) < MISS_RETRY:
             return None
         os.makedirs(POSTER_DIR, exist_ok=True)
-        api_key = tmdb_key()
-        if api_key and not entry.get("tmdb_checked"):
+        if ask:
             try:
                 found = tmdb(item["kind"], search_title(item), item.get("year"), api_key)
             except Exception as e:
                 log.info("library: TMDB lookup failed for %s: %s", item["title"], e)
+                _tmdb_failed(api_key)
                 found = False                  # network error: don't mark checked
             if found is not False:
                 entry = {**entry, "tmdb_checked": True, "ts": now()}
@@ -314,9 +419,11 @@ def poster_path(item, tmdb=None, download=None, frame=None, now=time.time):
                             download(TMDB_IMG + found["poster"], dest)
                         except Exception as e:
                             log.info("library: poster download failed: %s", e)
+                            _tmdb_failed(api_key)
+                            del entry["tmdb_checked"]        # (the next time, then)
                 _save_meta_entry(key, entry)
-                if os.path.isfile(dest):
-                    return dest
+            if os.path.isfile(dest):           # TMDB's, or still the one from before
+                return dest
         folder = item.get("folder")
         img = local_image(folder) if folder else None
         if img:
@@ -334,12 +441,16 @@ def poster_path(item, tmdb=None, download=None, frame=None, now=time.time):
 
 def forget_misses():
     """Retry every failed lookup on the next request (e.g. after adding a key)."""
+    _no_answer["key"] = None
     with _meta_lock:
         d = _load_meta()
         changed = False
         for k, v in d.items():
             if v.get("miss") or (v.get("tmdb_checked") and not v.get("tmdb_id")):
                 d[k] = {}
+                changed = True
+            elif any(s.get("miss") for s in (v.get("seasons") or {}).values()):
+                d[k] = {**v, "seasons": {n: s for n, s in v["seasons"].items() if not s.get("miss")}}
                 changed = True
         if changed:
             _write_meta(d)

@@ -715,12 +715,12 @@ try{const v=localStorage.getItem('libsort');if(v&&[...$('lsort').options].some(o
 function srcName(i){const s=(LIB&&LIB.sources||[]).find(s=>s.i===i);return s?s.name:'';}
 function artObserver(){if(artQ)return artQ;
  artQ=new IntersectionObserver(es=>{for(const e of es){if(!e.isIntersecting)continue;artQ.unobserve(e.target);loadArt(e.target);}},{rootMargin:'300px'});return artQ;}
-async function loadArt(box){const k=box.dataset.key;
- if(!(k in ARTS))ARTS[k]=fetch('/api/art?key='+encodeURIComponent(k),{headers:{'X-Viz-Token':TOKEN}})
+async function loadArt(box){const k=box.dataset.key,v=box.dataset.v,at=k+' '+v;   // v: changes with the picture
+ if(!(at in ARTS))ARTS[at]=fetch('/api/art?key='+encodeURIComponent(k)+(v?'&v='+encodeURIComponent(v):''),{headers:{'X-Viz-Token':TOKEN}})
   .then(r=>r.ok?r.blob():null).then(b=>b?URL.createObjectURL(b):null).catch(()=>null);
- const url=await ARTS[k];if(!url)return;const img=document.createElement('img');img.alt='';img.src=url;
+ const url=await ARTS[at];if(!url)return;const img=document.createElement('img');img.alt='';img.src=url;
  img.onload=()=>{const ph=box.querySelector('.ph');if(ph)ph.remove();};box.prepend(img);}
-function posterBox(it,pct,check){const p=document.createElement('div');p.className='poster';p.dataset.key=it.key;
+function posterBox(it,pct,check){const p=document.createElement('div');p.className='poster';p.dataset.key=it.key;p.dataset.v=it.art_v||'';
  const ph=document.createElement('div');ph.className='ph';ph.textContent=it.title;p.appendChild(ph);
  if(pct>0){const b=document.createElement('div');b.className='pbar';const i=document.createElement('i');i.style.width=Math.min(100,pct)+'%';b.appendChild(i);p.appendChild(b);}
  if(check){const c=document.createElement('span');c.className='chk';c.textContent=check;p.appendChild(c);}
