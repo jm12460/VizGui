@@ -118,7 +118,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A failed AirPlay start** could save the place of the video before it in the
   new one.
 - **The phone's Library and the page of a show or movie** update when something
-  starts or stops, as in the window.
+  starts or stops, as in the window. The Continue watching row stays where you
+  scrolled it.
+- **A Play that was refused** (the file is missing, the screen can't be used)
+  could still switch screens or lose the place of what played there.
+- **A converted video that played to its end** stayed in Continue watching, if
+  only the TV said how long it is.
+- **A jump while paused** wasn't saved if VizGui had restarted since the pause.
+- **"Continue here" pressed on two devices** could play the video on both.
+- **A server without any TV** didn't start. It does now, so one can be added.
+- **A setting that couldn't be saved** ("Play VLC on the server computer") was
+  saved later anyway, together with the next change.
+- **Settings on a computer without the server's admin code:** "Find TVs", adding
+  by address and AirPlay ask for the code first, as adding what they find does.
 
 ### Security
 - **A phone or computer that's signed out** while its request is still arriving

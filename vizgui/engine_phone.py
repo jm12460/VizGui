@@ -17,6 +17,9 @@ from .securelink import same_secret
 from .webremote import web_path_ok
 
 
+GONE = "That screen isn't there anymore"
+
+
 class PhoneCommands:
     NEW_PAIRING_NOT_SAVED = (
         "The new PIN and QR are active now, but couldn't be saved. If VizGui "
@@ -139,12 +142,13 @@ class PhoneCommands:
                     "server's free disk space, then pair with the new PIN."}
         return {"ok": True, "token": token}
 
-    def web_history(self, who=history.FIRST):
+    def web_history(self, who=history.FIRST, sure=True):
         """Recent viewing. What plays right now has its place by now. On this
         screen it's marked "playing": lists leave it out, but playing it again
-        asks first."""
-        playing = self._playing_for(who)
-        here = self._now_path if self._np_playing and who == self.places.who else None
+        asks first. (``sure``: see access.asker.)"""
+        playing = self._playing_for(who, sure)
+        here = (self._now_path if self._np_playing and who == self.places.who
+                and self._shows(who, sure) else None)
 
         def by_now(it):
             path = it.get("path")
@@ -153,21 +157,26 @@ class PhoneCommands:
             return dict(it, playing=True) if path and path == here else it
         return [by_now(it) for it in history.watch_recent(who=who)]
 
-    def saved_place(self, path, who=history.FIRST):
+    def saved_place(self, path, who=history.FIRST, sure=True):
         """Where ``who`` goes on with ``path`` now. A page may have been open
         since before they watched on, here or on another computer."""
-        playing = self._playing_for(who).get(path)
+        playing = self._playing_for(who, sure).get(path)
         if playing:
             return int(playing)
         place = history.place(path, who)
         return 0 if place is None or place["finished"] else place["pos"]
 
-    def _playing_for(self, who):
+    def _shows(self, who, sure):
+        """Whether they may know what plays here. (One that was removed: whose
+        it was isn't known anymore.)"""
+        return access.may_use(self.target_index, who, sure) and (sure or self.target_index >= 0)
+
+    def _playing_for(self, who, sure=True):
         """{file: its place by now} of what plays for ``who``, unless they got
         further with it on another screen or computer since."""
         path = self._now_path
         return ({path: self.playback_position()}
-                if path and self._np_playing and who == self.places.who
+                if path and self._np_playing and who == self.places.who and self._shows(who, sure)
                 and self.places.owner(path) in (None, self.places.writer) else {})
 
     REMOTE_PLAY_TTL = 60      # a desktop that stopped reporting this long ago isn't playing
@@ -274,15 +283,9 @@ class PhoneCommands:
         if p.get("saved") is True:
             p = dict(p, resume=self.saved_place(p.get("path", ""), who))
         found, taken = self._in_the_way(who), self._common.taken
-        screen = self.active_target_name()
-        if found and (found["protected"] or p.get("take_over") is not True):
-            log.info("play refused: someone else is watching on %s", screen)
-            return {"ok": False, "reason": "in_use", "screen": found,
-                    **{k: p.get(k) for k in ("path", "resume", "saved", "move_from")},
-                    "error": f"{profiles.person(found['who'])['name']} "
-                             + (f"left {found['name']} paused on" if found.get("left")
-                                else f"is watching {found['name']} on")
-                             + f" {screen}. Pick another screen."}
+        refused, screen = self._in_use(who, p, found), self.active_target_name()
+        if refused:
+            return refused
         answer = self._play(who, p)
         if answer.get("ok"):
             taken.pop(who, None)
@@ -293,21 +296,58 @@ class PhoneCommands:
                                        **{k: found[k] for k in ("path", "title", "name", "pos")}}
         return answer
 
+    def _in_use(self, who, p, found):
+        """The refusal for what's ``found`` here (_in_the_way), or None."""
+        if not found or not found["protected"] and p.get("take_over") is True:
+            return None
+        screen = self.active_target_name()
+        log.info("play refused: someone else is watching on %s", screen)
+        return {"ok": False, "reason": "in_use", "screen": found,
+                **{k: p.get(k) for k in ("path", "resume", "saved", "move_from")},
+                "error": f"{profiles.person(found['who'])['name']} "
+                         + (f"left {found['name']} paused on" if found.get("left")
+                            else f"is watching {found['name']} on")
+                         + f" {screen}. Pick another screen."}
+
     def _taken_from(self, who):
         """What someone else took over from ``who``, and the number that screen
         has by now (-1: it was removed)."""
         taken = self._common.taken.get(who)
         if not taken:
             return None
-        i = next((n for n, t in enumerate(config.CFG.get("targets", []))
-                  if places.screen_key(places.screen_of(t)) == taken["screen"]), -1)
-        return {**{k: v for k, v in taken.items() if k != "screen"}, "i": i}
+        return {**{k: v for k, v in taken.items() if k != "screen"},
+                "i": self._number_of(taken["screen"])}
+
+    @staticmethod
+    def _number_of(key):
+        """The number that the screen ``key`` (places.screen_key) has by now;
+        -1: it was removed."""
+        return next((n for n, t in enumerate(config.CFG.get("targets", []))
+                     if places.screen_key(places.screen_of(t)) == key), -1)
+
+    @staticmethod
+    def _unplayable(p):
+        path = p.get("path", "")
+        if path.lower().endswith(tuple(g[1:] for g in VIDEO_GLOBS)) and web_path_ok(path):
+            return None
+        log.warning("web cast refused (outside sources): %s", path)
+        return {"ok": False, "error": "Media is unavailable or outside configured sources"}
+
+    def _not_ready(self, kind):
+        ok, why = self.targets[kind].available() if kind in self.targets else (False, "")
+        if ok and not self._server_has(kind):
+            return None
+        return {"ok": False, "error": why or "This screen can't be used right now"}
+
+    def _refused_there(self, i, who, p):
+        """Why it can't be played on target ``i``, or None. Known before that
+        is picked: a refusal leaves everything as it is."""
+        return self._unplayable(p) or self._not_ready(config.CFG["targets"][i].get("type", "cast"))
 
     def _play(self, who, p):
-        path = p.get("path", "")
-        if not (path.lower().endswith(tuple(g[1:] for g in VIDEO_GLOBS)) and web_path_ok(path)):
-            log.warning("web cast refused (outside sources): %s", path)
-            return {"ok": False, "error": "Media is unavailable or outside configured sources"}
+        path, refused = p.get("path", ""), self._unplayable(p)
+        if refused:
+            return refused
         by, resume = self._starters(p, path), int(p.get("resume", 0) or 0)
         resume = self._place_left(path, resume, p.get("move_from"), who)
         if self._move_here(path, resume, p.get("move_from"), by, who):
@@ -342,7 +382,8 @@ class PhoneCommands:
                             "note": why_not or (
                                 "Controlled by the server"
                                 if self._server_has(target.get("type", "cast")) else ""),
-                            "selectable": not why_not})
+                            "selectable": not why_not,
+                            "people": access.people(target)})        # (see access.shown)
         remote = self._remote(who)
         sources = [{"i": i, "name": s.get("name") or s.get("path", "?")}
                    for i, s in enumerate(config.CFG.get("sources", []))]
@@ -376,6 +417,7 @@ class PhoneCommands:
             "remote_playing": self.remote_playing(),
             "screens": self.screens_playing(),
             "still_playing": self._still_playing,
+            "still_on": self._number_of(self._still_on) if self._still_playing else None,
             "handoff": self.handoff(who),
             "taken": self._taken_from(who),
             "started_by": list(self._started_by),
@@ -540,13 +582,15 @@ class PhoneCommands:
             found = next((n for n, t in enumerate(targets)
                           if places.screen_key(places.screen_of(t)) == said), None)
             if found is None and number == "index":
-                return p, "That screen isn't there anymore"
+                return p, GONE
             p = {**p, number: found}
         return p, ""
 
     def kept_from(self, kind, p):
         """A refusal when the screen isn't for whoever asks (access.py)."""
         who, sure = profiles.resolve(p.get("who")), p.get("sure") is not False
+        if callable(p.get("still")) and not p["still"]():
+            return {"ok": False, "error": "This device was just changed. Try again"}
         if kind == "addcast":
             tv = {"addr": p.get("addr")}
             if access.hides(tv, who, sure) or access.hides(
@@ -559,11 +603,15 @@ class PhoneCommands:
                                           "computer it runs on"}
         if kind in self.ANY_SCREEN or kind.startswith("profile_"):
             return None
+        if self.target_index < 0 and not self._now_path and kind != "target" and p.get("index") is None:
+            return {"ok": False, "error": "There's no screen to play on. Add a TV in Settings"}
         if kind == "target" or kind == "cast" and p.get("index") is not None:
             try:
                 index = int(p["index"])          # (read as web_do does)
             except (KeyError, TypeError, ValueError):
                 return {"ok": False, "error": "Unknown screen"}
+            if not 0 <= index < len(config.CFG.get("targets", [])):
+                return {"ok": False, "error": GONE}
             if not access.may_use(index, who, sure):
                 return {"ok": False, "error": access.PRIVATE}
             return self._kept_here(who, sure) if index != self.target_index else None
@@ -596,6 +644,10 @@ class PhoneCommands:
         if not access.may_use(p.get("move_from"), profiles.resolve(p.get("who")),
                               p.get("sure") is not False):
             p = {**p, "move_from": None}
+        if (kind in ("resume_interrupted", "dismiss_interrupted") and self._interrupted_playback
+                and profiles.resolve(history.whose(self._interrupted_playback))
+                != profiles.resolve(p.get("who"))):
+            return {"ok": False, "error": "Interrupted playback is no longer available"}
         if kind == "resume_interrupted":
             return self.resume_interrupted(p.get("id"), p.get("target_index"))
         if kind == "dismiss_interrupted":
@@ -624,15 +676,17 @@ class PhoneCommands:
                 elif act == "prev":
                     self.go_prev()
                 elif (act == "stop" and p.get("path")
-                      and not (self._now_path and _same_file(p["path"], self._now_path))):
-                    log.info("stop ignored: something else is playing now")
+                      and (not (self._now_path and _same_file(p["path"], self._now_path))
+                           or p.get("watcher") not in (None, "", self.places.who))):
+                    log.info("stop ignored: something else is playing now, or for someone else")
                 else:
                     fn = {"rewind": self.rewind, "playpause": self.playpause,
                           "forward": self.forward, "stop": self.stop}.get(act)
                     if fn:
                         self.transport(fn)
             elif kind == "target":
-                self.pick(int(p["index"]), who)._take_handoff(p.get("left"), who)
+                self.pick(int(p["index"]), who)._take_handoff(
+                    p.get("left"), who, p.get("sure") is not False)
             elif kind == "addcast":
                 refused = self.web_add_cast(p, who)
                 if refused:
@@ -640,8 +694,10 @@ class PhoneCommands:
             elif kind == "autonext":
                 self.set_autonext(bool(p.get("on")))
             elif kind == "cast":             # ``index``: there, whatever is picked by now
-                here = p.get("index") is None or int(p["index"]) == self.target_index
-                return (self if here else self.pick(int(p["index"]), who))._play_for(who, p)
+                if p.get("index") is None or int(p["index"]) == self.target_index:
+                    return self._play_for(who, p)
+                return (self._refused_there(int(p["index"]), who, p)
+                        or self.pick(int(p["index"]), who)._play_for(who, p))
             elif kind == "taken_ok":             # they've seen that it was taken over
                 self._common.taken.pop(who, None)
             elif kind == "forget":

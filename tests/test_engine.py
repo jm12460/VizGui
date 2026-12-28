@@ -415,6 +415,7 @@ def test_web_do_cast_rejects_outside_sources():
 
 def test_web_do_cast_allows_inside_sources():
     e, _, _ = make_engine()
+    e.target_index = 0
     called = []
     with engine_patched("web_path_ok", lambda path: True), \
          mock.patch.object(e, "cast", lambda *a, **k: called.append(a)):

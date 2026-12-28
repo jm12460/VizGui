@@ -206,7 +206,7 @@ class NoticesModel(QObject):
     def someone_else(self):
         """Another person sits here now: what was offered was the last one's."""
         self._playing = self._handoff = self._offered = None
-        for bid in ("handoff", "taken"):
+        for bid in ("handoff", "taken", "interrupted"):
             self._drop(bid)
 
     def _show_handoff(self, path, title, pos, index, targets, move_from, body, played=None):

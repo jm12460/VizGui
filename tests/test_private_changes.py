@@ -1,6 +1,9 @@
 """Private screens and people while the settings, addresses and owners change."""
 import json
 
+import pytest
+
+
 from vizgui import access, chromecast, config, devices, source_admin
 from test_access import home, anns_vlc, VLC  # noqa: F401
 from test_screens import BED, DEN, Server, Tv, episodes, place  # noqa: F401
@@ -189,18 +192,18 @@ def test_a_key_that_wasnt_saved_isnt_saved_later():
     assert [p["tmdb_key"] for a, p in controller.calls if a == "setup_save"] == ["new", "old"]
 
 
-def test_someone_who_doesnt_see_every_screen_searches_through_the_server():
-    """This computer's own search would show the TV that's kept from them."""
-    model, controller, _ = _connected(lambda action, payload: {"ok": False, "error": "no"}, needs_admin=True)
-    asked = []
-    controller.scan = lambda: asked.append(1) or {"ok": True, "devices": [{"name": "Den TV", "addr": "192.0.2.21"}]}
-    model.load()
-    model.scan()
-    assert not asked and len(model.found) == 2
-    model._backend.status["targets"].append({"name": "Private screen", "hidden": True, "selectable": False})
-    model.load()
-    model.scan()
-    assert asked and [d["name"] for d in model.found] == ["Den TV"]
+@pytest.mark.parametrize("look", [lambda m: m.scan(), lambda m: m.addByAddress("192.0.2.30"),
+                                  lambda m: m.addAirplay("auto")], ids=["scan", "address", "airplay"])
+def test_a_search_for_tvs_asks_for_the_servers_admin_code_first(look):
+    """It shows every TV, and some of the server's are only for others."""
+    model, controller, flows = _connected(lambda action, payload: {"ok": False, "error": "no"}, needs_admin=True)
+    probed = []
+    model._probe = lambda ip: probed.append(ip) or {"ok": False, "error": "no"}
+    look(model)                          # (whether it needs one isn't known until they're read)
+    assert model.found == [] and "admin code" in model.status and not flows.started
+    look(model)
+    assert model.found == [] and not probed
+    assert [title for title, _ in flows.started] == ["Manage 192.0.2.1"]
 
 
 def test_people_arent_removed_on_a_computer_for_anyone():

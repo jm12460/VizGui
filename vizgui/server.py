@@ -102,10 +102,8 @@ class HeadlessController:
         self.source_manager = source_admin.SourceManager(self)
         self._admin_attempts = AttemptLimiter()
         remote_targets = self._managed()
-        if not remote_targets:
-            raise RuntimeError(
-                "No server-manageable playback target configured. Add a supported "
-                "network receiver in the desktop app first.")
+        if not remote_targets:               # (it runs, so that one can be added)
+            log.warning("There's no screen the server can play on yet. Add a TV with the app or a phone")
         # Preserve original config indexes used by phone and connected desktop clients.
         self.screens.start(remote_targets)
         self.httpd = None
@@ -200,11 +198,11 @@ class HeadlessController:
     def web_status(self, who=history.FIRST):
         return self.call(lambda: self.screens.of(who).web_status(who))
 
-    def web_history(self, who=history.FIRST):
-        return self.call(lambda: self.screens.of(who).web_history(who))
+    def web_history(self, who=history.FIRST, sure=True):
+        return self.call(lambda: self.screens.of(who).web_history(who, sure))
 
-    def web_place(self, path, who=history.FIRST):
-        return self.call(lambda: self.screens.of(who).saved_place(path, who))
+    def web_place(self, path, who=history.FIRST, sure=True):
+        return self.call(lambda: self.screens.of(who).saved_place(path, who, sure))
 
     def web_pair(self, pin, name="Phone"):
         return self.call(lambda: self.engine.web_pair(pin, name))
@@ -239,9 +237,9 @@ class HeadlessController:
         answer = queue.Queue(maxsize=1)
 
         def take():
-            asked, _ = ScreenEngine.named(payload)
+            asked, gone = ScreenEngine.named(payload)
             screen = self._screen_for(asked)
-            if screen.kept_from("take", asked):
+            if gone or screen.kept_from("take", asked):
                 return answer.put({"ok": True})  # (nothing is stopped there)
             screen.take_left(asked, answer.put)
         self.call(take)
@@ -383,11 +381,6 @@ def main(argv=None):
     except Exception:                     # noqa: BLE001 - never stop the server starting
         log.exception("contain_children failed")
     _configure_dev_server_targets()
-    targets = config.CFG.get("targets", [])
-    if not any(_server_managed_target(t, TARGET_FACTORIES.get(t.get("type")))
-               for t in targets):
-        parser.error("No server-manageable playback target configured; add a supported "
-                     "network receiver using the desktop app first")
     # Preserve the full configuration: filtering it in memory could cause a later
     # save (e.g. auto-next or add-cast) to delete the user's VLC targets.
     port = args.port if args.port is not None else int(config.CFG["web"].get("port", 8950))

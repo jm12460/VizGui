@@ -190,6 +190,9 @@ class RemoteBackend(Backend):
         left = self._left_here() if kind == "target" else None
         if kind == "cast" and payload.get("index") is not None and self.local is not None:
             there = int(payload["index"])
+            if there == self._local_index() and payload.get("screen"):
+                # One of the server's that was removed since: the server says so.
+                return self.controller.command(kind, **payload)
             if (there == self._local_index()) != self._local_on:
                 self.command("target", index=there)      # to the VLC here, or away from it
             if self._local_on:
@@ -268,10 +271,11 @@ class RemoteBackend(Backend):
             return resume, None
         if index != self._server_status.get("target_index"):
             return resume, index
-        if now.get("path") != path or now.get("who") not in (None, "", self.picked() or history.FIRST):
+        me = self.picked() or history.FIRST
+        if now.get("path") != path or now.get("who") not in (None, "", me):
             return resume, None                  # (someone else watches it there by now)
-        # path: only if that's still what it plays when the server gets this
-        self.controller.command("transport", action="stop", path=path)
+        # only if it still plays that, and for us, when the server gets this
+        self.controller.command("transport", action="stop", path=path, watcher=me)
         return int(now.get("pos") or 0) or resume, None
 
     def refresh(self):
@@ -366,11 +370,11 @@ class EngineBackend(Backend):
     def web_status(self, who=history.FIRST):
         return self.engine.web_status(who)    # cached state only: HTTP-thread safe
 
-    def web_history(self, who=history.FIRST):
-        return self.engine.web_history(who)
+    def web_history(self, who=history.FIRST, sure=True):
+        return self.engine.web_history(who, sure)
 
-    def web_place(self, path, who=history.FIRST):
-        return self.engine.saved_place(path, who)
+    def web_place(self, path, who=history.FIRST, sure=True):
+        return self.engine.saved_place(path, who, sure)
 
     def history(self, done):
         done(history.watch_recent(who=profiles.mine()))

@@ -17,7 +17,7 @@ class FakeController:
     def web_status(self, who=None):
         return {"ok": True, "now": {"title": "Test Movie"}}
 
-    def web_history(self, who="main"):
+    def web_history(self, who="main", sure=True):
         return []
 
     def web_dispatch(self, kind, payload):
@@ -107,6 +107,7 @@ def test_session_command_dispatch(api_server):
     )
 
     assert result["ok"] is True
+    assert controller.commands[0][1].pop("still")() is True      # (asked again when it's its turn)
     assert controller.commands == [
         (
             "transport",

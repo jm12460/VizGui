@@ -225,7 +225,7 @@ class _WebHandler(BaseHTTPRequestHandler):
             q = urllib.parse.parse_qs(u.query)
             return self._still(q.get("path", [""])[0])
         if u.path in ("/api/history", "/api/sessions/default/history"):
-            items = self.win.web_history(self._who())
+            items = self.win.web_history(self._who(), self.asking["sure"])
             return self._json({"ok": True, "items": [i for i in items if not i.get("playing")],
                                "playing": next((i for i in items if i.get("playing")), None)})
         return self._send(404, "not found", "text/plain")
@@ -275,7 +275,7 @@ class _WebHandler(BaseHTTPRequestHandler):
                     self.server.media_tickets[ticket] = (
                         os.path.realpath(path), now + 6 * 3600, self._link_owner())
                 # Resume: where they are with it now (Engine.saved_place).
-                place = ({"pos": self.win.web_place(path, self._who())}
+                place = ({"pos": self.win.web_place(path, self._who(), self.asking["sure"])}
                          if body.get("saved") is True else {})
                 return self._json({"ok": True, "url": "/media/" + ticket, **place})
             except (ValueError, OSError, TypeError):
@@ -309,7 +309,9 @@ class _WebHandler(BaseHTTPRequestHandler):
         said, owner = body.get("who"), self.asking["who"]
         if owner or said or self.headers.get("X-Viz-Profile"):
             body["who"] = self._who(said)
-        body.update(sure=self.asking["sure"], locked=bool(owner))
+        token, here, asking = self.headers.get("X-Viz-Token", ""), self._here(), self.asking
+        body.update(sure=asking["sure"], locked=bool(owner),
+                    still=lambda: access.asker(token, here) == asking)     # (when it's its turn)
         body.pop("other", None)
         if owner and said != owner and isinstance(said, str) and profiles.known(said):
             body["other"] = True                 # it was someone else's at the time

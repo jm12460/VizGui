@@ -40,6 +40,20 @@ def moved_to(target, device):
     return {**out, "addr": new, "cast_port": device.get("cast_port") or out.get("cast_port") or "8009"}
 
 
+def as_one(targets):
+    """``targets`` with a TV that's in there twice, as it was added again at its
+    new address (an older app does that), once: there, with its own settings."""
+    out = []
+    for target in targets:
+        known = next((n for n, t in enumerate(out) if t.get("type") == target.get("type") == "cast"
+                      and same_tv(t, target)), None)
+        if known is None:
+            out.append(target)
+        else:
+            out[known] = moved_to(out[known], target)
+    return out
+
+
 def discovered(addr, clock=time.monotonic):
     """The device a recent scan found at ``addr``, or None."""
     with _discovered_lock:

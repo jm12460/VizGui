@@ -1608,11 +1608,11 @@ class MainWindow(QMainWindow):
     def web_pair(self, pin, name="Phone"):
         return self.engine.web_pair(pin, name)
 
-    def web_history(self, who=history.FIRST):
-        return self.engine.web_history(who)
+    def web_history(self, who=history.FIRST, sure=True):
+        return self.engine.web_history(who, sure)
 
-    def web_place(self, path, who=history.FIRST):
-        return self.engine.saved_place(path, who)
+    def web_place(self, path, who=history.FIRST, sure=True):
+        return self.engine.saved_place(path, who, sure)
 
     def web_status(self, who=history.FIRST):
         return self.engine.web_status(who)

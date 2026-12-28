@@ -297,11 +297,6 @@ class ServerClient:
             f"/api/sessions/{self.session_id}/history"
         )
 
-    def scan(self):
-        """The TVs the server finds on its network, without those that are
-        only for others."""
-        return self._request("/api/scan", timeout=30)
-
     def browse(self, source_index=0, sub=""):
         query = urllib.parse.urlencode({
             "src": int(source_index), "sub": sub,

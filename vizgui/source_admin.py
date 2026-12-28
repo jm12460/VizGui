@@ -17,7 +17,7 @@ try:
 except ImportError:  # Windows has no local Linux peer-credential channel.
     fcntl = None
 
-from . import access, config, devices, library, sandbox, server_identity, smb
+from . import access, chromecast, config, devices, library, sandbox, server_identity, smb
 from .source_management import keep_smb_credentials, public_sources, validate_new_source
 
 MAX_REQUEST = 65536
@@ -70,6 +70,23 @@ class SourceManager:
         self._screens = copy.deepcopy(config.CFG.get("targets", []))
         if self.controller is not None:
             self.controller.engine._sources_revision = self.revision
+
+    @staticmethod
+    def _changed_on_disk():
+        """Why the settings can't be saved now, or "". A desktop app on this
+        computer may have changed the rest (who's watching on it, say). That
+        isn't edited here, and save_config keeps it."""
+        try:
+            with open(config.CONFIG_PATH, encoding="utf-8") as f:
+                disk = json.load(f)
+        except (OSError, ValueError):
+            disk = None
+        if not isinstance(disk, dict):
+            return "Server configuration cannot be verified"
+        if any(disk.get(key, empty) != config.CFG.get(key, empty) for key, empty in (
+                ("sources", []), ("targets", []), ("library", {}), ("server", {}))):
+            return "Server configuration changed on disk; no changes were saved"
+        return ""
 
     def _is_newest(self, request):
         return type(request.get("revision")) is int and request["revision"] == self.revision
@@ -160,6 +177,8 @@ class SourceManager:
                 elif action == "screen_people":
                     if not self._is_newest(request):   # (else its number may be another screen's)
                         return {"ok": False, "error": CHANGED}
+                    if not_ours := self._changed_on_disk():
+                        return {"ok": False, "error": not_ours}
                     access.set_people(request.get("index"), request.get("people"))
             except ValueError as exc:
                 return {"ok": False, "error": str(exc)}
@@ -177,18 +196,8 @@ class SourceManager:
                 return {"ok": False, "error": str(exc)}
         elif not self._is_newest(request):
             return {"ok": False, "error": CHANGED}
-        try:
-            with open(config.CONFIG_PATH, encoding="utf-8") as f:
-                disk_config = json.load(f)
-        except (OSError, ValueError):
-            return {"ok": False, "error": "Server configuration cannot be verified"}
-        if not isinstance(disk_config, dict):
-            return {"ok": False, "error": "Server configuration cannot be verified"}
-        # A desktop app on this computer may have changed the rest (who's
-        # watching on it, say). That isn't edited here, and save_config keeps it.
-        if any(disk_config.get(key, empty) != config.CFG.get(key, empty) for key, empty in (
-                ("sources", []), ("targets", []), ("library", {}), ("server", {}))):
-            return {"ok": False, "error": "Server configuration changed on disk; no changes were saved"}
+        if not_ours := self._changed_on_disk():
+            return {"ok": False, "error": not_ours}
         updated = copy.deepcopy(config.CFG)
         if action == "add" and source is not None:
             updated["sources"].append(source)
@@ -208,7 +217,7 @@ class SourceManager:
             renamed = library.LIBRARY.keys_for(rename[0])
         elif action == "setup_save":
             try:
-                updated["targets"] = validate_targets(request.get("targets"))
+                updated["targets"] = chromecast.as_one(validate_targets(request.get("targets")))
                 key = _setup_text(request.get("tmdb_key", ""))
                 server_vlc = request.get("server_vlc")
                 if server_vlc is not None and type(server_vlc) is not bool:

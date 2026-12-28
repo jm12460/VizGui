@@ -30,7 +30,7 @@ def home(episodes, monkeypatch):  # noqa: F811
         s.settle()
         return answer or {"ok": True}
     win = SimpleNamespace(web_status=s.status, web_dispatch=dispatch,
-                          web_history=lambda who: s.screens.of(who).web_history(who),
+                          web_history=lambda who, sure: s.screens.of(who).web_history(who, sure),
                           web_pair=lambda pin, name: s.screens.of().web_pair(pin, name))
     httpd = webremote.start_web_server(win, 0)
     here = [True]
@@ -52,7 +52,7 @@ def home(episodes, monkeypatch):  # noqa: F811
                 return json.load(response)
         except urllib.error.HTTPError as exc:
             return {**json.load(exc), "code": exc.code}
-    yield SimpleNamespace(ask=ask, s=s, here=here, tokens=tokens)
+    yield SimpleNamespace(ask=ask, s=s, here=here, tokens=tokens, win=win, dispatch=dispatch)
     httpd.shutdown()
     httpd.server_close()
 

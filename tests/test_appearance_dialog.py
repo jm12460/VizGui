@@ -69,8 +69,8 @@ app = QApplication([])
 calls = []
 def manage(server, action, **payload):
     calls.append((action, payload))
-    if action == "setup_get":
-        return {"ok": True, "targets": [{"type": "cast", "name": "TV", "addr": "10.0.0.5"}],
+    if action == "setup_get" and not away:
+        return {"ok": True, "targets": [{"type": "cast", "name": "TV", "addr": "10.0.0.5", "uuid": "u1", "people": "main"}],
                 "tmdb_key": "k", "server_vlc": True, "revision": 3, "server": {"id": "s"}}
     if action == "pairing_get":
         return {"ok": True, "pin": "123456", "token": "old-token", "host": "10.0.0.140", "port": 8950}
@@ -84,7 +84,14 @@ with patch("vizgui.ui.dialogs.run_async", side_effect=sync), \\
      patch("vizgui.ui.dialogs.discover_cast_devices", return_value={"devices": [], "error": None, "message": ""}), \\
      patch("vizgui.ui.dialogs.save_config", side_effect=AssertionError("local config saved")), \\
      patch("vizgui.ui.dialogs.save_appearance"):
+    away = [1]                                   # its settings can't be read: nothing is searched
     dlg = SetupDialog(server=remote)
+    adding = lambda: {b.isEnabled() for b in (dlg.b_scan, dlg.b_by_addr, dlg.b_airplay, dlg.b_airplay_legacy)}
+    assert adding() == {False}
+    away.clear(); dlg._load_server_setup()
+    assert adding() == {True}
+    assert dlg._add_device({"name": "TV", "addr": "10.0.0.9", "uuid": "u1"})       # the router moved it
+    assert [(t["addr"], t["people"]) for t in dlg.targets] == [("10.0.0.9", "main")]
     tabs = dlg.findChild(QTabWidget)
     names = [tabs.tabText(i) for i in range(tabs.count())]
     assert names == ["Playback targets", "Phone Remote", "Library", "Server", "Appearance"], names

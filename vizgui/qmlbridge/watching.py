@@ -106,7 +106,7 @@ class InUseModel(QObject):
             if i == self._asked["screen"].get("i") or not target.get("selectable", True) or target.get("note"):
                 continue
             there = on(self._status, i)
-            found.append({"index": i, "name": str(target.get("name", "?")), "free": there is None,
+            found.append({"index": i, "screen": screen_id(self._status, i), "name": str(target.get("name", "?")), "free": there is None,
                           "note": line(self._status, there, me) if there else ""})
         return sorted(found, key=lambda t: not t["free"])
 
@@ -137,9 +137,10 @@ class InUseModel(QObject):
             name = {"screen": self._asked["name"]} if self._asked["name"] else {}
             self._play(self._asked["screen"].get("i"), take_over=True, **name)
 
-    @Slot(int)
-    def playOn(self, index):
-        self._play(index)
+    @Slot(int, str)
+    def playOn(self, index, screen=""):
+        """``screen``: which one that was when it was offered (others)."""
+        self._play(index, **({"screen": screen} if screen else {}))
 
     @Slot()
     def leave(self):

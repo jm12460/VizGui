@@ -160,7 +160,10 @@ class LocalPlayer(QObject):
             at = int(resume or 0)
             if take is not None:
                 try:
-                    at = int(client.take(path, take, **({"screen": on} if on else {})).get("pos") or at)
+                    taken = client.take(path, take, **({"screen": on} if on else {}))
+                    if taken.get("reason") == "elsewhere":
+                        return taken, at, None       # (or it would play twice)
+                    at = int(taken.get("pos") or at)
                 except Exception as exc:     # noqa: BLE001 - then from where it was last seen
                     log.warning("VLC on this PC: the server couldn't take it over (%s)", exc)
             media = client.request_media(path, **({"saved": True} if saved else {}))

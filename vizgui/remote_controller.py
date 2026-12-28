@@ -63,14 +63,19 @@ class RemoteController(QObject):
         if self._closed or self._polling:
             return
         self._polling = True
-        generation = self._generation
+        generation, who = self._generation, self._who()
         run_async(self.client.connection_status,
-                  lambda result: self._received(result, generation))
+                  lambda result: self._received(result, generation, who))
 
-    def _received(self, result, generation):
+    def _who(self):
+        return getattr(self.client, "profile", None)
+
+    def _received(self, result, generation, who=None):
         if self._closed or generation != self._generation:
             return
         self._polling = False
+        if who != self._who():                   # someone else sits here now: that was the last one's
+            return self.refresh()
 
         ok = isinstance(result, dict) and result.get("ok") is True
         if ok:
@@ -125,7 +130,7 @@ class RemoteController(QObject):
         epoch = self._connection_epoch
         server = dict(self._server)
         asked = time.monotonic()
-        who = getattr(self.client, "profile", None)      # who pressed: someone else may be
+        who = self._who()                                # who pressed: someone else may be
         if who:                                          # picked here before it's sent
             payload.setdefault("who", who)
         for number, name in (("index", "screen"), ("move_from", "from_screen")):
@@ -149,7 +154,8 @@ class RemoteController(QObject):
                     or epoch != self._connection_epoch):
                 return
             if isinstance(result, dict) and result.get("reason") in ("in_use", "no_screen"):
-                self.refused.emit(result)
+                if who == self._who():           # (else it was asked for by the last one)
+                    self.refused.emit(result)
             elif not isinstance(result, dict) or not result.get("ok"):
                 message = (
                     str(result.get("error", "Command failed"))

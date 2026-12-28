@@ -161,8 +161,8 @@ class SetupModel(QObject):
                 self._say("The server's settings aren't loaded yet")
                 return
             server, revision, tmdb_key, _ = self._server
-            self._server = (server, revision, tmdb_key, on)
-            self._commit(self._targets, "Saved. It applies when the server restarts.")
+            self._commit(self._targets, "Saved. It applies when the server restarts.",
+                         server=(server, revision, tmdb_key, on))
             return
         from .. import config, devices
         from ..config import save_config
@@ -308,6 +308,18 @@ class SetupModel(QObject):
         self._flows.start(f"Manage {client.host}", server_flows.admin_flow(client),
                           lambda _: (self.load(then), self.codeEntered.emit()))
 
+    def _managed(self, then):
+        """Whether TVs can be added here now. If that needs the server's admin
+        code: that step first, then ``then()``. (A search from here shows every
+        TV, and some of the server's may be only for others.)"""
+        if not self.readOnly:
+            return True
+        if self._admin_needed:
+            self.enterAdminCode(then)
+        else:
+            self.load(then)
+        return False
+
     def _server_call(self, action, callback, **payload):
         controller = getattr(self._backend, "controller", None)
         if controller is None:
@@ -386,7 +398,7 @@ class SetupModel(QObject):
 
     @Slot()
     def scan(self):
-        if self._scanning:
+        if self._scanning or not self._managed(self.scan):
             return
         self._scanning = True
         self._found = []
@@ -394,15 +406,6 @@ class SetupModel(QObject):
         discover = self._discover
         if discover is None:
             from ..chromecast import discover
-        scan_there = getattr(getattr(getattr(self._backend, "controller", None), "client", None), "scan", None)
-        if self.readOnly and callable(scan_there) and any(t.get("hidden") for t in self._targets):
-            # Some of the server's screens are only for others. It knows which.
-            look = discover
-
-            def discover():
-                found = scan_there()
-                return found if isinstance(found, dict) and found.get("ok") is True else look()
-
         def done(scan):
             self._scanning = False
             to_add, message = discovery_plan(
@@ -439,11 +442,7 @@ class SetupModel(QObject):
         """Add a Cast TV: marked added in the scan only once it's saved, then
         offered remote pairing. Connected without the admin code: that step
         first, then the add."""
-        if self.readOnly:
-            if not self._admin_needed:
-                self._say("The server's settings aren't loaded yet")
-                return
-            self.enterAdminCode(lambda: self._add_target(target))
+        if not self._managed(lambda: self._add_target(target)):
             return
         addr = target["addr"]
         if any(t.get("type") == "cast" and t.get("addr") == addr for t in self._targets):
@@ -486,6 +485,8 @@ class SetupModel(QObject):
             return
         if any(t.get("type") == "cast" and t.get("addr") == ip for t in self._targets):
             self._say(f"{ip} is already in your TVs")
+            return
+        if not self._managed(lambda: self.addByAddress(text)):
             return
         self._checking = True
         self._say(f"Checking {ip}…")
@@ -567,7 +568,8 @@ class SetupModel(QObject):
 
     @Slot(str)
     def addAirplay(self, mode="auto"):
-        if self._flows is None or mode not in airplay_flow.MODES:
+        if (self._flows is None or mode not in airplay_flow.MODES
+                or not self._managed(lambda: self.addAirplay(mode))):
             return
 
         def added(target):

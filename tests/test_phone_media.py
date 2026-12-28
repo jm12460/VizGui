@@ -52,7 +52,7 @@ def test_ticket_requires_auth_and_confined_file(media_server, tmp_path):
 def test_a_stream_to_resume_comes_with_the_place_of_whoever_asks(media_server):
     base, movie, server = media_server
     asked = []
-    server.win = SimpleNamespace(web_place=lambda path, who: asked.append((path, who)) or 122)
+    server.win = SimpleNamespace(web_place=lambda path, who, sure: asked.append((path, who)) or 122)
 
     def ask(**body):
         with fetch(base + '/api/media', data=json.dumps({'path': str(movie), **body}).encode(),

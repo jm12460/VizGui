@@ -23,7 +23,7 @@ import time
 
 from . import access, config, history, profiles
 from .chromecast import same_tv
-from .engine import Common, Engine
+from .engine import ELSEWHERE, Common, Engine
 from .helpers import display, same_file
 from .history import FIRST
 from .paths import log
@@ -41,7 +41,8 @@ class ScreenEngine(Engine):
         self._left_by = None             # and by whom
         self._hid = False                # whether what VLC was paused at wasn't shown even then
         self._heard = False              # whether it ever said what it plays
-        self._giving = None              # what goes on on another screen: see give_up
+        self._giving = None              # what goes on on another screen: see give_up,
+        self._gave = None                # and what did last: (path, the engine it went to)
         super().__init__(common=screens.common, places=screens.places.beside(), **options)
 
     def pick(self, i, who=FIRST):
@@ -78,12 +79,29 @@ class ScreenEngine(Engine):
             return
         launching, starting = self._casting, self._cancel_start()
         self._moving = None
-        self._left_at, self._left_by = self._launch_generation if launching else None, who
+        if launching:
+            self._left_at, self._left_by = self._launch_generation, who
+        elif self._left_by == who:               # (else what someone else left still opens)
+            self._left_at = None
         self._leave_vlc(starting, launching)
         self._let_go()
         self._started_by = ()
         if self._parked is not None:             # not shown again unless it's played by hand
             self._hid, self._parked["hidden"] = self._parked["hidden"], True
+
+    def removed(self):
+        """Its target was taken off the list: nothing starts there anymore.
+        What plays, plays to its end."""
+        self._moving = None
+        launching, handle = self._casting, getattr(self.active, "handle", None)
+        if not self._cancel_start() or not self._now_path:
+            return
+        if launching:
+            self._left_at, self._left_by = self._launch_generation, None
+        else:
+            self._abandon(self.active, self.target, self.tv, handle)
+        self.remember()
+        self._let_go()
 
     def come_back(self, i, who):
         """It's picked again."""
@@ -118,26 +136,31 @@ class ScreenEngine(Engine):
     def _targets_changed(self, previous):
         self.screens.targets_updated(previous)
 
-    def kept_from(self, kind, p):
-        if (self is self.screens.nowhere and kind not in (*self.ANY_SCREEN, "target", "addcast")
-                and p.get("index") is None and not kind.startswith("profile_")):
-            return {"ok": False, "error": "There's no screen to play on. Add a TV in Settings"}
-        return super().kept_from(kind, p)
-
     def _in_the_way(self, who):
         """Just after a restart it isn't known yet what a TV plays, but it is
         what it played before, and for whom."""
-        found = super()._in_the_way(who)
+        found, moving = super()._in_the_way(who), self._moving
+        if not found and moving is not None and moving["who"] != who and profiles.known(moving["who"]):
+            return self._theirs(moving["who"], moving["path"], moving["title"], "LOADING",
+                                moving["pos"], moving["dur"])
         noted = None if found or self._heard or self._now_path else history.current(self.places.key)
         them = history.whose(noted) if noted else who
         if them == who or not profiles.known(them):
             return found
         place = history.place(noted["path"], them) or {}
-        title = noted.get("title") or os.path.basename(noted["path"])
-        return {"i": self.target_index, "who": them, "path": noted["path"], "title": title,
-                "name": display(title), "state": "PLAYING", "pos": place.get("pos", 0),
-                "dur": place.get("dur", 0), "paused_s": 0,
-                "protected": profiles.person(them)["no_takeover"]}
+        return self._theirs(them, noted["path"], noted.get("title"), "PLAYING",
+                            place.get("pos", 0), place.get("dur", 0))
+
+    def _theirs(self, who, path, title, state, pos, dur):
+        title = title or os.path.basename(path)
+        return {"i": self.target_index, "who": who, "path": path, "title": title,
+                "name": display(title), "state": state, "pos": pos, "dur": dur, "paused_s": 0,
+                "protected": profiles.person(who)["no_takeover"]}
+
+    def _refused_there(self, i, who, p):
+        there = self.screens.on(i) or self.screens._start(i)
+        return (self._unplayable(p) or there._in_use(who, p, there._in_the_way(who))
+                or there._not_ready(there.target))
 
     def web_do(self, kind, p):
         answer = super().web_do(kind, p)
@@ -145,25 +168,45 @@ class ScreenEngine(Engine):
             self.screens.forget(p.get("id"))
         return answer
 
-    def _playing_for(self, who):
+    def _playing_for(self, who, sure=True):
         found = {}
         for engine in [*self.screens.engines, self]:
-            found.update(Engine._playing_for(engine, who))
+            found.update(Engine._playing_for(engine, who, sure))
         return found
 
     # ── what's continued from another screen ───────────────────────────────
 
+    def _has_by_now(self, path, index):
+        """The engine that ``path`` was left on, at ``index``; or the one it
+        went on with from there, when that was already asked for: an offer in
+        another window may be from before."""
+        first = there = self.screens.on(index)
+        for _ in self.screens.engines:
+            if (there is None or there._giving or there._now_path and same_file(there._now_path, path)
+                    or not there._gave or not same_file(there._gave[0], path)):
+                break
+            there = there._gave[1]
+        has = there is not None and there._now_path and same_file(there._now_path, path)
+        return there if has else first
+
+    def _place_left(self, path, resume, move_from, who=FIRST):
+        there = self.screens.on(move_from) if type(move_from) is int and move_from >= 0 else None
+        if (there is not None and there._gave and same_file(there._gave[0], path) and not there._giving
+                and not (there._now_path and same_file(there._now_path, path))):
+            return self.saved_place(path, who) or resume     # (it went on since the offer was made)
+        return super()._place_left(path, resume, move_from, who)
+
     def _left_playing(self, path, index):
-        there = self.screens.on(index)
+        there = self._has_by_now(path, index)
         if there is not None and there._giving and same_file(there._giving["left"]["path"], path):
             return there._giving["left"]         # being stopped for this already
         if (there is None or there is self or there.target == "vlc" or not there._now_path
                 or not same_file(there._now_path, path)):
             return None
-        return there._as_left(config.CFG["targets"][index])
+        return there._as_left(there.tv)
 
     def _move_here(self, path, resume, move_from, by=(), who=None):
-        there = self.screens.on(move_from)
+        there = self._has_by_now(path, move_from)
         if (self._now_path and same_file(self._now_path, path) and (there is self or
                 there is not None and (not there._now_path or there._user_stopped)
                 and self.places.who == (who or FIRST))):
@@ -179,21 +222,22 @@ class ScreenEngine(Engine):
         return super()._move_here(path, resume, move_from, by, who)
 
     def take_left(self, p, reply):
-        there = self.screens.on(p.get("index"))
+        there = self._has_by_now(p.get("path"), p.get("index"))
         if there is not None and there.places.who != profiles.resolve(p.get("who")):
             return reply({"ok": True})
         super().take_left(p, reply)
 
-    def _stop_left(self, left, resume, then):
-        left["engine"].give_up(left, resume, then)
+    def _stop_left(self, left, resume, then, to=None):
+        left["engine"].give_up(left, resume, then, to)
 
-    def give_up(self, left, resume, then):
+    def give_up(self, left, resume, then, to=None):
         """What plays here goes on on another screen: see Engine._stop_left.
         Asked for on several, while this one is still being stopped, it goes on
         on the last of them."""
+        self._gave = (left["path"], to) if to is not None else None
         if self._giving is not None and self._giving["left"] is left:
-            self._giving["then"] = then
-            return
+            before, self._giving["then"] = self._giving["then"], then
+            return before(None, ELSEWHERE)
         self._giving = giving = {"left": left, "then": then}
 
         def given(pos, error):
@@ -386,7 +430,7 @@ class Screens:
                       if 0 <= engine.target_index < len(previous) else None)
             engine.target_index = i
             if i < 0:
-                engine._moving = None            # nothing starts there anymore
+                engine.removed()
                 if before is not None and before.get("type") == "cast":
                     went[engine] = next((n for n, t in enumerate(targets) if t.get("type") == "cast"
                                          and same_tv(t, before)), None)

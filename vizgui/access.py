@@ -67,9 +67,13 @@ def people(target, everybody=None):
     return [who for who in str(said or "").split() if who in everybody] or [FIRST]
 
 
-def open_to(target, who, sure=True):
-    allowed = people(target)
+def among(allowed, who, sure=True):
+    """Whether someone gets to what's for ``allowed`` (see people)."""
     return allowed is None or bool(sure) and who in allowed
+
+
+def open_to(target, who, sure=True):
+    return among(people(target), who, sure)
 
 
 def may_use(index, who, sure=True):
@@ -107,25 +111,30 @@ def set_people(index, who):
 
 def shown(status, who, asking):
     """``status`` (Engine.web_status) as this device may see it. A screen it
-    doesn't get to keeps its place in the list, without what it is or plays."""
-    out = {**status, "device": dict(asking)}
+    doesn't get to keeps its place in the list, without what it is or plays.
+    Whom each one is for is in the status, as the list may have changed since."""
+    out, sure = {**status, "device": dict(asking)}, asking["sure"]
     if status.get("remote_playing") and profiles.listing():      # someone's own computer: only that
         out["remote_playing"] = {"title": "", "pos": 0, "dur": 0}
-    if (status.get("taken") or {}).get("i") == -1 and not asking["sure"]:
-        out["taken"] = None                      # that screen was removed: whose it was isn't known
-    hidden = {t["i"] for t in status.get("targets") or [] if not may_use(t["i"], who, asking["sure"])}
+    listed = status.get("targets") or []
+    hidden = {t["i"] for t in listed if not among(t.get("people"), who, sure)}
+    out["targets"] = [{k: v for k, v in t.items() if k != "people"} for t in listed]
+    # (-1: that screen was removed, and whose it was isn't known anymore)
+    for key in ("taken", "handoff"):
+        i = (status.get(key) or {}).get("i")
+        if i in hidden or i == -1 and not sure:
+            out[key] = None
+    still_on = out.pop("still_on", None)
+    if still_on in hidden or still_on == -1:
+        out["still_playing"] = ""
     if not hidden:
         return out
     # VLC has the remote of the TV before it: whoever gets to that TV may use it.
     if status.get("tv_index") is None or status["tv_index"] in hidden:
         out.update(tv="", tv_keys=False, tv_problem=False, volume=status.get("volume_here", False))
-    if (status.get("taken") or {}).get("i") in hidden:
-        out["taken"] = None
-    if status.get("handoff") and not asking["sure"]:       # (it may have been on one of these)
-        out["handoff"] = {**status["handoff"], "on": ""}
     out["targets"] = [t if t["i"] not in hidden else {
         "i": t["i"], "name": "Private screen", "type": "", "addr": "", "note": PRIVATE,
-        "selectable": False, "hidden": True} for t in status["targets"]]
+        "selectable": False, "hidden": True} for t in out["targets"]]
     # That something plays there still holds off a restart (updates.py).
     out["screens"] = [s if s.get("i") not in hidden else {"i": s.get("i"), "state": s.get("state")}
                       for s in status.get("screens") or []]

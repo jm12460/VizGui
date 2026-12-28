@@ -17,7 +17,7 @@ from ..sources import mount_smb_entry
 from ..source_management import keep_smb_credentials
 from .. import smb
 from ..chromecast import discover as discover_cast_devices
-from .. import airplay
+from .. import airplay, chromecast
 from ..helpers import discovery_plan
 from ..chromecast import probe_tv
 from ..playback import TARGET_FACTORIES
@@ -1162,7 +1162,8 @@ class SetupDialog(QDialog):
                   "cast_port": d.get("cast_port", "8009")}
         if isinstance(d.get("uuid"), str) and d["uuid"]:
             target["uuid"] = d["uuid"]
-        self.targets.append(target)
+        # (one the router gave a new address is still that TV, and whose it is)
+        self.targets = chromecast.as_one([*self.targets, target])
         return True
 
     def _autoscan(self):
@@ -1187,6 +1188,13 @@ class SetupDialog(QDialog):
         self.b_scan.setEnabled(False)
         self.tgt_status.setText("🔍 Scanning…")
         run_async(discover_cast_devices, self._scan_done)
+
+    def _set_adding_enabled(self, enabled):
+        """Connected: once the server's settings are here. (A search shows every
+        TV, and some of the server's may be only for others.)"""
+        self.b_scan.setEnabled(enabled)
+        self.b_by_addr.setEnabled(enabled)
+        self._set_airplay_enabled(enabled)
 
     def _set_airplay_enabled(self, enabled):
         self.b_airplay.setEnabled(enabled)
@@ -1521,6 +1529,7 @@ class SetupDialog(QDialog):
 
     def _load_server_setup(self):
         self.b_save.setEnabled(False)
+        self._set_adding_enabled(False)
         from .admin_pairing import ensure_admin
         ensure_admin(self, self.server.client, self._load_server_setup_now,
                      lambda: self.tgt_status.setText(
@@ -1540,6 +1549,7 @@ class SetupDialog(QDialog):
             self.tmdb_key.setText(str(result.get("tmdb_key", "")))
             self.srv_vlc.setChecked(result.get("server_vlc") is True)
             self.b_save.setEnabled(True)
+            self._set_adding_enabled(True)
             self._refresh()
             self._baseline = self._edit_state()
             self._autoscan()

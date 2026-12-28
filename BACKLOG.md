@@ -43,7 +43,10 @@ deferred if they are not worth pursuing.
   (nothing saved yet after 50 seconds on a TV that nobody has picked anymore).
   89760 (a place goes back from the end), and with a
   private screen 89360, 89379 and 89556 (a place goes back), all four the same
-  before the fixes for two people at once.
+  before the fixes for two people at once. 89970 (a place goes back to the
+  start), and with a private screen 90398 (a TV starts something by itself
+  after a takeover) and 90594 (starts at 0 instead of 0:23), all three the same
+  before what the second review found was fixed.
 - **A place that couldn't be sent is lost** — Open (2026-12-28, evenings 87084
   and 89234 with a private screen). A computer that plays in its own VLC and loses its
   connection until after the video ended never tells the server where it got to:

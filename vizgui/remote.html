@@ -477,6 +477,7 @@ function cmd(b,quiet){const asked=Date.now(),who=WHO,       // who pressed: some
  d=lastCmd.then(()=>sendCmd(b,quiet,asked,who));
  lastCmd=d.catch(()=>{});return d;}
 async function sendCmd(b,quiet,asked,who){const d=Date.now()-asked>CMD_LATE_MS?{ok:false,__net:true}:await api('/api/cmd',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},/^[A-Za-z0-9]+$/.test(who)?{'X-Viz-Profile':who}:{}),body:JSON.stringify(b)});
+ if((d.reason==='in_use'||d.reason==='no_screen')&&who!==WHO)return d;      // it was the last one's question
  if(d.reason==='in_use'){showInUse(d);return d;}
  if(d.reason==='no_screen'&&askWhere(d))return d;
  if(!d.ok&&!d.__401&&!quiet)toast(d.__net?"Not sent \u2014 can't reach VizGui.":(d.error||"VizGui couldn't do that."));
@@ -635,15 +636,15 @@ function otherScreens(){const on=i=>(LAST.screens||[]).find(s=>s.i===i&&s.path);
 function listScreens(){$('inuse-other').style.display='none';
  $('inuse-list').replaceChildren(...otherScreens().map(({t,s})=>{const b=document.createElement('button');b.appendChild(document.createTextNode(t.name));
   if(s){const n=document.createElement('small');n.textContent=watchingText(s);b.appendChild(n);}
-  b.addEventListener('click',()=>playInstead(on(t.i)));return b;}));}
+  const there=on(t.i);b.addEventListener('click',()=>playInstead(there));return b;}));}      // (its number may change)
 function closeInUse(){inUse=null;$('inuse').classList.remove('on');}
 function takeOver(){if(inUse)playInstead(Object.assign({take_over:true},on(inUse.i,inUse.id)));}
 /* There, in one go: another of their phones may pick a screen in between. */
 function playInstead(how){const b=Object.assign({},inUse.play,how);closeInUse();setTimeout(poll,400);cmd(b);}
-async function continueHere(){const o=offer;if(!o)return;showOffer(null);
+async function continueHere(){const o=offer,who=WHO;if(!o)return;showOffer(null);
  const b={kind:'cast',path:o.path,resume:o.pos};if(o.from!==undefined){b.move_from=o.from;if((o.played||{}).screen)b.from_screen=o.played.screen;}
  setTimeout(poll,400);const d=await cmd(b);
- if(d.__net&&!offer)showOffer(o);                          // not sent: it can be tried again
+ if(d.__net&&!offer&&who===WHO)showOffer(o);                          // not sent: it can be tried again
 }
 const reachable=(secs,dur)=>Math.round(Math.min(Math.max(secs,0),Math.max(dur-5,0)));     // its very end would be the next one
 async function goTo(secs){const p=PLAYED;if(!(p.dur>0))return;
@@ -780,7 +781,7 @@ function openWho(){$('wholist').replaceChildren(...(PEOPLE||[]).map(p=>{const b=
 function pickWho(id){const other=id!==WHO;setWho(id);$('whobox').classList.remove('on');$('who').replaceChildren();syncPeople({profiles:PEOPLE});
  if(!other)return;closeDetail();LIB=null;libSeq++;recentSeq++;playSeq++;      // (answers that are still out, too)
  renderLibrary();$('clist').replaceChildren();$('cclear').style.display='none';$('pmsg').replaceChildren();
- showOffer(null);playedOn=offeredTo=null;closeInUse();$('taken').classList.remove('on');poll();     // those were the last one's
+ showOffer(null);playedOn=offeredTo=recoveryContext=null;closeInUse();$('taken').classList.remove('on');$('recovery').classList.remove('on');poll();     // those were the last one's
  if($('v-library').classList.contains('on'))loadLibrary(false);if($('continue').classList.contains('on'))loadContinue();}
 function field(label,value){const i=document.createElement('input');i.type='text';i.maxLength=24;i.placeholder=label;i.value=value||'';
  i.setAttribute('aria-label',label);i.setAttribute('autocomplete','off');return i;}
@@ -915,7 +916,8 @@ function section(title,cls,tiles){if(!tiles.length)return null;const f=document.
  const h=document.createElement('div');h.className='lsec';h.textContent=title;f.appendChild(h);
  const g=document.createElement('div');g.className=cls;tiles.forEach(t=>g.appendChild(t));f.appendChild(g);return f;}
 const NO_FOLDERS='No media folders yet. Add one on the computer: VizGui \u2192 \u2699 Settings \u2192 Media sources.';
-function renderLibrary(){const body=$('lbody');body.replaceChildren();if(!LIB)return;
+function renderLibrary(){const body=$('lbody'),row=()=>[...body.children].find(c=>c.className==='lrow'),at=(row()||{}).scrollLeft|0;
+ body.replaceChildren();if(!LIB)return;
  const q=$('lsearch').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
  const src=$('lsrc').value;
  const ok=it=>(src===''||String(it.src)===src)&&q.every(w=>(it.title+' '+(it.year||'')).toLowerCase().includes(w));
@@ -924,6 +926,7 @@ function renderLibrary(){const body=$('lbody');body.replaceChildren();if(!LIB)re
  const shows=sortItems(LIB.shows.filter(ok)).map(s=>tile(s,s.total+(s.total===1?' episode':' episodes'),0,s.state==='done'?'✓':'',()=>openShow(s.key)));
  const movies=sortItems(LIB.movies.filter(ok)).map(m=>tile(m,m.year?String(m.year):'',m.finished?0:itemPct(m),m.finished?'✓':'',()=>openMovie(m)));
  for(const sec of [section('Continue watching','lrow',cont),section('Shows','lgrid',shows),section('Movies','lgrid',movies)])if(sec)body.appendChild(sec);
+ if(at&&row())row().scrollLeft=at;
  if(!body.children.length&&LIB.scanning&&!q.length)return;   // first scan: titles appear as they're found
  if(!body.children.length)body.appendChild(msgDiv(q.length?'No matches.':(LIB.sources||[]).length?
   'No videos found yet. Add a media folder on the computer (VizGui \u2192 \u2699 Settings \u2192 Media sources), or copy videos in and tap \u27f3 to rescan.':NO_FOLDERS));}
@@ -982,7 +985,7 @@ async function playHere(path,resume,name,saved){const seq=++playSeq,m=$('pmsg'),
 /* Something started, stopped or went on to the next: the lists and the open
    show or movie say where they are with it now. Where they are on the page stays. */
 let PLAYS=null,OPEN=null,followT=null;
-function follow(d){const n=d.now||{},plays=JSON.stringify([n.state?n.path:null,(d.screens||[]).map(s=>[s.i,s.who,s.path])]),first=PLAYS===null;
+function follow(d){const n=d.now||{},plays=JSON.stringify([n.state?n.path:null,!!d.remote_playing,(d.screens||[]).map(s=>[s.i,s.who,s.path])]),first=PLAYS===null;
  if(plays===PLAYS)return;PLAYS=plays;if(first)return;clearTimeout(followT);followT=setTimeout(catchUp,1500);}
 async function catchUp(){if(!LIB||!$('v-library').classList.contains('on')||document.hidden)return;
  const o=OPEN,seq=detailSeq;await loadLibrary(false);

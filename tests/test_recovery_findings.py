@@ -57,6 +57,7 @@ def test_web_cast_of_empty_file_returns_the_friendly_reason(tmp_path):
     bad = tmp_path / "bad.mp4"
     bad.write_bytes(b"")
     e, _, _ = make_engine()
+    e.target_index = 0
     cfg = {**CFG, "sources": [{"name": "Media", "path": str(tmp_path)}]}
     with mock.patch.object(E.config, "CFG", cfg), \
          mock.patch.object(webremote.config, "CFG", cfg):
@@ -116,7 +117,7 @@ class StoppingController:
     def web_status(self, who=None):
         raise webremote.ServerStopping("Server is stopping")
 
-    def web_history(self, who="main"):
+    def web_history(self, who="main", sure=True):
         return []
 
     def web_dispatch(self, kind, payload):

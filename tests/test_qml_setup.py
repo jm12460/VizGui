@@ -338,8 +338,8 @@ def test_without_the_admin_code_the_servers_tvs_show_and_add_asks_for_the_code()
     model.load()
     assert model.readOnly and model.needsAdmin
     assert [t["name"] for t in model.targets] == ["Basement TV"]      # read-only, from the status
-    model.scan()
-    assert [(d["name"], d["added"]) for d in model.found] == [("Basement TV", True), ("Den TV", False)]
+    model._found = [{"name": n, "addr": a, "cast_port": "8009", "uuid": "", "added": x} for n, a, x in (
+        ("Basement TV", "192.0.2.10", True), ("Den TV", "192.0.2.21", False))]    # (found while it was loaded)
     model.addFound(1)
     assert [c[0] for c in controller.calls] == ["setup_get"]          # nothing saved yet
     assert flows.started[-1][0] == "Manage 192.0.2.1"                  # the admin-code step

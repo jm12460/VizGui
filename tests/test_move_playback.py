@@ -298,7 +298,7 @@ def test_vlc_here_takes_over_from_the_servers_tv_at_its_place_now():
     assert controller.sent == []                             # picking it stops nothing
     controller.status_changed.emit(on_the_tv(pos=900))       # the banner was up a while
     b.command("cast", path=EP, resume=820, move_from=0)
-    assert controller.sent == [("transport", {"action": "stop", "path": EP})]
+    assert controller.sent == [("transport", {"action": "stop", "path": EP, "watcher": "main"})]
     assert local._vlc.started[-1][1] == 900
 
 

@@ -37,7 +37,7 @@ Popup {
                     implicitHeight: 54
                     hoverEnabled: true
                     Accessible.name: "Play on " + modelData.name + (modelData.note ? ", " + modelData.note : "")
-                    onClicked: inUse.playOn(modelData.index)
+                    onClicked: inUse.playOn(modelData.index, modelData.screen)
                     background: Rectangle { radius: 14; color: choice.hovered ? Theme.hover : Theme.panel
                                             border.color: choice.visualFocus ? Theme.accentSoft : Theme.panelBorder }
                     contentItem: RowLayout {

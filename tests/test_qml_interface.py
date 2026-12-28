@@ -504,12 +504,18 @@ def test_settings_highlight_steps_through_every_section_in_order(interface, heig
     assert page.property("current") == 0 and warnings == []
 
 
+def no_tvs_yet(action, callback, **payload):
+    """A server's answer to SetupModel._server_call."""
+    callback({"ok": True, "targets": [], "revision": 1, "server": {}})
+
+
 def test_first_run_steps_and_finish(tmp_path):
     from PySide6.QtCore import QObject
     QApplication.instance() or QApplication([])
     ui = QmlInterface(FakeBackend(), settings=QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat),
                       first_run=True)
     ui.setup._discover = lambda: {"devices": [{"name": "Basement TV", "addr": "192.0.2.10"}]}
+    ui.setup._server_call = no_tvs_yet
     warnings = []
     ui.engine.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
     root = ui.load()
@@ -741,6 +747,7 @@ def test_first_run_offers_add_by_address_when_no_tv_is_found(tmp_path):
     ui = QmlInterface(FakeBackend(), settings=QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat),
                       first_run=True)
     ui.setup._discover = lambda: {"devices": [], "error": None, "message": ""}
+    ui.setup._server_call = no_tvs_yet
     typed = []
     ui.setup._probe = lambda text: typed.append(text) or {"ok": False, "error": "Nothing answered"}
     warnings = []

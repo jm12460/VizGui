@@ -226,6 +226,13 @@ def player():
     return p, client, vlc, now
 
 
+def test_what_went_on_elsewhere_meanwhile_doesnt_play_here_too():
+    p, client, vlc, _ = player()
+    client.take = lambda path, index, **_: {"ok": False, "reason": "elsewhere", "error": "It goes on on another screen"}
+    p.play("/media/e01.mkv", 120, 0)
+    assert vlc.started == [] and p.request["state"] == "failed" and "another screen" in p.request["error"]
+
+
 def test_plays_a_server_file_through_the_relay_and_reports_progress():
     p, client, vlc, now = player()
     p.play("/media/e01.mkv", 120)
