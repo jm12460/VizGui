@@ -145,6 +145,13 @@ deferred if they are not worth pursuing.
 
 ## Ideas
 
+- **4K HDR for two people at once** — Open (measured 2026-12-28 on an RTX 3090
+  with made-up 24 fps clips, VizGui's own ffmpeg command). Converting two at
+  the same time runs at 8.3 times real time each for 1080p, 2.4 for 4K and 1.9
+  for 4K HDR made 1080p. 4K HDR kept at 4K reaches 1.1 times by itself, so
+  a second conversion beside it makes both wait. Perhaps: 1080p for HDR while
+  something else is being converted. (Files a TV plays as they are cost
+  nothing.)
 - **Media keys on Windows while another program is in front** — Open
   (2026-12-28). The keyboard's play and next keys work in VizGui's own window.
   On Linux they always do (MPRIS); Windows has its own way for that (SMTC).
