@@ -474,8 +474,9 @@ function cmd(b,quiet){const asked=Date.now(),who=WHO,       // who pressed: some
  d=lastCmd.then(()=>sendCmd(b,quiet,asked,who));
  lastCmd=d.catch(()=>{});return d;}
 async function sendCmd(b,quiet,asked,who){const d=Date.now()-asked>CMD_LATE_MS?{ok:false,__net:true}:await api('/api/cmd',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},/^[A-Za-z0-9]+$/.test(who)?{'X-Viz-Profile':who}:{}),body:JSON.stringify(b)});
- if(d.reason==='in_use')showInUse(d);
- else if(!d.ok&&!d.__401&&!quiet)toast(d.__net?"Not sent \u2014 can't reach VizGui.":(d.error||"VizGui couldn't do that."));
+ if(d.reason==='in_use'){showInUse(d);return d;}
+ if(d.reason==='no_screen'&&askWhere(d))return d;
+ if(!d.ok&&!d.__401&&!quiet)toast(d.__net?"Not sent \u2014 can't reach VizGui.":(d.error||"VizGui couldn't do that."));
  return d;}
 function nextDelay(){return fails<LOST_AFTER?POLL_MS:BACKOFF_MS[Math.min(fails-LOST_AFTER,BACKOFF_MS.length-1)];}
 function stopPolling(){loopGen++;clearTimeout(pollTimer);pollTimer=null;}
@@ -618,6 +619,12 @@ function showInUse(d){const s=d.screen||{};inUse={i:s.i,play:{kind:'cast',path:d
   (s.protected?personName(s.who)+" doesn't want others to take over.":'If you take over, their place is saved.');
  $('inuse-over').style.display=s.protected?'none':'';$('inuse-list').replaceChildren();
  $('inuse-other').style.display=otherScreens().length?'':'none';$('inuse').classList.add('on');}
+/* Play without a screen picked: on which? False when there's none to pick. */
+function askWhere(d){inUse={play:{kind:'cast',path:d.path,resume:d.resume|0}};if(d.saved===true)inUse.play.saved=true;
+ if(d.move_from!==undefined&&d.move_from!==null)inUse.play.move_from=d.move_from;
+ if(!d.path||!otherScreens().length){inUse=null;return false;}
+ $('inuse-head').textContent='Where should it play?';$('inuse-text').textContent='No screen is picked yet.';
+ $('inuse-over').style.display='none';listScreens();$('inuse').classList.add('on');return true;}
 function otherScreens(){const on=i=>(LAST.screens||[]).find(s=>s.i===i&&s.path);
  return (LAST.targets||[]).filter(t=>t.i!==inUse.i&&t.selectable!==false&&!t.note).map(t=>({t,s:on(t.i)})).sort((a,b)=>!!a.s-!!b.s);}
 function listScreens(){$('inuse-other').style.display='none';

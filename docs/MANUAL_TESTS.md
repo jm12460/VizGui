@@ -27,6 +27,9 @@ model and browser version.
 - [ ] Leave a show's page open, watch on for a while (here, or on another
       device), stop, and press **Resume** on that page: it starts where you
       stopped, not where the page was loaded.
+- [ ] Play without a screen picked (a computer for anyone, while a private
+      screen is picked for that person): it asks where to play, and plays
+      there. The same on the phone. No error stays under the remote.
 - [ ] An HEVC 10-bit or HDR file plays (transcoded); a file with ASS/PGS
       subtitles shows them.
 - [ ] Library: add a large folder or NAS share; titles appear while the first

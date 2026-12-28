@@ -3,10 +3,12 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "."
 
-// Text button with an optional leading icon. `primary` is the white one.
+// Text button with an optional leading icon, and one after the text (a
+// chevron: it opens a choice). `primary` is the white one.
 AbstractButton {
     id: control
     property string glyph: ""
+    property string after: ""
     property bool primary: false
     property bool outlined: false
     property real pillHeight: 48
@@ -42,6 +44,7 @@ AbstractButton {
                 font.pixelSize: control.pillHeight >= 48 ? 15 : 13
                 font.weight: control.primary ? Font.ExtraBold : Font.Bold
             }
+            Icon { visible: control.after !== ""; name: control.after; size: 16; color: control.fg }
         }
     }
 }

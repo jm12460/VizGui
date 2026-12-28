@@ -17,8 +17,10 @@ class StatusFeed(QObject):
     """Collects what happened (connection, playback, library) for the UI.
 
     Events are newest first. ``latest`` is the newest warning or error that
-    hasn't been superseded by a later "ok" about the same thing; the status
-    card shows it under the health dots, and the history shows everything."""
+    hasn't been superseded by a later "ok" about the same thing, or by going on
+    (``went_on``); the status card shows it under the health dots, and the
+    history shows everything."""
+    JUST_NOW_S = 3
     changed = Signal()
     toast = Signal(str, str)              # tone, text: brief confirmations
 
@@ -36,13 +38,25 @@ class StatusFeed(QObject):
         if not text:
             return
         tone = tone if tone in TONES else "info"
-        if self._events and self._events[0]["text"] == text:
+        if self._events and self._events[0]["text"] == text and not self._events[0].get("over"):
             return                         # repeated status lines add nothing
         ts = self._now() if now is None else now
         self._events.insert(0, {"tone": tone, "text": text, "time": clock(ts), "ts": ts})
         del self._events[MAX_EVENTS:]
         if tone == "ok":
             self.toast.emit(tone, text)
+        self.changed.emit()
+
+    def went_on(self):
+        """Another screen was picked, or something else plays: errors from
+        before were about something that was tried then, and are over. Not a
+        lost connection, and not one from just now: its status may still come."""
+        if self._server != "ok":
+            return
+        before = self._now() - self.JUST_NOW_S
+        for event in self._events:
+            if event["tone"] == "error" and event["ts"] < before:
+                event["over"] = True
         self.changed.emit()
 
     def set_server(self, ok):
@@ -62,7 +76,7 @@ class StatusFeed(QObject):
 
     def _latest(self):
         for event in self._events:
-            if event["tone"] in ("warn", "error"):
+            if event["tone"] in ("warn", "error") and not event.get("over"):
                 return event
             if event["tone"] == "ok":
                 return {}

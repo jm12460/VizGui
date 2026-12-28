@@ -437,7 +437,8 @@ Item {
                 title: "Paired phones and computers"
                 keywords: "devices remove sign out forget owner whose"
                 detail: phone.devicesError || (phone.devices.length
-                        ? "Each has its own key. Removing one signs it out; the others stay paired."
+                        ? (people.several ? "Choose whose each one is. " : "Each has its own key. ")
+                          + "Removing one signs it out; the others stay paired."
                         : "Nothing is paired yet.")
                 PillButton { text: "Refresh"; outlined: true; pillHeight: 40; onClicked: phone.loadDevices() }
             }
@@ -465,7 +466,9 @@ Item {
                         }
                         PillButton {
                             visible: people.several && !device.confirmRemove
+                            objectName: "deviceFor"
                             text: device.owner ? "For " + device.owner.name : "For anyone"; outlined: true; pillHeight: 36
+                            after: device.choosing ? "chevronUp" : "chevronDown"
                             Accessible.name: device.modelData.name + ": " + text + ". Change"
                             onClicked: device.choosing = !device.choosing
                         }

@@ -76,6 +76,65 @@ def test_the_window_asks_and_plays_on_another_screen(bobs):
     assert not dialog.property("visible")
 
 
+NOWHERE = {"ok": False, "reason": "no_screen", "error": "Pick a screen first", "path": "/m/c.mkv",
+           "resume": 90, "saved": True, "move_from": None}
+
+
+def test_without_a_screen_picked_the_window_asks_where_and_plays_there(bobs):
+    made, root = bobs
+    own = {"name": "VLC on this PC", "type": "local_vlc", "selectable": True}
+    private = {"i": 1, "name": "Private screen", "selectable": False, "hidden": True, "note": "Private"}
+    made.backend._set_status(status(target_index=-1, targets=[TARGETS[0], private, own]))
+    made.backend.refused.emit(NOWHERE)
+    settle(300)
+    dialog = root.findChild(QObject, "inUseDialog")
+    assert dialog.property("visible") and dialog.property("picking")          # the list, right away
+    assert (made.in_use.title, made.in_use.text) == ("Where should it play?", "No screen is picked yet.")
+    assert not root.findChild(QObject, "inUseTakeOver").property("visible")
+    made.in_use.takeOver()
+    assert made.backend.sent == [] and [o["name"] for o in made.in_use.others] == ["VLC on this PC", "Den TV"]
+    made.in_use.playOn(2)
+    settle(300)
+    assert made.backend.sent == [("target", {"index": 2}),
+                                 ("cast", {"path": "/m/c.mkv", "resume": 90, "saved": True})]
+    assert not dialog.property("visible") and made.status.latest == {}
+
+
+def test_without_any_screen_to_pick_the_window_just_says_so(bobs):
+    made, _ = bobs
+    made.backend._set_status(status(target_index=-1, targets=[]))
+    made.backend.refused.emit(NOWHERE)
+    assert not made.in_use.asking and made.status.latest["text"] == "Pick a screen first"
+
+
+def test_an_error_is_gone_from_the_card_once_they_went_on(bobs):
+    made, _ = bobs
+    at = [1000.0]
+    made.status._now = lambda: at[0]
+    said = lambda: made.status.latest.get("text")                             # noqa: E731
+    made.backend._set_status(status(target_index=-1))
+    made.backend.message.emit("error", "Pick a screen first")
+    made.backend._set_status(status(target_index=-1))
+    assert said() == "Pick a screen first"
+    at[0] += 1
+    made.backend._set_status(status(target_index=1))
+    assert said() == "Pick a screen first"              # just now: it may be about this very screen
+    at[0] += 10
+    made.backend._set_status(status(target_index=1, now={"path": "/m/a.mkv", "title": "a.mkv"}))
+    assert said() is None and made.status.events[0]["text"] == "Pick a screen first"
+    made.backend.message.emit("error", "Pick a screen first")                 # again: it's said again
+    assert said() == "Pick a screen first"
+    at[0] += 10
+    made.backend.message.emit("warn", "The folder is missing")
+    made.backend._set_status(status(target_index=2))
+    assert said() == "The folder is missing"
+    made.backend.connectionChanged.emit(False)
+    made.backend.message.emit("error", "Lost the connection to the VizGui server")
+    at[0] += 10
+    made.backend._set_status(status(target_index=0))
+    assert said() == "Lost the connection to the VizGui server"
+
+
 def test_the_window_says_that_they_left_it_paused(bobs):
     made, _ = bobs
     made.backend.refused.emit({**REFUSED, "screen": {**ANNS, "state": "PAUSED", "paused_s": 60, "left": True}})
@@ -185,6 +244,26 @@ assert.equal(h.$('inuse-text').textContent,'Show A \\u00b7 17 min left. If you t
 h.run('listScreens()'); find(h.$('inuse-list'),'Loft TV').click(); await h.advance(50);
 assert.deepEqual(cmds().slice(1),[{kind:'target',index:2},{kind:'cast',path:'/m/c.mkv',resume:90}]);
 assert.equal(h.shown('inuse'),false);
+""")
+
+
+def test_without_a_screen_picked_the_phone_asks_where_and_plays_there():
+    bobs_phone("""
+const NOWHERE={ok:false,reason:'no_screen',error:'Pick a screen first',path:'/m/c.mkv',resume:90,saved:true,move_from:null};
+await set({target_index:-1,targets:[TARGETS[0],{i:1,name:'Private screen',selectable:false,hidden:true,note:'x'},TARGETS[2]]});
+h.server.routes['/api/cmd']=()=>({status:409,body:NOWHERE});
+h.run("castTo('/m/c.mkv',90,'c',true)"); await h.advance(50); delete h.server.routes['/api/cmd'];
+assert.ok(h.shown('inuse')); assert.equal(h.shown('toast'),false);
+assert.equal(h.$('inuse-head').textContent,'Where should it play?');
+assert.equal(h.$('inuse-over').style.display,'none'); assert.equal(h.$('inuse-other').style.display,'none');
+assert.equal(h.$('inuse-list').children.length,2);
+find(h.$('inuse-list'),'Loft TV').click(); await h.advance(50);
+assert.deepEqual(cmds().slice(1),[{kind:'target',index:2},{kind:'cast',path:'/m/c.mkv',resume:90,saved:true}]);
+assert.equal(h.shown('inuse'),false);
+await set({target_index:-1,targets:[]});
+h.server.routes['/api/cmd']=()=>({status:409,body:NOWHERE});
+h.run("castTo('/m/c.mkv',90,'c',true)"); await h.advance(50);
+assert.equal(h.shown('inuse'),false); assert.ok(h.shown('toast'));
 """)
 
 

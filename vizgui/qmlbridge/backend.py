@@ -382,7 +382,8 @@ class EngineBackend(Backend):
         payload["who"] = profiles.mine()
         result = self.engine.web_do(kind, payload)
         if isinstance(result, dict) and result.get("ok") is False and result.get("error"):
-            if str(result["error"]) != self._said and result.get("reason") != "in_use":
+            if (str(result["error"]) != self._said
+                    and result.get("reason") not in ("in_use", "no_screen")):     # (asked instead)
                 self.message.emit("error", str(result["error"]))
             if result.get("reason"):
                 self.refused.emit(result)

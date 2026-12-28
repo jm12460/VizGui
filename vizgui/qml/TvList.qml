@@ -20,6 +20,59 @@ ColumnLayout {
                                 border.color: parent.activeFocus ? Theme.accentSoft : Theme.panelBorder }
     }
 
+    component Badge: Rectangle {
+        implicitWidth: badgeRow.implicitWidth + 18; implicitHeight: 24; radius: 12
+        color: Theme.accent
+        Accessible.name: "Playing here"
+        RowLayout {
+            id: badgeRow
+            anchors.centerIn: parent
+            spacing: 5
+            Icon { name: "check"; size: 13; color: Theme.accentInk }
+            Text { textFormat: Text.PlainText; text: "Playing here"; color: Theme.accentInk; font.family: Theme.font
+                   font.pixelSize: 12; font.weight: Font.ExtraBold }
+        }
+    }
+
+    // Beside a server's TVs: this computer's own VLC, which isn't one of them.
+    Rectangle {
+        id: own
+        objectName: "ownVlc"
+        readonly property int at: playback.targets.findIndex(t => t.here)
+        readonly property bool playing: at >= 0 && at === playback.targetIndex
+        visible: at >= 0 && !list.compact
+        Layout.fillWidth: true
+        implicitHeight: ownRow.implicitHeight + 16
+        radius: 14
+        color: playing ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10) : "transparent"
+        border.color: playing ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) : "transparent"
+        RowLayout {
+            id: ownRow
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: 12; anchors.rightMargin: 8
+            spacing: 10
+            StatusDot { tone: own.playing ? "ok" : "idle" }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Text { textFormat: Text.PlainText; text: (playback.targets[own.at] || {}).name || ""; color: Theme.text
+                           font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Bold }
+                    Badge { visible: own.playing }
+                }
+                Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                       text: "Opens VLC on this computer. Only this computer can play to it."
+                       color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
+            }
+            PillButton { visible: !own.playing; text: "Play here"; pillHeight: 38; onClicked: playback.selectTarget(own.at)
+                         Accessible.name: "Play here: " + ((playback.targets[own.at] || {}).name || "") }
+        }
+    }
+    Rectangle { visible: own.visible; Layout.fillWidth: true; height: 1; color: Qt.rgba(1, 1, 1, 0.06) }
+
     Repeater {
         model: setup.targets
         delegate: ColumnLayout {
@@ -59,21 +112,7 @@ ColumnLayout {
                             Text { textFormat: Text.PlainText; text: tv.modelData.name; Layout.fillWidth: true; Layout.maximumWidth: Math.ceil(implicitWidth) + 1
                                    elide: Text.ElideRight
                                    color: Theme.text; font.family: Theme.font; font.pixelSize: 15; font.weight: Font.Bold }
-                            Rectangle {
-                                id: badge
-                                visible: tv.playing
-                                implicitWidth: badgeRow.implicitWidth + 18; implicitHeight: 24; radius: 12
-                                color: Theme.accent
-                                Accessible.name: "Playing here"
-                                RowLayout {
-                                    id: badgeRow
-                                    anchors.centerIn: parent
-                                    spacing: 5
-                                    Icon { name: "check"; size: 13; color: Theme.accentInk }
-                                    Text { textFormat: Text.PlainText; text: "Playing here"; color: Theme.accentInk; font.family: Theme.font
-                                           font.pixelSize: 12; font.weight: Font.ExtraBold }
-                                }
-                            }
+                            Badge { visible: tv.playing }
                         }
                         Field {
                             id: nameField

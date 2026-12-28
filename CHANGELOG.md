@@ -36,6 +36,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   shared tablet: it still asks who's watching, but doesn't get to private
   screens. The list of paired devices shows whose each one is, and that can be
   changed there. Removing a person signs out their devices.
+- **Play asks where, when no screen is picked.** The window and the phone page
+  show the screens you can use, and it plays on the one you choose, instead of
+  only saying "Pick a screen first".
+- **"VLC on this PC" is in Settings → TVs too** on a computer that uses another
+  one's server, with "Play here".
 - **Episode pictures from TMDB**, when there's a TMDB key in Settings. Without
   one, or for an episode TMDB has no picture of, it stays a frame of the file.
 
@@ -62,6 +67,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Resume starts where you stopped.** A page that was still open from before
   you watched started at its old place again; it's looked up when you press it
   now (also on the phone), and the pages update once something stops.
+- **An error stayed on the card under the remote** after it was over, such as
+  "Pick a screen first" with a screen picked. It's gone once you pick a screen
+  or something else starts; History keeps it.
+- **The button that says whose a paired device is** ("For anyone") looked like a
+  label. It has an arrow now, and the text above says what it's for.
+- **The classic window said nothing** when Play was refused because someone else
+  was watching there.
 - **On a computer without the server's admin code**, Settings said it couldn't
   reach the server, and that the TV's remote wasn't paired. It says what's
   missing now, and entering the code fills in everything at once.

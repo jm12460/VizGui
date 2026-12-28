@@ -56,7 +56,7 @@ def line(status, s, me, where=False):
 
 class InUseModel(QObject):
     """Play was refused, as someone else is watching on that screen: play it on
-    another one, take over, or leave it."""
+    another one, take over, or leave it. Or as no screen is picked: on which?"""
     changed = Signal()
 
     def __init__(self, backend, parent=None):
@@ -66,11 +66,17 @@ class InUseModel(QObject):
         backend.statusChanged.connect(lambda _: self._asked and self.changed.emit())
 
     def _refused(self, result):
-        screen = result.get("screen")
-        if result.get("reason") == "in_use" and isinstance(screen, dict) and result.get("path"):
-            self._asked = {"screen": screen, "play": {
+        nowhere = result.get("reason") == "no_screen"
+        screen = {} if nowhere else result.get("screen")
+        if ((nowhere or result.get("reason") == "in_use") and isinstance(screen, dict)
+                and result.get("path")):
+            self._asked = {"screen": screen, "nowhere": nowhere, "play": {
                 "path": result["path"], "resume": int(result.get("resume") or 0),
+                **({"saved": True} if result.get("saved") is True else {}),
                 **({"move_from": result["move_from"]} if result.get("move_from") is not None else {})}}
+            if nowhere and not self._others():
+                self._asked = None
+                self._backend.message.emit("error", str(result.get("error") or "Pick a screen first"))
             self.changed.emit()
 
     @property
@@ -81,6 +87,8 @@ class InUseModel(QObject):
         s = (self._asked or {}).get("screen")
         if s is None:
             return ""
+        if self._asked["nowhere"]:
+            return "No screen is picked yet."
         parts = [str(s.get("name") or s.get("title") or ""), progress(s)]
         text = " · ".join(part for part in parts if part) + "."
         if s.get("protected"):
@@ -102,13 +110,16 @@ class InUseModel(QObject):
         return sorted(found, key=lambda t: not t["free"])
 
     asking = Property(bool, lambda self: self._asked is not None, notify=changed)
-    title = Property(str, lambda self: "" if self._asked is None else "{} {} on {}".format(
+    nowhere = Property(bool, lambda self: self._asked is not None and self._asked["nowhere"],
+                       notify=changed)
+    title = Property(str, lambda self: "" if self._asked is None
+                     else "Where should it play?" if self._asked["nowhere"] else "{} {} on {}".format(
         name_of(self._status, self._asked["screen"].get("who")),
         "left something paused" if self._asked["screen"].get("left") else "is watching",
         screen_name(self._status, self._asked["screen"].get("i", -1))), notify=changed)
     text = Property(str, _text, notify=changed)
     others = Property("QVariantList", _others, notify=changed)
-    canTakeOver = Property(bool, lambda self: self._asked is not None
+    canTakeOver = Property(bool, lambda self: self._asked is not None and not self._asked["nowhere"]
                            and not self._asked["screen"].get("protected"), notify=changed)
 
     def _play(self, index, **how):
@@ -122,7 +133,7 @@ class InUseModel(QObject):
 
     @Slot()
     def takeOver(self):
-        if self._asked is not None and not self._asked["screen"].get("protected"):
+        if self.canTakeOver:
             self._play(self._asked["screen"].get("i"), take_over=True)
 
     @Slot(int)

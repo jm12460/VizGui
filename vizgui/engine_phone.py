@@ -514,7 +514,11 @@ class PhoneCommands:
                 and self.tv_index() is not None and access.may_use(self.tv_index(), who, sure)):
             return None                      # the remote of a TV they do get to
         if kind != "target":
-            return {"ok": False, "error": "Pick a screen first"}
+            nowhere = {"ok": False, "error": "Pick a screen first"}
+            if kind == "cast":                   # they're asked where, and it plays there
+                nowhere.update(reason="no_screen",
+                               **{k: p.get(k) for k in ("path", "resume", "saved", "move_from")})
+            return nowhere
         if self._now_path or self._is_starting():        # picking another would pause it
             return {"ok": False, "error": "Something is playing on a screen that's only for some "
                                           "people. Stop it there first"}

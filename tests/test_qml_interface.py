@@ -275,7 +275,7 @@ def _items(root):
         yield item
         for child in item.childItems():
             yield from walk(child)
-    yield from walk(root.contentItem())
+    yield from walk(root.contentItem() if hasattr(root, "contentItem") else root)
 
 
 def _toggle(root, label):
@@ -298,6 +298,63 @@ def test_clicking_a_switch_sends_its_new_state(interface):
     QMetaObject.invokeMethod(glass, "click")
     settle()
     assert ui.state.glass is True and warnings == []
+
+
+def _click(root, item):
+    """With the mouse, after scrolling it into view."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtTest import QTest
+    flick = item
+    while flick.property("contentY") is None:
+        flick = flick.parentItem()
+    flick.setProperty("contentY", item.mapToItem(flick.property("contentItem"), QPointF(0, 0)).y() - 200)
+    settle(50)
+    QTest.mouseClick(root, Qt.LeftButton, Qt.NoModifier,
+                     item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint())
+    settle(100)
+
+
+def test_whose_a_paired_device_is_opens_as_a_choice(interface):
+    ui, root, warnings = interface
+    asked = []
+
+    def server(action, done, **payload):
+        asked.append((action, payload))
+        done({"ok": True, "devices": [{"id": "d1", "name": "Desktop · Studio", "kind": "desktop", "who": ""}]})
+    ui.phone._server = server
+    ui.backend.picked = lambda: "main"
+    ui.backend._set_status({**ui.backend.status, "profiles": [{"id": "main", "name": "Ann"},
+                                                              {"id": "b0b", "name": "Bob"}]})
+    root.setProperty("page", "settings")
+    settle(100)
+    button = next(i for i in _items(root) if i.objectName() == "deviceFor")
+    assert (button.property("text"), button.property("after")) == ("For anyone", "chevronDown")
+    _click(root, button)
+    assert button.property("after") == "chevronUp"
+    row = button.parentItem().parentItem()                    # its choices are under it
+    bob = next(i for i in _items(row) if isinstance(i.property("modelData"), dict)
+               and i.property("modelData").get("id") == "b0b")
+    _click(root, bob)
+    assert ("device_owner", {"id": "d1", "who": "b0b"}) in asked and warnings == []
+
+
+def test_this_computers_own_vlc_is_in_the_list_of_tvs(interface):
+    ui, root, warnings = interface
+    root.setProperty("page", "settings")
+    settle(100)
+    own = next(i for i in _items(root) if i.objectName() == "ownVlc")
+    assert not own.isVisible()                                # by itself, or on the server's computer
+    ui.backend._set_status({**ui.backend.status, "targets": [
+        {"name": "Basement TV", "selectable": True},
+        {"name": "VLC on this PC", "type": "local_vlc", "selectable": True}]})
+    settle(100)
+    assert own.isVisible() and not own.property("playing")
+    ui.backend.sent.clear()
+    _click(root, next(i for i in _items(own) if i.property("text") == "Play here"))
+    assert ui.backend.sent == [("target", {"index": 1})]
+    ui.backend._set_status({**ui.backend.status, "target_index": 1})
+    settle(100)
+    assert own.property("playing") and warnings == []
 
 
 def test_switch_does_not_redeclare_the_buttons_own_signals():

@@ -129,6 +129,8 @@ class QmlInterface(QObject):
 
         backend.message.connect(self.status.add)
         backend.connectionChanged.connect(self.status.set_server)
+        self._went_on_to = (None, None)
+        backend.statusChanged.connect(self._went_on)
         backend.statusChanged.connect(lambda s: self.status.set_tv(
             tv_health(s), (s.get("tv") or "") if tv_health(s) == "off" else ""))
         self.library.problem.connect(lambda text: self.status.add("warn", text))
@@ -173,6 +175,15 @@ class QmlInterface(QObject):
                 qtdiag.watch_window(flow_window, "setup window")
         except Exception:                            # noqa: BLE001 - diagnostics only
             log.exception("couldn't watch window drawing")
+
+    def _went_on(self, status):
+        """Another screen is picked, or something else plays: see StatusFeed."""
+        index, path = status.get("target_index"), (status.get("now") or {}).get("path")
+        before = self._went_on_to
+        index = before[0] if index in (None, -1) else index
+        self._went_on_to = (index, path)
+        if index != before[0] or (path and path != before[1]):
+            self.status.went_on()
 
     def load(self):
         self._load_fonts()

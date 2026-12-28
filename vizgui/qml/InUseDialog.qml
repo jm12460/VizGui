@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import "."
 
 // "Bob is watching on Den TV", after Play: another screen, or take over.
+// Without a screen picked it asks right away where to play.
 Popup {
     id: dialog
     objectName: "inUseDialog"
@@ -13,7 +14,7 @@ Popup {
     width: Math.min(500, parent ? parent.width - 64 : 500)
     padding: 24
     visible: inUse.asking
-    onVisibleChanged: if (visible) picking = false
+    onVisibleChanged: if (visible) picking = inUse.nowhere
     onClosed: if (inUse.asking) inUse.leave()        // Escape, or a click beside it
     background: Glass { menu: true; radius: 22 }
     contentItem: ColumnLayout {

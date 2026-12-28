@@ -185,3 +185,26 @@ def test_older_server_identity_without_instance_is_supported(controller):
     remote.refresh()
     deliver(pending, {"ok": True, "server": legacy})
     assert remote.connected
+
+
+@pytest.mark.parametrize("reason", ["in_use", "no_screen"])
+def test_a_refusal_that_can_be_answered_isnt_an_error(controller, reason):
+    remote, client, pending = controller
+    refused, errors = [], []
+    remote.refused.connect(refused.append)
+    remote.error.connect(errors.append)
+    deliver(pending, {"ok": True})
+    remote.command("cast", path="/m/a.mkv")
+    pending.pop(0)[1]({"ok": False, "reason": reason, "error": "Pick a screen first", "path": "/m/a.mkv"})
+    assert [r["reason"] for r in refused] == [reason] and errors == []
+
+
+def test_the_classic_window_says_it_in_words(controller):
+    from vizgui.ui.mainwindow import MainWindow
+    remote, client, _ = controller
+    window = MainWindow(remote_controller=remote)
+    said = []
+    window._status = said.append
+    remote.refused.emit({"ok": False, "reason": "no_screen", "error": "Pick a screen first"})
+    assert said == ["Pick a screen first"]
+    window.close()

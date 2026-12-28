@@ -143,7 +143,7 @@ class RemoteController(QObject):
             if (self._closed or generation != self._generation
                     or epoch != self._connection_epoch):
                 return
-            if isinstance(result, dict) and result.get("reason") == "in_use":
+            if isinstance(result, dict) and result.get("reason") in ("in_use", "no_screen"):
                 self.refused.emit(result)
             elif not isinstance(result, dict) or not result.get("ok"):
                 message = (

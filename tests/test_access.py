@@ -196,6 +196,15 @@ def test_everyone_starts_on_a_screen_they_get_to(anns_vlc):
     assert status["target_index"] == 0 and home.s.screens.of("b0b") is home.s.screens.on(0)
 
 
+def test_play_without_a_screen_picked_can_be_asked_again_with_one(anns_vlc, episodes):  # noqa: F811
+    """What the window needs to ask where, and play it there."""
+    answer = anns_vlc.ask("tablet", "cast", path=episodes[1], resume=40, saved=True, says="main")
+    assert {k: answer[k] for k in ("code", "reason", "error", "path", "resume", "saved", "move_from")} == {
+        "code": 409, "reason": "no_screen", "error": "Pick a screen first", "path": episodes[1],
+        "resume": 40, "saved": True, "move_from": None}
+    assert "reason" not in anns_vlc.ask("tablet", "transport", action="stop", says="main")
+
+
 def test_who_its_for_can_be_changed(anns_vlc, episodes):  # noqa: F811
     home = anns_vlc
     access.set_people(2, ["main", "b0b"])

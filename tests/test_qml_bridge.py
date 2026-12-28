@@ -85,7 +85,7 @@ def test_describe_playing():
     assert d["positionText"] == "8:12" and d["remainingText"] == "−13:32"
     assert d["progress"] == pytest.approx(492 / 1304)
     assert d["targets"][1] == {"name": "VLC (this PC)", "selectable": False, "note": "",
-                               "hidden": False, "hidden": False, "watching": ""}
+                               "hidden": False, "here": False, "watching": ""}
     assert [t["label"] for t in d["audioTracks"]] == ["English", "Commentary"]
     assert d["subtitleTracks"] == [{"index": 3, "label": "eng"}]
 

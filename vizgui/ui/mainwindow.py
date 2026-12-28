@@ -361,6 +361,8 @@ class MainWindow(QMainWindow):
             self.remote_controller.connection_changed.connect(
                 self._remote_connection_changed)
             self.remote_controller.error.connect(self._status)
+            self.remote_controller.refused.connect(
+                lambda result: self._status(str(result.get("error") or "Command failed")))
             self.remote_controller.server_restarted.connect(
                 lambda: self._status("VizGui server restarted — playback state refreshed"))
 
