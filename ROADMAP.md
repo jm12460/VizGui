@@ -113,9 +113,12 @@ can change with what testers find. The phases further down keep the detail.
   phone page is plain HTTP.
   Then playing on another computer's VLC, picked by its name (rules in
   BACKLOG.md).
+  Added 2026-12-28 at the user's request: keys for playback and the window,
+  with a list (?) and a place to change them (`qmlbridge/keybinds.py`).
 - **0.12, first use and keyboard.** First-run setup, every main action
-  reachable and named for keyboard and screen readers, server-side
-  diagnostics (Test connection from the machine that does the work).
+  reachable and named for keyboard and screen readers (the shortcuts are in
+  0.11), server-side diagnostics (Test connection from the machine that does the
+  work).
 - **0.13, reading and phone comfort.** Text size, contrast and reduced
   motion settings, narrow windows, phone remote accessibility.
 - **0.14, more devices and a queue.** Wider device support first (AirPlay if

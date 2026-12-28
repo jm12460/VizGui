@@ -4,6 +4,7 @@ import "."
 
 // Now playing's controls, across the whole bottom of the window.
 Rectangle {
+    function choose(which) { (which === "audio" ? audioMenu : subtitleMenu).open() }
     color: Theme.panel
     implicitHeight: column.implicitHeight + 34
     Rectangle { width: parent.width; height: 1; color: Theme.panelBorder }
@@ -35,9 +36,9 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            TrackMenu { glyph: "subtitles"; label: "Subtitles"; tracks: playback.subtitleTracks; allowOff: true
+            TrackMenu { id: subtitleMenu; glyph: "subtitles"; label: "Subtitles"; tracks: playback.subtitleTracks; allowOff: true
                         onPicked: i => playback.selectSubtitle(i) }
-            TrackMenu { glyph: "audio"; label: "Audio"; tracks: playback.audioTracks
+            TrackMenu { id: audioMenu; glyph: "audio"; label: "Audio"; tracks: playback.audioTracks
                         onPicked: i => playback.selectAudio(i) }
             TrackMenu { glyph: "menu"; label: "Chapters"
                         tracks: playback.chapters.map(c => ({ index: c.start, label: c.label }))

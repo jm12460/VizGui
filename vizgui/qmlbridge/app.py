@@ -10,6 +10,7 @@ from . import settings_rows
 from .diagnostics import DiagnosticsModel
 from .files import FilesModel, SearchModel
 from .flows import FlowModel
+from .keybinds import KeybindsModel
 from .library import ArtProvider, LibraryModel, NoiseProvider, StillProvider
 from .notices import NoticesModel
 from .people import PeopleModel
@@ -123,6 +124,7 @@ class QmlInterface(QObject):
         self.engine.addImageProvider("qr", QrProvider())
         self.engine.addImageProvider("still", StillProvider(backend.provider()))
         self.state = AppState(settings, self, first_run=first_run)
+        self.keys = KeybindsModel(settings, self)
         self.schema = settings_rows.model(self.playback, self.state, self.settings, self.phone,
                                           self.setup, self.server, self)
 
@@ -158,6 +160,7 @@ class QmlInterface(QObject):
         ctx.setContextProperty("inUse", self.in_use)
         ctx.setContextProperty("statusFeed", self.status)
         ctx.setContextProperty("appState", self.state)
+        ctx.setContextProperty("keys", self.keys)
         self.qml_dir = Path(qml_dir)
 
     def _load_fonts(self):

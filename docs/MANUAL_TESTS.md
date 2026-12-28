@@ -56,6 +56,10 @@ model and browser version.
       now** / **Later** (Later keeps playing).
 - [ ] A file with a saved position from Files or Search asks **Resume** /
       **Start over**.
+- [ ] Keys: **?** shows them; Space, ← →, ↑ ↓, N, M and F do what it says, on
+      Windows too. → five times quickly is one jump of 50 seconds. In the Search
+      box they're letters. After a click on the remote the arrows control the
+      TV, until Esc. Settings → Keys: change one, use it, reset it.
 - [ ] Media keys (Linux): play/pause and next on the keyboard, and
       `playerctl -p vizgui metadata`, show and control what's casting.
 - [ ] Settings → Appearance → **Switch to classic** restarts in the classic

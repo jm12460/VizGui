@@ -11,6 +11,7 @@ Item {
     // gets shorter, so everything fits down to the narrow layout.
     readonly property bool compact: width < 1180
     signal navigate(string page)
+    function chooseScreen() { picker.open(); screens.start() }       // with the keyboard
     implicitHeight: 48
 
     RowLayout {
@@ -141,7 +142,7 @@ Item {
             implicitWidth: playOnRow.implicitWidth + 32
             hoverEnabled: true
             Accessible.name: "Play on " + (playback.targetName || "no TV")
-            onClicked: picker.open()
+            onClicked: { const byKey = visualFocus; picker.open(); if (byKey) screens.start() }
             background: Rectangle { radius: 22; color: playOn.hovered ? Theme.hover : Theme.panel; border.color: Theme.panelBorder }
             contentItem: RowLayout {
                 id: playOnRow
@@ -154,12 +155,15 @@ Item {
             }
             Popup {
                 id: picker
+                focus: true
                 y: playOn.height + 8
                 x: playOn.width - width
                 width: 320
                 padding: 8
                 background: Glass { menu: true; radius: 16 }
-                contentItem: ColumnLayout {
+                contentItem: MenuColumn {
+                    id: screens
+                    picked: playback.targetIndex
                     spacing: 2
                     Text { textFormat: Text.PlainText; Layout.margins: 10; text: "PLAY ON"; color: Theme.textDim; font.family: Theme.font
                            font.pixelSize: 12; font.weight: Font.Bold; font.letterSpacing: 1 }
@@ -178,7 +182,8 @@ Item {
                             readonly property string below: modelData.note || modelData.watching
                             onClicked: { picker.close(); playback.selectTarget(index) }   // (that may replace this row)
                             background: Rectangle { radius: 10; color: choice.index === playback.targetIndex ? Theme.hover
-                                                                   : choice.hovered ? Theme.subtle : "transparent" }
+                                                                   : choice.hovered ? Theme.subtle : "transparent"
+                                                    border.color: choice.visualFocus ? Theme.accentSoft : "transparent" }
                             contentItem: RowLayout {
                                 spacing: 12
                                 Icon { Layout.leftMargin: 10; name: "tv"; size: 18 }

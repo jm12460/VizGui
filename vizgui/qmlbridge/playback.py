@@ -180,11 +180,53 @@ class PlaybackModel(QObject):
         self._ticker.timeout.connect(self.advance)
         self._connected = backend.connected
         self._asked = 0                  # a newer choice supersedes one still being looked up
+        # Going somewhere with the keys: {path, at, since, back}. Shown until
+        # the player is there, which takes a converted video a few seconds.
+        self._going = None
+        self._nudged = QTimer(self)
+        self._nudged.setSingleShot(True)
+        self._nudged.setInterval(self.NUDGE_MS)
+        self._nudged.timeout.connect(self._go)
         backend.statusChanged.connect(self._update)
         backend.connectionChanged.connect(self._connection)
 
+    NUDGE_MS, GOING_S = 400, 12
+
+    @Slot(int)
+    def nudge(self, seconds):
+        """On (or back) by ``seconds``. Pressed several times it's one jump."""
+        v = self._values
+        if not (v["filePath"] and v["canSeek"] and v["duration"] > 0):
+            return
+        at = max(0, min(v["position"] + int(seconds), v["duration"] - 5))   # (its very end would be the next one)
+        self._going = {"path": v["filePath"], "at": at, "since": self._clock(), "back": at < v["position"]}
+        self._reported = (at, self._clock())
+        v.update(timeline(at, v["duration"], v["live"]))
+        self._nudged.start()
+        self.changed.emit()
+
+    def _go(self):
+        if self._going is not None and self._going["path"] == self._values["filePath"]:
+            self._going["since"] = self._clock()
+            self._backend.command("jump", secs=self._going["at"])
+
+    def _still_going(self):
+        """Where the keys are taking it, while the player isn't there yet."""
+        going, v = self._going, self._values
+        if going is None:
+            return None
+        there = v["position"] <= going["at"] + 5 if going["back"] else v["position"] >= going["at"] - 5
+        if going["path"] == v["filePath"] and (self._nudged.isActive() or not there
+                                               and self._clock() - going["since"] < self.GOING_S):
+            return going["at"]
+        self._going = None
+        return None
+
     def _update(self, status):
         self._values = describe(status, self._backend.picked() or FIRST)
+        at = self._still_going()
+        if at is not None:
+            self._values.update(timeline(at, self._values["duration"], self._values["live"]))
         self._reported = (self._values["position"], self._clock())
         if self._values["playing"]:
             self._ticker.start()

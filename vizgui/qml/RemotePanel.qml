@@ -11,10 +11,13 @@ Glass {
     radius: 28
     implicitWidth: 300
     implicitHeight: column.implicitHeight + 40
-    focus: true
+    objectName: "remotePanel"
+    property bool hasKeys: false          // the arrow keys control the TV now (Main.qml says)
+    border.color: hasKeys ? Theme.accentSoft : Theme.panelBorder
     Accessible.name: "TV remote"
+    TapHandler { onTapped: panel.forceActiveFocus() }
 
-    // Arrow keys, Enter and Backspace drive the TV while the panel has focus.
+    // Arrow keys, Enter and Backspace drive the TV once the panel was clicked.
     Keys.onPressed: event => {
         const map = { [Qt.Key_Up]: "up", [Qt.Key_Down]: "down", [Qt.Key_Left]: "left",
                       [Qt.Key_Right]: "right", [Qt.Key_Return]: "ok", [Qt.Key_Enter]: "ok",
@@ -180,7 +183,8 @@ Glass {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            text: "Arrow keys, Enter and Backspace work here too"
+            text: panel.hasKeys ? "The arrow keys, Enter and Backspace control the TV now. Esc to stop"
+                                : "Click here, and the arrow keys, Enter and Backspace control the TV"
             color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12
         }
     }

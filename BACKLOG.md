@@ -176,6 +176,9 @@ deferred if they are not worth pursuing.
 
 ## Ideas
 
+- **Media keys on Windows while another program is in front** — Open
+  (2026-12-28). The keyboard's play and next keys work in VizGui's own window.
+  On Linux they always do (MPRIS); Windows has its own way for that (SMTC).
 - **Window stuck for 6.4 s in the Windows VM** — Open, cause unknown (dev13,
   2026-12-24 03:26, connected, about 5 s before closing). No CPU used and the
   interface thread waiting inside Qt; the host PC ran normally. Either the

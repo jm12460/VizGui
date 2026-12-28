@@ -41,7 +41,66 @@ ApplicationWindow {
     // any part of the window that didn't set a cursor of its own.
     HoverHandler { cursorShape: Qt.ArrowCursor }
 
-    Shortcut { sequences: [StandardKey.Find]; onActivated: window.go("search") }
+    // The keys (qmlbridge/keybinds.py). One that writes or moves isn't ours
+    // while someone types, a menu is open or the TV remote has the arrow keys.
+    readonly property bool typing: activeFocusItem !== null && activeFocusItem.cursorPosition !== undefined
+    readonly property bool menuOpen: Overlay.overlay !== null && Overlay.overlay.visible
+    readonly property bool tabbed: activeFocusItem !== null && activeFocusItem.visualFocus === true
+    readonly property bool remoteHasKeys: {
+        for (let i = activeFocusItem; i; i = i.parent) if (i.objectName === "remotePanel") return playback.tvKeys
+        return false
+    }
+    function listens(key) {
+        if (keys.capturing || appState.firstRun) return false
+        if (key.id === "leave") return !menuOpen && (typing || remoteHasKeys || page !== "home" || visibility === Window.FullScreen)
+        if (key.bare && typing) return false
+        return !(key.moving && (menuOpen || tabbed || remoteHasKeys))
+    }
+    property int sizeBefore: Window.AutomaticVisibility
+    function fullScreen(on) {
+        if (on) { sizeBefore = visibility; visibility = Window.FullScreen }
+        else visibility = sizeBefore === Window.Maximized ? Window.Maximized : Window.Windowed
+    }
+    function choose(tracks, which, what) {
+        if (!playback.hasMedia) return statusFeed.toast("info", "Nothing is playing")
+        if (!tracks.length) return statusFeed.toast("info", what)
+        go("nowplaying")
+        Qt.callLater(() => dock.choose(which))
+    }
+    function press(action) {
+        switch (action) {
+        case "play": if (playback.canPause) playback.transport("playpause"); break
+        case "next": case "prev": playback.transport(action); break
+        case "stop": if (playback.hasMedia && playback.canStop) playback.transport("stop"); break
+        case "back": playback.nudge(-10); break
+        case "forward": playback.nudge(10); break
+        case "back_far": playback.nudge(-60); break
+        case "forward_far": playback.nudge(60); break
+        case "volup": case "voldown": case "mute": if (playback.volumeKeys) playback.sendKey(action); break
+        case "subtitles": choose(playback.subtitleTracks, action, "No subtitles to choose here"); break
+        case "audio": choose(playback.audioTracks, action, "There's only one audio track"); break
+        case "screen": topBar.chooseScreen(); break
+        case "search": case "files": case "settings": go(action); break
+        case "fullscreen": fullScreen(visibility !== Window.FullScreen); break
+        case "leave":
+            if (typing || remoteHasKeys) backdrop.forceActiveFocus()
+            else if (visibility === Window.FullScreen) fullScreen(false)
+            else back()
+            break
+        case "help": keysHelp.open(); break
+        }
+    }
+    Instantiator {
+        model: keys.sequences
+        delegate: Shortcut {
+            required property var modelData
+            sequence: modelData.sequence
+            autoRepeat: modelData.repeat
+            enabled: window.listens(modelData)
+            onActivated: window.press(modelData.id)
+        }
+    }
+    KeysHelp { id: keysHelp; onChange: { window.go("settings"); settingsPage.showKeys() } }
 
     // A show's page (and what's playing from it) glows in its poster's color.
     Binding {
@@ -52,13 +111,18 @@ ApplicationWindow {
                ? library.currentShow.tint : "#c2410c"
     }
 
-    Backdrop { anchors.fill: parent }
+    Backdrop {
+        id: backdrop
+        anchors.fill: parent
+        TapHandler { onTapped: backdrop.forceActiveFocus() }       // (away from a text field or the remote)
+    }
 
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
 
         TopBar {
+            id: topBar
             Layout.fillWidth: true
             Layout.leftMargin: 32; Layout.rightMargin: 32; Layout.topMargin: 24
             current: window.page === "nowplaying" || window.page === "show" ? "shows"
@@ -135,7 +199,7 @@ ApplicationWindow {
                     id: rail
                     width: parent.width
                     spacing: 16
-                    RemotePanel { Layout.fillWidth: true }
+                    RemotePanel { Layout.fillWidth: true; hasKeys: window.remoteHasKeys }
                     StatusCard { Layout.fillWidth: true; onOpenHistory: historyPopup.open() }
                     UpNextCard { Layout.fillWidth: true; items: window.page === "nowplaying" ? [] : window.upNext }
                 }
@@ -148,6 +212,7 @@ ApplicationWindow {
             onOpenNowPlaying: window.go("nowplaying")
         }
         NowPlayingDock {
+            id: dock
             Layout.fillWidth: true
             visible: window.page === "nowplaying"
         }
@@ -170,7 +235,7 @@ ApplicationWindow {
         y: window.height - height - (window.page === "nowplaying" ? 310 : 160)
         padding: 0
         background: Item {}
-        RemotePanel { width: 300 }
+        RemotePanel { width: 300; hasKeys: window.remoteHasKeys }
     }
 
     ResumeDialog {}

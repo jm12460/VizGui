@@ -40,12 +40,21 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Play asks where, when no screen is picked.** The window and the phone page
   show the screens you can use, and it plays on the one you choose, instead of
   only saying "Pick a screen first".
+- **Keys for everything you do while watching.** Space plays and pauses, the
+  arrows go 10 seconds back or on (a minute with Shift) and change the volume,
+  N and P are the next and previous episode, M mutes, X stops, S and A choose
+  subtitles and audio, T where to play, F is full screen and Esc goes back.
+  Press ? for the list. Every key can be changed under Settings → Keys. Several
+  presses of an arrow make one jump. While you type they're letters again.
 - **"VLC on this PC" is in Settings → TVs too** on a computer that uses another
   one's server, with "Play here".
 - **Episode pictures from TMDB**, when there's a TMDB key in Settings. Without
   one, or for an episode TMDB has no picture of, it stays a frame of the file.
 
 ### Changed
+- **The arrow keys control the TV's menus only after you click the remote** in
+  the window. Until then they're for the video. Esc, or a click beside it, gives
+  them back.
 - **Phones paired long ago have to pair once more** when you add a second person.
   They share one key with the app on the computer, so VizGui can't tell whose
   they are. The phone says so, and how. Devices with a key of their own stay

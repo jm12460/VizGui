@@ -25,6 +25,7 @@ Item {
         "chevronLeft":  { d: '<path d="m15 18-6-6 6-6"/>' },
         "chevronRight": { d: '<path d="m9 18 6-6-6-6"/>' },
         "power":    { d: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>' },
+        "keyboard": { d: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 15h6"/>' },
         "undo":     { d: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>' },
         "home":     { d: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>' },
         "menu":     { d: '<path d="M4 6h16M4 12h16M4 18h16"/>' },

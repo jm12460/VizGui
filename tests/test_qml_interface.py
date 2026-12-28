@@ -494,7 +494,7 @@ def test_settings_highlight_steps_through_every_section_in_order(interface, heig
     for step in range(41):
         flick.setProperty("contentY", room * step / 40)
         seen.append(page.property("current"))
-    shown = {i for i in range(8) if i != 5}         # no People section: this server has none
+    shown = {i for i in range(9) if i != 5}         # no People section: this server has none
     assert seen == sorted(seen) and set(seen) == shown, seen
     # a clicked section stays chosen until the page is scrolled by hand
     call(page, "scrollTo", 1)

@@ -22,7 +22,7 @@ Item {
     // Section list on the left (hidden in a narrow window): click to scroll
     // there; the highlight follows the scroll position.
     readonly property bool showNav: width >= 640
-    readonly property var sections: [tvs, sources, server, playbackSection, librarySection, peopleSection, appearance, about]
+    readonly property var sections: [tvs, sources, server, playbackSection, librarySection, peopleSection, appearance, keysSection, about]
     // The Find box: lower-case words, every one must appear.
     readonly property string query: finder.text.trim().toLowerCase()
     function hit(text) {
@@ -58,6 +58,9 @@ Item {
         scroll.to = Math.max(0, target)
         scroll.restart()
     }
+    // (a moment later: opened just now, the sections don't have their places yet)
+    function showKeys() { finder.text = ""; toKeys.restart() }
+    Timer { id: toKeys; interval: 60; onTriggered: page.scrollTo(page.sections.indexOf(keysSection)) }
     NumberAnimation { id: scroll; target: flick; property: "contentY"; duration: 260; easing.type: Easing.OutCubic }
 
     Text { textFormat: Text.PlainText;
@@ -638,6 +641,48 @@ Item {
                              onClicked: classicRow.confirm ? settings.useClassic() : (classicRow.confirm = true) }
                 IconButton { visible: classicRow.confirm; glyph: "close"; tip: "Cancel"; flat: true; size: 40
                              onClicked: classicRow.confirm = false }
+            }
+        }
+
+        Section {
+            id: keysSection
+            objectName: "keysSection"
+            glyph: "keyboard"
+            title: "Keys"
+            keywords: "keyboard keybinds shortcuts hotkeys bindings"
+            Row_ {
+                title: "What each key does"
+                detail: keys.said || "Click a key, then press the new one. Backspace: no key. Esc: leave it as it is."
+                PillButton { visible: keys.anyChanged; text: "Reset all"; outlined: true; pillHeight: 40; onClicked: keys.resetAll() }
+            }
+            Repeater {
+                model: keys.count            // (the rows stay, so the one that's clicked keeps the keyboard)
+                delegate: Row_ {
+                    id: bind
+                    required property int index
+                    readonly property var modelData: keys.rows[index]
+                    title: modelData.title
+                    keywords: modelData.group + " key"
+                    IconButton { visible: bind.modelData.changed; glyph: "undo"; tip: "Reset " + bind.modelData.title; flat: true; size: 36
+                                 onClicked: keys.reset(bind.modelData.id) }
+                    AbstractButton {
+                        id: cap
+                        objectName: "keyCap-" + bind.modelData.id
+                        focusPolicy: Qt.StrongFocus
+                        hoverEnabled: true
+                        implicitWidth: Math.max(110, face.implicitWidth); implicitHeight: 34
+                        Accessible.name: bind.modelData.title + ": " + (bind.modelData.key || "no key") + ". Change it"
+                        onClicked: { forceActiveFocus(); keys.capture(bind.modelData.id) }
+                        onActiveFocusChanged: if (!activeFocus && bind.modelData.capturing) keys.cancel()
+                        Keys.onPressed: event => {
+                            if (!bind.modelData.capturing) return
+                            keys.press(event.key, event.modifiers)
+                            event.accepted = true
+                        }
+                        contentItem: KeyCap { id: face; lit: bind.modelData.capturing || cap.hovered || cap.visualFocus
+                                              text: bind.modelData.capturing ? "Press a key…" : bind.modelData.key || "No key" }
+                    }
+                }
             }
         }
 
