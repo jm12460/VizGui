@@ -1405,21 +1405,62 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._run(self.active.status, done)
 
     def _poll_done(self, st):
-        if not isinstance(st, dict):
+        """Take in what the TV or VLC just answered. The order matters: each
+        step relies on what the ones before it ruled out."""
+        if not isinstance(st, dict) or self._poll_failed(st):
             return
+        self._receiver_status_content_id = st.get("content_id")
+        self._receiver_status_file = st.get("file")
+        gone = time.monotonic() - self._gone_since if self._receiver_unreachable else 0
+        self._receiver_unreachable = False
+        if self._before_this_start(st):
+            return
+        self._watch_start(st)
+        self._watch_recovery(st)
+        if self._cast_observer():
+            self._observed(st)
+            return
+        if st.get("idle"):
+            self._went_idle(st, gone)
+            return
+        self._receiver_idle = False
+        if self._not_our_item(st):
+            return
+        self._message = None
+        if self.target == "cast" and not self._now_path:
+            self._readopt(st)
+        if self.target == "cast" and not self._now_path:
+            self.recover_cast_item(st)
+        self.now_live = st.get("live", False)
+        self._follow_item(st)
+        paused_now = self._np_state == "PLAYING" and st.get("state") == "PAUSED"
+        self._take_position(st)
+        if self._recover_stream(st):
+            return
+        if self._np_state == "PLAYING":
+            self._saw_playing = True
+            self._confirm_start(st)
+        if self._reattach():
+            return
+        if paused_now or (self._np_playing and time.time() - self._last_save > 12):
+            self.remember()              # periodic save so a crash loses little
+        self._changed()
+
+    def _poll_failed(self, st):
+        """No answer from the TV. -> True when there's nothing more to take in."""
         if self.target == "airplay" and st.get("error") and not st.get("busy"):
             if self._playback_request:
                 self._playback_request.update(state="failed", error=st["error"])
             self._message = st["error"]
             self._status(st["error"])
             self._changed()
-            return
+            return True
         if self.target == "cast" and st.get("error") and self._casting:
             # Between two sessions (a seek restarts a converted stream) the TV
             # may not answer. That's our doing, not the network's or the
             # format's; a TV that is really gone fails the start or a later poll.
             log.info("Cast status unavailable while starting: ignored")
-            return
+            return True
         if self.target == "cast" and st.get("error"):
             self._receiver_status_content_id = None
             self._receiver_status_file = None
@@ -1446,11 +1487,11 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             self._receiver_unreachable = True
             self._receiver_idle = False
             self._changed()
-            return
-        self._receiver_status_content_id = st.get("content_id")
-        self._receiver_status_file = st.get("file")
-        gone = time.monotonic() - self._gone_since if self._receiver_unreachable else 0
-        self._receiver_unreachable = False
+            return True
+        return False
+
+    def _before_this_start(self, st):
+        """Whether the TV still shows what it had before the item being started."""
         request = self._playback_request or {}
         if (not self._casting and self.target == "cast" and st.get("state") == "PLAYING"
                 and (request.get("state") == "starting"
@@ -1459,11 +1500,11 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
                 and callable(getattr(type(self.active), "sender_matches_content", None))
                 and self.active.sender_matches_content(st["content_id"]) is False):
             # A fresh poll may still describe a different receiver session.
-            return
+            return True
         if (not self._casting and self.target == "cast" and request.get("state") == "starting"
                 and st.get("content_id") and st["content_id"] == self._replaced_content
                 and not self._is_our_stream(st["content_id"])):
-            return                               # still what played before this start
+            return True              # still what played before this start
         if (not self._casting and request.get("compatibility_mode") == "1080p"
                 and (request.get("state") == "starting"
                      or request.get("error_code") == "confirmation_timeout")
@@ -1474,7 +1515,12 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
                     or not self.active.owns_buffering_content(content)):
                 # A receiver can report another app's media after we launch.
                 # Never confirm this retry or discard its checkpoint on that basis.
-                return
+                return True
+        return False
+
+    def _watch_start(self, st):
+        """While an item starts: is the TV waiting for it, or buffering it?"""
+        request = self._playback_request or {}
         if request.get("state") == "starting" and not self._casting:
             content = st.get("content_id")
             self._start_waiting = ((time.monotonic(), st.get("state") or "nothing yet")
@@ -1509,6 +1555,9 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
                     self._fallback_buffer = False
             elif not (self._fallback_buffer is None and st.get("idle") and st.get("busy")):
                 self._fallback_buffer = False
+
+    def _watch_recovery(self, st):
+        """After the TV was away: is it stuck buffering what we sent it?"""
         recovery = self._network_recovery
         if recovery:
             if (st.get("idle") or st.get("content_id") != recovery["content_id"]
@@ -1523,111 +1572,118 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             elif recovery["buffering_since"] is None:
                 recovery["buffering_since"] = time.monotonic()
                 log.info("Cast network recovery waiting for buffering to settle")
-        if self._cast_observer():
-            idle = bool(st.get("idle"))
-            self._now_path = None
-            self.now_title = None
-            self._recovered_cast_session = False
-            self._saw_playing = False
-            self._np_pos = st.get("pos", 0) if not idle else 0
-            self._np_dur = st.get("dur", 0) if not idle else 0
-            self._np_state = st.get("state", "") if not idle else ""
-            self._np_playing = not idle and self._np_state in ("PLAYING", "")
-            self.now_live = not idle and bool(st.get("live", False))
-            filename = st.get("file") or "Playing"
-            self._display_title = ("Nothing casting" if idle else
-                                   "Live cast" if filename == "pipe_output" else filename)
-            self._changed()
+
+    def _observed(self, st):
+        """What a TV plays that a server, not we, control."""
+        idle = bool(st.get("idle"))
+        self._now_path = None
+        self.now_title = None
+        self._recovered_cast_session = False
+        self._saw_playing = False
+        self._np_pos = st.get("pos", 0) if not idle else 0
+        self._np_dur = st.get("dur", 0) if not idle else 0
+        self._np_state = st.get("state", "") if not idle else ""
+        self._np_playing = not idle and self._np_state in ("PLAYING", "")
+        self.now_live = not idle and bool(st.get("live", False))
+        filename = st.get("file") or "Playing"
+        self._display_title = ("Nothing casting" if idle else
+                               "Live cast" if filename == "pipe_output" else filename)
+        self._changed()
+
+    def _went_idle(self, st, gone):
+        """Nothing plays. ``gone``: how long the TV was away before this."""
+        self._unknown_stream_logged = False   # the next unknown stream is a new one
+        # our process still starting, or mid-launch -> transient, keep state
+        if self._casting or st.get("busy"):
+            self._receiver_idle = False
             return
-        if st.get("idle"):
-            self._unknown_stream_logged = False   # the next unknown stream is a new one
-            # our process still starting, or mid-launch -> transient, keep state
-            if self._casting or st.get("busy"):
-                self._receiver_idle = False
-                return
-            self._receiver_idle = True
-            if self._saw_playing:
-                # Cast receivers can drop a paused session and report Idle. That is
-                # not evidence the episode finished, so don't auto-next if our last
-                # confirmed playback state was PAUSED.
-                paused = self._np_state == "PAUSED"
-                if paused:
-                    log.info("playback went idle while paused; suppressing auto-next")
-                early = not paused and self._stopped_early()
-                if early:
-                    at = self.playback_position()
-                    log.warning("receiver went idle at %ss of %ss (before the end); "
-                                "treating as interrupted, not finished: %s", at,
-                                self.source_duration() or self._np_dur,
-                                os.path.basename(self._now_path or ""))
-                ended = self._reached_end() and not st.get("closed")
-                if ended and gone > self.NEXT_LATE:
-                    # Switched off during the credits, perhaps: the next one
-                    # mustn't start by itself when it's switched on again.
-                    log.info("ended while the TV was gone for %ds: the next one isn't started", gone)
-                    ended = False
-                elif not (paused or early or ended or self._user_stopped):
-                    log.info("stopped at %ss of %ss: watched, but not played to its end, so the "
-                             "next one isn't started", self.playback_position(),
-                             self.source_duration() or self._np_dur)
-                self.on_ended(allow_auto_next=ended and not (paused or early),
-                              finished=not (paused or early))
-                if early:
-                    message = (f"The TV stopped playback at {fmt_time(at)}, before the "
-                               "end. Your place was saved — play it again to resume.")
-                    if self._note_early_stop():
-                        message += (" This keeps happening: unplug the TV for 30 "
-                                    "seconds — some TVs get stuck after an "
-                                    "interrupted stream.")
-                    # The request outlives the idle polls that clear _message,
-                    # so every client keeps showing why playback ended.
-                    self._settle_playback_request("interrupted", message)
-                    self._message = message
-                    self._status(message)
-                    self._changed()
-                elif not paused:
-                    self._early_stops.clear()    # an item reached its end normally
-                    self._status(self._message)
-                    self._changed()
-                return
-            self.now_title = None
-            self.now_live = False
-            self._np_playing = False
-            # The receiver is idle: a stale "PLAYING 3:18" must not linger.
-            self._np_pos = 0; self._np_dur = 0; self._np_state = ""
-            self._now_path = None
-            self._media = {"audio": [], "subs": [], "chapters": []}
-            self._audio = None
-            self._sub = None
-            self._message = None
-            self._foreign_content = None
-            if self.target == "cast":
-                if not self._interruption_checked:
-                    self._interruption_checked = True
-                    self._interrupted_playback = history.capture_interrupted()
-                history.clear_current()
-            self._changed()
+        self._receiver_idle = True
+        if self._saw_playing:
+            self._stopped_playing(st, gone)
             return
-        self._receiver_idle = False
+        self.now_title = None
+        self.now_live = False
+        self._np_playing = False
+        # The receiver is idle: a stale "PLAYING 3:18" must not linger.
+        self._np_pos = 0; self._np_dur = 0; self._np_state = ""
+        self._now_path = None
+        self._media = {"audio": [], "subs": [], "chapters": []}
+        self._audio = None
+        self._sub = None
+        self._message = None
+        self._foreign_content = None
+        if self.target == "cast":
+            if not self._interruption_checked:
+                self._interruption_checked = True
+                self._interrupted_playback = history.capture_interrupted()
+            history.clear_current()
+        self._changed()
+
+    def _stopped_playing(self, st, gone):
+        """What we played is over: at its end, or cut short?"""
+        # Cast receivers can drop a paused session and report Idle. That is
+        # not evidence the episode finished, so don't auto-next if our last
+        # confirmed playback state was PAUSED.
+        paused = self._np_state == "PAUSED"
+        if paused:
+            log.info("playback went idle while paused; suppressing auto-next")
+        early = not paused and self._stopped_early()
+        if early:
+            at = self.playback_position()
+            log.warning("receiver went idle at %ss of %ss (before the end); "
+                        "treating as interrupted, not finished: %s", at,
+                        self.source_duration() or self._np_dur,
+                        os.path.basename(self._now_path or ""))
+        ended = self._reached_end() and not st.get("closed")
+        if ended and gone > self.NEXT_LATE:
+            # Switched off during the credits, perhaps: the next one
+            # mustn't start by itself when it's switched on again.
+            log.info("ended while the TV was gone for %ds: the next one isn't started", gone)
+            ended = False
+        elif not (paused or early or ended or self._user_stopped):
+            log.info("stopped at %ss of %ss: watched, but not played to its end, so the "
+                     "next one isn't started", self.playback_position(),
+                     self.source_duration() or self._np_dur)
+        self.on_ended(allow_auto_next=ended and not (paused or early),
+                      finished=not (paused or early))
+        if early:
+            message = (f"The TV stopped playback at {fmt_time(at)}, before the "
+                       "end. Your place was saved — play it again to resume.")
+            if self._note_early_stop():
+                message += (" This keeps happening: unplug the TV for 30 "
+                            "seconds — some TVs get stuck after an "
+                            "interrupted stream.")
+            # The request outlives the idle polls that clear _message,
+            # so every client keeps showing why playback ended.
+            self._settle_playback_request("interrupted", message)
+            self._message = message
+            self._status(message)
+            self._changed()
+        elif not paused:
+            self._early_stops.clear()    # an item reached its end normally
+            self._status(self._message)
+            self._changed()
+
+    def _not_our_item(self, st):
+        """Whether what plays isn't what we follow: VLC as it was left, a start
+        under way, or another sender's."""
         if self._still_parked(st):
-            return
+            return True
         if self.target == "cast" and self._casting:
             # The stream this start replaces, or the new one: they can't be told
             # apart yet. Taken for ours, the old one made the new one look like
             # another sender's (a desktop polls while a start is under way).
-            return
+            return True
         if self.target == "cast":
             theirs = self._other_sender(st)
             if theirs:
                 self._show_other_sender(st)
             if theirs is not False:
-                return
-        self._message = None
-        if self.target == "cast" and not self._now_path:
-            self._readopt(st)
-        if self.target == "cast" and not self._now_path:
-            self.recover_cast_item(st)
-        self.now_live = st.get("live", False)
+                return True
+        return False
+
+    def _follow_item(self, st):
+        """Which file plays: VLC goes through a list by itself."""
         reported_path = st.get("path")
         if reported_path and not (self._now_path and _same_file(reported_path, self._now_path)):
             if self._now_path:
@@ -1660,7 +1716,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
                 status_title = "Live cast"
             title = self.now_title or status_title
         self._display_title = title
-        paused_now = self._np_state == "PLAYING" and st.get("state") == "PAUSED"
+
+    def _take_position(self, st):
         self._np_pos = st.get("pos", 0)
         self._np_dur = st.get("dur", 0)
         self._np_state = st.get("state", "")
@@ -1677,6 +1734,10 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
                 self._receiver_content_id = None
                 self._receiver_content_conflict = True
                 self._network_recovery = None
+
+    def _recover_stream(self, st):
+        """Send the stream again when the TV doesn't get on with it after
+        having been away. -> True when it was sent."""
         recovery = self._network_recovery
         if (recovery and recovery["buffering_since"] is not None
                 and time.monotonic() - recovery["buffering_since"] >= self.NETWORK_RECOVERY_WAIT
@@ -1687,53 +1748,58 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
                 log.info("Cast network recovery reopening stream at receiver position %ss", position)
                 self.cast(self._now_path, position, audio=self._audio, sub=self._sub,
                           _picked_up=True)
-                return
+                return True
             log.info("Cast network recovery cancelled: receiver position predates last confirmed position")
-        if self._np_state == "PLAYING":
-            self._saw_playing = True
-            if (not self._casting and self._playback_request
-                    and (self._playback_request["state"] == "starting"
-                         or self._playback_request.get("error_code") == "confirmation_timeout")):
-                self._playback_request.update(state="playing", error=None, error_code=None)
-                content_id = st.get("content_id")
-                content_file = st.get("file")
-                path_match = (self._now_path and
-                              (content_file == os.path.basename(self._now_path)
-                               or st.get("path") == self._now_path))
-                pipe_owned = (content_file == "pipe_output" and content_id
-                              and callable(getattr(type(self.active),
-                                                   "owns_buffering_content", None))
-                              and self.active.owns_buffering_content(content_id))
-                if (self.target == "cast" and content_id == self._receiver_content_id
-                        and (path_match or pipe_owned)):
-                    self._record_format_observation("confirmed_playing")
-                if (self._playback_request.get("compatibility_mode") == "1080p"
-                        and st.get("file") == "pipe_output" and st.get("content_id")
-                        and callable(getattr(type(self.active), "owns_buffering_content", None))
-                        and self.active.owns_buffering_content(st["content_id"])):
-                    self._playback_request["compatibility_saved"] = bool(
-                        cast_compatibility.remember(self._compatibility_key))
-                    self._record_format_fallback_success()
-                caster_launched = getattr(self.active, "_caster_launched_at", None)
-                if not isinstance(caster_launched, (int, float)):
-                    caster_launched = None
-                if self._launch_started_at is not None:
-                    now = time.monotonic()
-                    request_elapsed = (now - self._request_started_at
-                                       if self._request_started_at is not None else 0)
-                    launch_elapsed = (now - caster_launched if caster_launched is not None
-                                      else None)
-                    log.info("Cast engine-confirmed PLAYING request=%s attempt=%s "
-                             "elapsed=%s after caster launch/%.2fs after request; "
-                             "physical first visible frame is not observable by Cast status",
-                             self._playback_request.get("id", "unknown"),
-                             self._attempt_number,
-                             f"{launch_elapsed:.2f}s" if launch_elapsed is not None else "unknown",
-                             request_elapsed)
-                self._confirmation_deadline = None
-                if self.target == "cast":
-                    self._interrupted_playback = None
-                    history.clear_interrupted()
+        return False
+
+    def _confirm_start(self, st):
+        """The item that was starting plays."""
+        if (not self._casting and self._playback_request
+                and (self._playback_request["state"] == "starting"
+                     or self._playback_request.get("error_code") == "confirmation_timeout")):
+            self._playback_request.update(state="playing", error=None, error_code=None)
+            content_id = st.get("content_id")
+            content_file = st.get("file")
+            path_match = (self._now_path and
+                          (content_file == os.path.basename(self._now_path)
+                           or st.get("path") == self._now_path))
+            pipe_owned = (content_file == "pipe_output" and content_id
+                          and callable(getattr(type(self.active),
+                                               "owns_buffering_content", None))
+                          and self.active.owns_buffering_content(content_id))
+            if (self.target == "cast" and content_id == self._receiver_content_id
+                    and (path_match or pipe_owned)):
+                self._record_format_observation("confirmed_playing")
+            if (self._playback_request.get("compatibility_mode") == "1080p"
+                    and st.get("file") == "pipe_output" and st.get("content_id")
+                    and callable(getattr(type(self.active), "owns_buffering_content", None))
+                    and self.active.owns_buffering_content(st["content_id"])):
+                self._playback_request["compatibility_saved"] = bool(
+                    cast_compatibility.remember(self._compatibility_key))
+                self._record_format_fallback_success()
+            caster_launched = getattr(self.active, "_caster_launched_at", None)
+            if not isinstance(caster_launched, (int, float)):
+                caster_launched = None
+            if self._launch_started_at is not None:
+                now = time.monotonic()
+                request_elapsed = (now - self._request_started_at
+                                   if self._request_started_at is not None else 0)
+                launch_elapsed = (now - caster_launched if caster_launched is not None
+                                  else None)
+                log.info("Cast engine-confirmed PLAYING request=%s attempt=%s "
+                         "elapsed=%s after caster launch/%.2fs after request; "
+                         "physical first visible frame is not observable by Cast status",
+                         self._playback_request.get("id", "unknown"),
+                         self._attempt_number,
+                         f"{launch_elapsed:.2f}s" if launch_elapsed is not None else "unknown",
+                         request_elapsed)
+            self._confirmation_deadline = None
+            if self.target == "cast":
+                self._interrupted_playback = None
+                history.clear_interrupted()
+
+    def _reattach(self):
+        """-> True when an item found playing at start was sent again."""
         if (self._recovered_cast_session and not self._startup_recast_attempted
                 and self._np_state == "PLAYING" and self._now_path):
             # The previous app owned the local HTTP stream. Re-open it from the
@@ -1748,10 +1814,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             self._interrupted_playback = history.capture_interrupted(replace=True)
             self._interruption_checked = True
             self.cast(self._now_path, resume, _picked_up=True)
-            return
-        if paused_now or (self._np_playing and time.time() - self._last_save > 12):
-            self.remember()              # periodic save so a crash loses little
-        self._changed()
+            return True
+        return False
 
     def tick(self):
         """Advance the displayed position one second between polls (smooth clock)."""
