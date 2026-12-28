@@ -25,6 +25,11 @@ deferred if they are not worth pursuing.
   the rule is too strict or VLC goes on with the wrong item. To see it:
   `VIZGUI_HOUSE_FROM=5039 VIZGUI_HOUSE_EVENINGS=1 python -m pytest
   tests/test_virtual_house.py`.
+- **Simulated evenings 21056 and 21091** — To look into (2026-12-27, the same
+  before `engine.py` was split). An episode starts at the wrong place: at 1:01
+  on a computer's VLC instead of 4:39, and at 12:12 on a TV instead of 5:54. To
+  see them: `VIZGUI_HOUSE_FROM=21056 VIZGUI_HOUSE_EVENINGS=1 python -m pytest
+  tests/test_virtual_house.py`.
 - **Subtitles "Off" doesn't stick in the server's own VLC** — Open (found
   2026-12-27 while adding the choice to "VLC on this PC"). VLC shows a video's
   default subtitles by itself, and VizGui's Off then changes nothing: it

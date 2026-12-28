@@ -25,6 +25,7 @@ import math
 import secrets
 import stat
 import time
+from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from . import config
@@ -84,6 +85,26 @@ def unreadable_media(path):
     except OSError:
         return "This file can't be read. Check that its drive or share is available."
     return None
+
+
+@dataclass
+class _Launch:
+    """One start of an item, until the TV or VLC took it or it failed."""
+    path: str
+    items: list
+    resume: int
+    audio: object
+    sub: object
+    compatibility: bool             # at 1080p
+    force_original: bool
+    stuck: bool
+    request_id: str
+    generation: int
+    active: object
+    kind: str
+    target_index: int
+    target: dict
+    probe_result: dict = None
 
 
 class Engine(PhoneCommands, FormatFallback, TvRemote):
@@ -858,19 +879,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             self._status(problem)
             self._changed()
             return False
-        self._moving, self._still_playing, self._handoff = None, "", None
-        if self.target == "cast":
-            self._left = None            # one Cast stream at a time: this one replaces it
-        self._network_recovery = None
-        self._replaced_content = (self._receiver_status_content_id or self._receiver_content_id
-                                  or self._replaced_content)
-        self._suspect_content = None
-        self._receiver_content_id = None
-        self._receiver_content_conflict = False
-        self._foreign_content = None     # another sender's session on our receiver
-        self._receiver_status_content_id = None
-        self._receiver_status_file = None
-        self._receiver_confirmed_position = None
+        self._forget_receiver()
         targets = config.CFG.get("targets", [])
         target = targets[self.target_index] if 0 <= self.target_index < len(targets) else None
         self._compatibility_key = cast_compatibility.media_key(target, path) if self.target == "cast" else None
@@ -880,48 +889,10 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         _compatibility = (_compatibility or
                           (not _force_original
                            and cast_compatibility.remembered(self._compatibility_key)))
-        if not self._playback_request or self._playback_request.get("id") != request_id:
-            self._request_started_at = time.monotonic()
-            self._pending_format_fallback = None
-            self._attempt_number = 0
-        self._attempt_number += 1
-        self._request_buffering_logged = False
-        title = os.path.basename(path.rstrip(os.sep)) or path
-        self._playback_request = {"id": request_id, "state": "accepted",
-                                  "title": title, "error": None, "error_code": None,
-                                  "requested_position": max(0, int(resume or 0))}
-        if _compatibility:
-            self._playback_request["compatibility_mode"] = "1080p"
-            self._playback_request["compatibility_origin"] = _compatibility_origin or "per_file"
-        if _stuck:
-            self._playback_request["restarted"] = True
-        self._start_waiting = None
-        self._fallback_buffer = None
-        self._fallback_disallowed = False
+        self._note_request(request_id, path, resume, _compatibility, _compatibility_origin, _stuck)
         self._launch_generation += 1
-        launch_generation = self._launch_generation
-        self._launch_started_at = time.monotonic()
-        self._confirmation_deadline = None
-        self._poll_generation += 1
-        self._casting = False
-        if resume or not _stuck:         # (from the start, but it never played: its place stays)
-            self.remember()              # save position of the file we're leaving
-        self._seeks.drop()
-        self._now_path = path
-        self._resume_base = resume
-        if self.target == "vlc":
-            self._parked = self.places.stopped = None    # replaced there by this
-        self._awaiting = [int(resume), None] if resume else None
-        if not _picked_up or (self.places.owner(path) or "server:").startswith("server:"):
-            self._new_turn(path)         # (else a computer has got further since: that stays)
-        # A new cast supersedes a session recovered at startup: don't later
-        # "reattach" to it (that restarted this cast from its first seconds).
-        self._recovered_cast_session = False
-        self._audio = audio
-        self._sub = sub
-        self._last_save = time.time()
-        self._saw_playing = False
-        self._user_stopped = False
+        generation = self._launch_generation
+        self._switch_to(path, resume, audio, sub, _picked_up, _stuck)
         ok, msg = self.active.available()
         if not ok:
             msg = msg or f"{self.active_target_name()} can't be used right now"
@@ -957,116 +928,184 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
                  request_id, self._attempt_number, self._request_started_at or time.monotonic())
         log.info("CAST requested request=%s attempt=%s: %s -> %s",
                  request_id, self._attempt_number, path, self.active.name)
-        active, kind = self.active, self.target
-        target_index = self.target_index
-        probe_result_holder = {}
-
-        def current():
-            return (self._playback_request["id"] == request_id
-                    and self._launch_generation == launch_generation
-                    and self._playback_request["state"] == "starting"
-                    and self.active is active and self.target_index == target_index)
-
-        def start():
-            if not current():
-                return {"error": "Playback request superseded"}
-            probe_result = None
-            if callable(getattr(type(active), "start_guarded", None)):
-                options = {"current": current}
-                if _compatibility:
-                    options["max_height"] = 1080
-                if _stuck:
-                    options["rest"] = self.STUCK_REST_S
-                if getattr(active, "supports_compatibility_learning", False) is True:
-                    options.update(request_id=request_id, generation=launch_generation)
-                    probe_result = probe.probe_with_profile(path)
-                    probe_result_holder["result"] = probe_result
-                    options["source_profile"] = probe_result.get("profile")
-                    options["probe_elapsed"] = probe_result.get("elapsed")
-                    options["profile_probe_completed"] = True
-                    if (not _compatibility and not _force_original
-                            and cast_compatibility.cross_file_learning_enabled()
-                            and self.target == "cast" and target is not None):
-                        file_key = self._compatibility_key
-
-                        def compatibility_lookup(profile, pipeline):
-                            if not profile or not profile.output:
-                                return None
-                            key = cast_compatibility.cross_file_key(
-                                target, profile.output, profile.delivery, pipeline)
-                            match = cast_compatibility.cross_file_preference(key, file_key)
-                            if not match:
-                                return None
-                            expected = media.cast_format_profile(
-                                profile.source, profile.delivery, max_height=1080,
-                                tone_mapped=bool((pipeline or {}).get("tone_mapped")))
-                            alternative_key = cast_compatibility.cross_file_key(
-                                target, expected.output, expected.delivery, pipeline)
-                            if alternative_key != match.get("alternative"):
-                                return None
-                            return {"key": key, "alternative": alternative_key}
-
-                        options["compatibility_lookup"] = compatibility_lookup
-                result = active.start_guarded(path, items, self.auto_next, resume, audio, sub,
-                                              **options)
-                return result
-            return active.start(path, items, self.auto_next, resume, audio, sub)
-
-        def done(res):
-            if not current():
-                if self.target_index != target_index:
-                    # Its stream, unless a newer start has replaced that by now.
-                    handle = (res.get("handle") if isinstance(res, dict) else None) or (
-                        getattr(active, "handle", None)
-                        if self._launch_generation == launch_generation else None)
-                    self._abandon(active, kind, target or {}, handle)
-                return
-            probe_result = probe_result_holder.get("result")
-            if isinstance(probe_result, dict):
-                self._probe_done(path, probe_result.get("tracks", {}))
-            self._casting = False
-            self._poll_generation += 1
-            if res != "playing":
-                self._record_format_observation("ambiguous", reason="launch_failed")
-                self._pending_format_fallback = None
-                if self.target == "cast":
-                    history.clear_current()
-                    self._let_go()               # whatever the TV shows now, it isn't this
-                message = str(res.get("error", res)) if isinstance(res, dict) else str(res)
-                if _stuck:                       # it's the TV, not the file
-                    log.warning("the second try failed: %s", message)
-                    message = self.TV_STUCK
-                self._playback_request.update(state="failed", error=message)
-                self._message = message
-                self._status(message)
-            else:
-                if self.target == "cast" and not _compatibility:
-                    self._playback_request["compatibility_available"] = bool(
-                        getattr(active, "_can_fallback_1080", False))
-                self._stream_begins(path, int(resume or 0), getattr(active, "began_at", None))
-                note = getattr(active, "start_note", None)
-                if isinstance(note, str) and note:       # it plays, but not as asked
-                    self._playback_request["note"] = note
-                    self._status(note)
-                learned = getattr(active, "_learned_compatibility", None)
-                if self.target == "cast" and isinstance(learned, dict) and learned.get("key"):
-                    self._playback_request.update(
-                        compatibility_mode="1080p", compatibility_origin="learned_device_format",
-                        compatibility_learned=True, compatibility_saved=True,
-                        compatibility_preference_key=learned["key"],
-                        compatibility_available=bool(getattr(active, "_can_fallback_1080", False)))
-                # AirPlay TVs can spend longer waking and negotiating than Cast.
-                confirmation_wait = 90 if self.target == "airplay" else self.PLAYBACK_CONFIRM_TIMEOUT
-                self._confirmation_deadline = time.monotonic() + confirmation_wait
-            self._changed()
-            self.poll_cast()
-        self._run(start, done)
-        if getattr(active, "supports_compatibility_learning", False) is not True:
+        launch = _Launch(path, items, resume, audio, sub, compatibility=_compatibility,
+                         force_original=_force_original, stuck=_stuck, request_id=request_id,
+                         generation=generation, active=self.active, kind=self.target,
+                         target_index=self.target_index, target=target)
+        self._run(lambda: self._launch(launch), lambda res: self._launched(launch, res))
+        if getattr(launch.active, "supports_compatibility_learning", False) is not True:
             self._run(lambda: probe.probe(path),
                       lambda r: self._probe_done(path, r)
                       if (self._playback_request["id"] == request_id
-                          and self._launch_generation == launch_generation) else None)
+                          and self._launch_generation == generation) else None)
         return True
+
+    def _forget_receiver(self):
+        """What the TV played until now doesn't count for what's cast next."""
+        self._moving, self._still_playing, self._handoff = None, "", None
+        if self.target == "cast":
+            self._left = None            # one Cast stream at a time: this one replaces it
+        self._network_recovery = None
+        self._replaced_content = (self._receiver_status_content_id or self._receiver_content_id
+                                  or self._replaced_content)
+        self._suspect_content = None
+        self._receiver_content_id = None
+        self._receiver_content_conflict = False
+        self._foreign_content = None     # another sender's session on our receiver
+        self._receiver_status_content_id = None
+        self._receiver_status_file = None
+        self._receiver_confirmed_position = None
+
+    def _note_request(self, request_id, path, resume, compatibility, origin, stuck):
+        """What's asked for, as every phone and window sees it. The same request
+        is tried again when the TV gets stuck or can't play the format."""
+        if not self._playback_request or self._playback_request.get("id") != request_id:
+            self._request_started_at = time.monotonic()
+            self._pending_format_fallback = None
+            self._attempt_number = 0
+        self._attempt_number += 1
+        self._request_buffering_logged = False
+        title = os.path.basename(path.rstrip(os.sep)) or path
+        self._playback_request = {"id": request_id, "state": "accepted",
+                                  "title": title, "error": None, "error_code": None,
+                                  "requested_position": max(0, int(resume or 0))}
+        if compatibility:
+            self._playback_request["compatibility_mode"] = "1080p"
+            self._playback_request["compatibility_origin"] = origin or "per_file"
+        if stuck:
+            self._playback_request["restarted"] = True
+
+    def _switch_to(self, path, resume, audio, sub, picked_up, stuck):
+        """Leave what plays, with its place saved, for ``path``."""
+        self._start_waiting = None
+        self._fallback_buffer = None
+        self._fallback_disallowed = False
+        self._launch_started_at = time.monotonic()
+        self._confirmation_deadline = None
+        self._poll_generation += 1
+        self._casting = False
+        if resume or not stuck:          # (from the start, but it never played: its place stays)
+            self.remember()              # save position of the file we're leaving
+        self._seeks.drop()
+        self._now_path = path
+        self._resume_base = resume
+        if self.target == "vlc":
+            self._parked = self.places.stopped = None    # replaced there by this
+        self._awaiting = [int(resume), None] if resume else None
+        if not picked_up or (self.places.owner(path) or "server:").startswith("server:"):
+            self._new_turn(path)         # (else a computer has got further since: that stays)
+        # A new cast supersedes a session recovered at startup: don't later
+        # "reattach" to it (that restarted this cast from its first seconds).
+        self._recovered_cast_session = False
+        self._audio = audio
+        self._sub = sub
+        self._last_save = time.time()
+        self._saw_playing = False
+        self._user_stopped = False
+
+    def _is_current(self, launch):
+        """Whether it's still wanted: nothing else was started, stopped or picked."""
+        return (self._playback_request["id"] == launch.request_id
+                and self._launch_generation == launch.generation
+                and self._playback_request["state"] == "starting"
+                and self.active is launch.active and self.target_index == launch.target_index)
+
+    def _launch(self, launch):
+        """Start it on the TV or in VLC. Blocking: runs on a worker thread."""
+        if not self._is_current(launch):
+            return {"error": "Playback request superseded"}
+        if callable(getattr(type(launch.active), "start_guarded", None)):
+            options = {"current": lambda: self._is_current(launch)}
+            if launch.compatibility:
+                options["max_height"] = 1080
+            if launch.stuck:
+                options["rest"] = self.STUCK_REST_S
+            if getattr(launch.active, "supports_compatibility_learning", False) is True:
+                options.update(request_id=launch.request_id, generation=launch.generation)
+                probe_result = probe.probe_with_profile(launch.path)
+                launch.probe_result = probe_result
+                options["source_profile"] = probe_result.get("profile")
+                options["probe_elapsed"] = probe_result.get("elapsed")
+                options["profile_probe_completed"] = True
+                if (not launch.compatibility and not launch.force_original
+                        and cast_compatibility.cross_file_learning_enabled()
+                        and self.target == "cast" and launch.target is not None):
+                    file_key = self._compatibility_key
+
+                    def compatibility_lookup(profile, pipeline):
+                        if not profile or not profile.output:
+                            return None
+                        key = cast_compatibility.cross_file_key(
+                            launch.target, profile.output, profile.delivery, pipeline)
+                        match = cast_compatibility.cross_file_preference(key, file_key)
+                        if not match:
+                            return None
+                        expected = media.cast_format_profile(
+                            profile.source, profile.delivery, max_height=1080,
+                            tone_mapped=bool((pipeline or {}).get("tone_mapped")))
+                        alternative_key = cast_compatibility.cross_file_key(
+                            launch.target, expected.output, expected.delivery, pipeline)
+                        if alternative_key != match.get("alternative"):
+                            return None
+                        return {"key": key, "alternative": alternative_key}
+
+                    options["compatibility_lookup"] = compatibility_lookup
+            return launch.active.start_guarded(launch.path, launch.items, self.auto_next,
+                                               launch.resume, launch.audio, launch.sub, **options)
+        return launch.active.start(launch.path, launch.items, self.auto_next, launch.resume,
+                                   launch.audio, launch.sub)
+
+    def _launched(self, launch, res):
+        """``res`` is "playing", or what went wrong."""
+        if not self._is_current(launch):
+            if self.target_index != launch.target_index:
+                # Its stream, unless a newer start has replaced that by now.
+                handle = (res.get("handle") if isinstance(res, dict) else None) or (
+                    getattr(launch.active, "handle", None)
+                    if self._launch_generation == launch.generation else None)
+                self._abandon(launch.active, launch.kind, launch.target or {}, handle)
+            return
+        probe_result = launch.probe_result
+        if isinstance(probe_result, dict):
+            self._probe_done(launch.path, probe_result.get("tracks", {}))
+        self._casting = False
+        self._poll_generation += 1
+        if res != "playing":
+            self._record_format_observation("ambiguous", reason="launch_failed")
+            self._pending_format_fallback = None
+            if self.target == "cast":
+                history.clear_current()
+                self._let_go()               # whatever the TV shows now, it isn't this
+            message = str(res.get("error", res)) if isinstance(res, dict) else str(res)
+            if launch.stuck:                 # it's the TV, not the file
+                log.warning("the second try failed: %s", message)
+                message = self.TV_STUCK
+            self._playback_request.update(state="failed", error=message)
+            self._message = message
+            self._status(message)
+        else:
+            if self.target == "cast" and not launch.compatibility:
+                self._playback_request["compatibility_available"] = bool(
+                    getattr(launch.active, "_can_fallback_1080", False))
+            self._stream_begins(launch.path, int(launch.resume or 0),
+                                getattr(launch.active, "began_at", None))
+            note = getattr(launch.active, "start_note", None)
+            if isinstance(note, str) and note:       # it plays, but not as asked
+                self._playback_request["note"] = note
+                self._status(note)
+            learned = getattr(launch.active, "_learned_compatibility", None)
+            if self.target == "cast" and isinstance(learned, dict) and learned.get("key"):
+                self._playback_request.update(
+                    compatibility_mode="1080p", compatibility_origin="learned_device_format",
+                    compatibility_learned=True, compatibility_saved=True,
+                    compatibility_preference_key=learned["key"],
+                    compatibility_available=bool(
+                        getattr(launch.active, "_can_fallback_1080", False)))
+            # AirPlay TVs can spend longer waking and negotiating than Cast.
+            confirmation_wait = 90 if self.target == "airplay" else self.PLAYBACK_CONFIRM_TIMEOUT
+            self._confirmation_deadline = time.monotonic() + confirmation_wait
+        self._changed()
+        self.poll_cast()
 
     def _stream_begins(self, path, asked, began):
         """A stream whose video is only repackaged begins at a keyframe, up to

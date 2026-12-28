@@ -57,21 +57,15 @@ can change with what testers find. The phases further down keep the detail.
 - **From 0.10.0 on, outside testers.** Other people's TVs, networks and
   libraries, before 1.0 rather than during it, with a short redacted
   bug-report path.
-- **Right after 0.10.0, before profiles: make `engine.py` smaller.** Profiles
-  and other computers' VLC both add to it, so it gets tidied first. Not before
-  0.10.0: the switching fixes would need testing again. No change in behavior,
-  one commit per step, the full test suite each time.
-  1. Move out what barely touches the rest: phone remote and web commands
-     (about 320 lines), the fallback for formats a TV can't play (about 170),
-     TV volume and remote keys (about 60).
-  2. Done early, as it's now saved to disk: "whose place is it" has its own
-     file (`places.py`). Left: a diagram of it in `docs/`.
-  3. Break `_poll_done` (311 lines) into named steps that run in the same
-     order, then `cast` (196 lines) the same way.
-  4. Leave the code that switches between TVs and VLC where it is: every value
-     it changes is changed elsewhere too.
-
-  Until then, new features go in files of their own where they can.
+- **Right after 0.10.0, before profiles: make `engine.py` smaller.** Done
+  2026-12-27, for the next release: from 2,504 lines to about 1,970, with no
+  change in behavior. The phone and desktop commands, the format fallback and the TV's
+  own remote have files of their own (`engine_phone.py`, `engine_formats.py`,
+  `engine_tv.py`), "whose place is it" is in `places.py` and explained in
+  [docs/WHOSE_PLACE.md](docs/WHOSE_PLACE.md), and the two longest methods are
+  named steps now. The code that switches between TVs and VLC stays where it
+  is: every value it changes is changed elsewhere too. New features go in files
+  of their own where they can.
 - **A better simulated TV, alongside it.** `tests/virtual_receiver.py` drives
   the real engine through slow starts, buffering, outages, pause and seek.
   `tests/virtual_house.py` (2026-12-25) goes further: two TVs, the server's
