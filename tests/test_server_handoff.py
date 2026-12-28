@@ -52,7 +52,7 @@ def _controller():
     with mock.patch.object(config, "CFG", {
             "targets": [{"type": "cast", "addr": "127.0.0.1", "name": "Test TV"}],
             "web": {"pin": "123456", "token": "token"}}), \
-         mock.patch.object(server.Engine, "set_target_index"):
+         mock.patch.object(server.ScreenEngine, "set_target_index"):
         ctl = server.HeadlessController()
     ctl.PORT_RETRY = 0.05
     return ctl

@@ -292,8 +292,11 @@ def restart_server_if_idle(connect=None):
             return ("A computer is playing from the background server, so it keeps the old "
                     "version until it restarts (Settings → Server and phone → Background "
                     "server → Restart).")
-        state = str((now or {}).get("state") or "")
-        if state.upper() in ("PLAYING", "PAUSED", "BUFFERING", "LOADING"):
+        # On the screen that's picked, or on any other (0.11 on).
+        screens = status.get("screens") if isinstance(status.get("screens"), list) else []
+        states = {str(s.get("state") or "").upper() for s in (now or {}, *screens)
+                  if isinstance(s, dict)}
+        if states & {"PLAYING", "PAUSED", "BUFFERING", "LOADING"}:
             return ("The background server is playing, so it keeps the old version "
                     "until it restarts (Settings → Server and phone → Background server → "
                     "Restart).")

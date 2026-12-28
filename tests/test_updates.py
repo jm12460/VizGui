@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+from unittest import mock
 
 import pytest
 
@@ -336,6 +337,16 @@ def test_background_server_restarts_only_when_idle(monkeypatch, state, restarted
     note = updates.restart_server_if_idle()
     assert (calls == ["restart"]) is restarted
     assert ("keeps the old version" in note) is (not restarted)
+
+
+def test_background_server_isnt_restarted_while_another_screen_plays(monkeypatch):
+    from vizgui import service
+    monkeypatch.setattr(service, "supported", lambda: True)
+    monkeypatch.setattr(service, "status", lambda: {"active": "active"})
+    monkeypatch.setattr(service, "control", lambda action: pytest.fail("restarted"))
+    status = {"ok": True, "now": {"state": ""}, "screens": [{"i": 1, "state": "PLAYING"}]}
+    note = updates.restart_server_if_idle(lambda: mock.Mock(connection_status=lambda: status))
+    assert "keeps the old version" in note
 
 
 def test_windows_installer_build_points_to_the_release_page(monkeypatch):

@@ -1,8 +1,9 @@
 """Headless VizGui: run the existing Engine and phone remote without Qt.
 
-The owner thread runs all engine state transitions. HTTP threads submit commands
-through a queue; blocking device calls run in a worker pool and deliver their
-completion back to the owner thread. No Qt event loop or QApplication required.
+The owner thread runs all engine state transitions, of every screen (screens.py).
+HTTP threads submit commands through a queue; blocking device calls run on a
+worker for each screen and deliver their completion back to the owner thread. No
+Qt event loop or QApplication required.
 """
 import argparse
 import errno
@@ -21,10 +22,10 @@ try:
 except RuntimeError as exc:
     raise SystemExit(f"VizGui server cannot start: {exc}") from None
 from .attempts import AttemptLimiter
-from .engine import Engine
 from .playback import TARGET_FACTORIES, TargetCapabilities, VlcTarget
 from .net import local_ip
 from .paths import log
+from .screens import Screens, ScreenEngine
 from .webremote import ServerStopping, start_secure_web_server, start_web_server
 from . import devices, history, source_admin, platforms, securelink, server_handoff
 
@@ -67,8 +68,25 @@ def _server_managed_target(target, adapter):
     return bool(getattr(caps, "server_owned_session", False))
 
 
-class HeadlessController:
+class Workers:
+    """A thread for each screen, so one that waits for its TV holds up no
+    other, and one for the rest."""
+    def __init__(self):
+        self._pools = []
+        self.submit = self.another().submit
 
+    def another(self):
+        self._pools.append(ThreadPoolExecutor(max_workers=1, thread_name_prefix="vizgui-io"))
+        return self._pools[-1]
+
+    def shutdown(self, wait=True, cancel_futures=False):
+        for pool in self._pools:                 # none starts anything new meanwhile
+            pool.shutdown(wait=False, cancel_futures=cancel_futures)
+        for pool in self._pools:
+            pool.shutdown(wait=wait)
+
+
+class HeadlessController:
     """Single-owner engine driver; call serve() on the main thread."""
     PORT_RETRY = 2   # seconds between attempts while a desktop app holds the port
 
@@ -76,35 +94,46 @@ class HeadlessController:
         _configure_dev_server_targets()
         self.events = queue.Queue()
         self.stop_event = threading.Event()
-        self.workers = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vizgui-io")
-        self.engine = Engine(run_async=self.run_async, on_status=self.on_status)
-        self.engine.headless = True
+        self.workers = Workers()
+        self.screens = Screens(self._new_engine)
         # One manager (and revision) for local-socket and network administration.
         self.source_manager = source_admin.SourceManager(self)
         self._admin_attempts = AttemptLimiter()
-        vlc_target = self.engine.targets.get("vlc")
-        if _dev_server_vlc_enabled() and isinstance(vlc_target, VlcTarget):
-            vlc_target.capabilities = replace(vlc_target.capabilities,
-                                              server_owned_session=True)
-        remote_targets = []
-        for i, target in enumerate(config.CFG.get("targets", [])):
-            adapter = self.engine.targets.get(target.get("type"))
-            if _server_managed_target(target, adapter):
-                remote_targets.append(i)
+        remote_targets = self._managed()
         if not remote_targets:
             raise RuntimeError(
                 "No server-manageable playback target configured. Add a supported "
                 "network receiver in the desktop app first.")
         # Preserve original config indexes used by phone and connected desktop clients.
-        self.engine.start_on(remote_targets)
+        self.screens.start(remote_targets)
         self.httpd = None
         self.secure_httpd = None
         self.source_admin = None
 
+    @property
+    def engine(self):
+        """The engine of the screen that's picked."""
+        return self.screens.current
+
+    def _new_engine(self, screens):
+        worker = self.workers.another()
+        engine = ScreenEngine(screens, on_status=self.on_status,
+                              run_async=lambda fn, done=None: self._run_on(worker, fn, done))
+        engine.headless = True
+        vlc = engine.targets.get("vlc")
+        if _dev_server_vlc_enabled() and isinstance(vlc, VlcTarget):
+            vlc.capabilities = replace(vlc.capabilities, server_owned_session=True)
+        return engine
+
+    def _managed(self):
+        """The targets this server can play on."""
+        return [i for i, target in enumerate(config.CFG.get("targets", []))
+                if _server_managed_target(target, TARGET_FACTORIES.get(target.get("type")))]
+
     def on_status(self, message):
         log.info("headless: %s", message)
 
-    def run_async(self, fn, on_done=None):
+    def _run_on(self, worker, fn, on_done=None):
         """Run device I/O off the engine thread, return results on owner thread."""
         def task():
             try:
@@ -114,7 +143,7 @@ class HeadlessController:
                 result = {"error": str(exc)}
             if on_done is not None and not self.stop_event.is_set():
                 self.events.put((on_done, (result,), None))
-        self.workers.submit(task)
+        worker.submit(task)
 
     def call(self, fn, *args, timeout=15):
         """Run a short engine action on its owner thread; propagate errors."""
@@ -198,27 +227,8 @@ class HeadlessController:
             return {"ok": True}
 
     def targets_updated(self, previous_targets):
-        """Keep the selected receiver after Setup edits targets (owner thread)."""
-        engine = self.engine
-        targets = config.CFG.get("targets", [])
-        current = (previous_targets[engine.target_index]
-                   if 0 <= engine.target_index < len(previous_targets) else None)
-        if current is not None and current in targets:
-            index = targets.index(current)
-            if index != engine.target_index:
-                engine.target_index = index   # same receiver, new position
-            engine._changed()
-            return
-        managed = [i for i, target in enumerate(targets)
-                   if _server_managed_target(target, engine.targets.get(target.get("type")))]
-        if not managed:
-            engine._changed()
-            return
-        # The selected receiver was removed or re-paired; re-apply its settings.
-        same = [i for i in managed if current is not None
-                and targets[i].get("type") == current.get("type")
-                and targets[i].get("addr") == current.get("addr")]
-        engine.set_target_index((same or managed)[0])
+        """Keep the screens in use after Setup edits targets (owner thread)."""
+        self.screens.targets_updated(previous_targets, self._managed())
 
     def _process(self, fn, args, response):
         try:
@@ -258,7 +268,7 @@ class HeadlessController:
         self.httpd = self._bind(port, wait_for_port)
         if self.httpd is None:
             self.workers.shutdown(wait=True, cancel_futures=True)
-            self.engine.shutdown()
+            self.screens.shutdown()
             log.info("headless server stopped before it could start")
             return
         try:
@@ -282,13 +292,13 @@ class HeadlessController:
             while not self.stop_event.is_set():
                 now = time.monotonic()
                 if now >= next_tick:
-                    self.engine.tick()
+                    self.screens.tick()
                     next_tick = now + 1
                 if now >= next_cast:
-                    self.engine.poll_cast(routine=True)
+                    self.screens.poll()
                     next_cast = now + 3
                 if now >= next_tv:
-                    self.engine.poll_tv()
+                    self.screens.poll_tv()
                     next_tv = now + 5
                 if now >= next_update:
                     self.workers.submit(self._check_updates)
@@ -311,7 +321,7 @@ class HeadlessController:
                     httpd.shutdown()
                     httpd.server_close()
             self.workers.shutdown(wait=True, cancel_futures=True)
-            self.engine.shutdown()
+            self.screens.shutdown()
             log.info("headless server stopped")
 
     def _check_updates(self):

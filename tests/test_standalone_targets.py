@@ -169,7 +169,7 @@ def test_a_headless_server_keeps_vlc_to_its_own_setting_and_says_so(standalone):
 def test_the_background_server_is_headless(monkeypatch):
     from vizgui import server
     monkeypatch.setattr(server.config, "CFG", {"targets": [dict(TV)], "sources": []})
-    monkeypatch.setattr(server.Engine, "set_target_index", lambda self, i: None)
+    monkeypatch.setattr(server.ScreenEngine, "set_target_index", lambda self, i: None)
     c = server.HeadlessController()
     try:
         assert c.engine.headless is True and E.Engine().headless is False

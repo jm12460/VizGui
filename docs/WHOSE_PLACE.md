@@ -7,7 +7,8 @@ the newest, not the one that was mentioned last. This is how `vizgui/places.py`
 decides; `Engine` and the commands in `engine_phone.py` ask it.
 
 Every start gets a name, its **writer**: `server:<run>:<n>` for what the server
-(or an app on its own) plays, `player:<id>:<n>` for another computer's VLC. Every
+(or an app on its own) plays, `player:<id>:<n>` for another computer's VLC. The
+server has an engine for each screen, each with its own writer. Every
 file has one **owner**: the writer whose place counts.
 
 Everyone who watches has places of their own (`vizgui/profiles.py`), so all of
@@ -57,8 +58,9 @@ flowchart TD
 ## What is kept
 
 `playback_state.json`, beside the history, holds the owners, the last place each
-writer told, which file each computer started last, the screen it plays on and
-what VLC was stopped at, and for whom something was last started on each screen. A server that restarts reads it back, since a paused
-player doesn't notice the restart. A connected app that only watches the server keeps
+writer told, which file each computer started last, the screen that was picked
+last, what VLC was stopped at, and for each screen its writer and for whom
+something was last started there. A server that restarts reads it back, since a
+paused player doesn't notice the restart. A connected app that only watches the server keeps
 its own in memory. Clearing the watch history, or taking a file out of it, clears
 its traces here too.

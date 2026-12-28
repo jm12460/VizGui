@@ -22,10 +22,22 @@ def house(houses):                             # noqa: F811
 
 
 def test_switching_while_the_tv_loads(house):
-    """Switching screens while the TV still loads: it's cancelled there, and offered."""
+    """Switching screens while the TV still loads: the server follows every
+    screen, so it plays there, with its place kept, and it's offered here."""
     h = house
     h.go(("play", LAPTOP, A1, False), 2.5, ("pick", LAPTOP, SERVER_VLC), 120)
-    assert h.den.state != "PLAYING" and h.laptop.offer is not None
+    assert h.den.state == "PLAYING" and h.laptop.offer is not None and h.place(A1) > 60
+    h.go(("banner", LAPTOP, "continue"), 25)
+    assert h.den.state != "PLAYING" and h.vlc.path == h.files[A1] and h.vlc.pos > 120
+
+
+def test_switching_while_the_tv_loads_in_the_app(houses):    # noqa: F811
+    """The desktop app follows one screen at a time: it's cancelled there."""
+    h = houses(bad_starts=0.0, stuck=0.0, on_windows=True)
+    for action in (("play", LAPTOP, A1, False), ("wait", 2.5), ("pick", LAPTOP, SERVER_VLC),
+                   ("wait", 120)):
+        h.do(action)
+    assert list(h.tvs.values())[0].state != "PLAYING" and h.computers[LAPTOP].offer is not None
 
 
 def test_picking_that_tv_again(house):

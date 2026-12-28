@@ -79,7 +79,7 @@ def test_new_pin_refuses_a_pairing_started_with_the_old_one(cfg):
     server = _server()
     pending = _start(server, "pin", "123456")
     eng = engine.Engine.__new__(engine.Engine)
-    eng._pair_attempts = AttemptLimiter()
+    eng._common = engine.Common()
     eng.new_pairing()
     result = _finish(server, *pending)
     assert result["ok"] is False and "changed" in result["error"]
@@ -239,7 +239,7 @@ class _Disk:
 
 def _engine():
     eng = engine.Engine.__new__(engine.Engine)
-    eng._pair_attempts = AttemptLimiter()
+    eng._common = engine.Common()
     eng._changed = Mock()
     return eng
 

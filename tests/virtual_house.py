@@ -30,6 +30,7 @@ from pytest import MonkeyPatch
 
 from vizgui import engine as E, history, remote_controller
 from vizgui.paths import log as app_log
+from vizgui.screens import Screens, ScreenEngine
 from vizgui.playback.base import PlaybackTarget
 from vizgui.playback import targets as targets_module
 from vizgui.playback.targets import LAUNCH_FAILED, PATIENCE_S, CastTarget, VlcTarget
@@ -532,33 +533,53 @@ class Vlc(Player):
 
 
 class Server:
-    """The headless server: engine, worker and its polling."""
+    """The headless server: an engine and a worker for each screen, and its
+    polling. The desktop app on Windows has one engine that goes from screen
+    to screen, and several threads."""
     count = itertools.count(1)
 
     def __init__(self, house):
-        self.house, self.id, self.worker = house, next(self.count), Worker(
-            house, threads=4 if house.on_windows else 1)
-        cast = SimCast(house)
-        self.engine = e = E.Engine(run_async=self.worker.run)
-        e.targets = {"cast": cast, "vlc": house.server_vlc}
-        e.headless = True
-        e.start_on([0, 1, 2])
+        self.house, self.id, self.workers = house, next(self.count), []
+        self.stopped, self.screens = False, None
+        if house.on_windows:
+            self._app = self._new_engine(E.Engine, threads=4)
+            self._app.start_on([0, 1, 2])
+        else:
+            self.screens = Screens(lambda screens: self._new_engine(ScreenEngine, screens),
+                                   clock=lambda: house.clock.now)
+            self.screens.start([0, 1, 2])
         house.clock.at(1, self._tick)
         house.clock.at(0, self._poll)
 
+    def _new_engine(self, kind, *args, threads=1):
+        self.workers.append(Worker(self.house, threads))
+        e = kind(*args, run_async=self.workers[-1].run)
+        e.targets = {"cast": SimCast(self.house), "vlc": self.house.server_vlc}
+        e.headless = True
+        return e
+
+    @property
+    def engine(self):
+        return self._app if self.screens is None else self.screens.current
+
     def _tick(self):
-        if not self.worker.stopped:
-            self.engine.tick()
+        if not self.stopped:
+            (self.screens or self._app).tick()
             self.house.clock.at(1, self._tick)
 
     def _poll(self):
-        if not self.worker.stopped:
-            self.engine.poll_cast(routine=True)
+        if not self.stopped:
+            if self.screens is None:
+                self._app.poll_cast(routine=True)
+            else:
+                self.screens.poll()
             self.house.clock.at(3, self._poll)
 
     def stop(self):
-        self.engine.shutdown()
-        self.worker.stopped = True
+        (self.screens or self._app).shutdown()
+        self.stopped = True
+        for worker in self.workers:
+            worker.stopped = True
 
     @property
     def screen(self):

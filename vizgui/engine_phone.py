@@ -46,7 +46,7 @@ class PhoneCommands:
         """Validate a pairing PIN and give this device its own token.
         Repeated wrong PINs make the next try wait (see attempts.py)."""
         want = str(config.CFG.get("web", {}).get("pin", ""))
-        used = getattr(self, "_used_pin", None)
+        used = self._used_pin
         if pin and used and same_secret(pin, used) and str(pin) != want:
             # A stale QR or PIN, not a guess: say so without counting a try.
             return {"ok": False, "used": True, "error": (
@@ -142,6 +142,16 @@ class PhoneCommands:
             plays.pop(next(iter(plays)))
         return True
 
+    def screens_playing(self):
+        """What plays on each screen this server follows (see screens.py)."""
+        return [self._on_screen()] if self._now_path else []
+
+    def _on_screen(self):
+        return {"i": self.target_index, "who": self.places.who, "path": self._now_path,
+                "title": self.now_title or "", "name": _display(self.now_title),
+                "state": self._np_state, "pos": self.playback_position(),
+                "dur": self.source_duration() or (0 if self.now_live else self._np_dur)}
+
     def web_status(self):
         """Snapshot for the phone UI - reads cached state only (HTTP-thread safe)."""
         def tname(t):
@@ -190,6 +200,7 @@ class PhoneCommands:
             "tv_keys": self.has_tv_keys(),
             "tv_problem": self._tv_text.startswith("TV: ") and self.has_tv_keys(),
             "remote_playing": self.remote_playing(),
+            "screens": self.screens_playing(),
             "still_playing": self._still_playing,
             "handoff": self.handoff(),
             "started_by": list(self._started_by),
@@ -237,7 +248,7 @@ class PhoneCommands:
                 log.warning("save after web add-cast failed: %s", e)
         for i, t in enumerate(config.CFG.get("targets", [])):
             if t.get("type") == "cast" and t.get("addr") == addr:
-                self.set_target_index(i)
+                self.pick(i)
                 break
         self._status(f"Added {dev.get('name') or addr}")
         self._changed()                  # target list grew -> view rebuilds the picker
@@ -273,6 +284,13 @@ class PhoneCommands:
             return {"ok": True}
         found = media.next_file(path) if int(p.get("step") or 1) > 0 else media.prev_file(path)
         return {"ok": True, "path": found if found and web_path_ok(found) else ""}
+
+    def _drop_interrupted(self, who, path=None):
+        """``who`` cleared their history (of ``path``): don't offer to resume it."""
+        entry = self._interrupted_playback
+        if entry and history.whose(entry) == who and path in (None, entry["path"]):
+            self._interrupted_playback = None
+        history.forget_interrupted(who, path)
 
     def _people(self, kind, p):
         """Add, rename or remove someone who watches (profiles.py)."""
@@ -333,8 +351,7 @@ class PhoneCommands:
                     if fn:
                         self.transport(fn)
             elif kind == "target":
-                self.set_target_index(int(p["index"]))
-                self._take_handoff(p.get("left"))
+                self.pick(int(p["index"]))._take_handoff(p.get("left"))
             elif kind == "addcast":
                 refused = self.web_add_cast(p)
                 if refused:
@@ -365,18 +382,11 @@ class PhoneCommands:
             elif kind == "forget":
                 history.forget(p.get("path", ""), who)
                 self.places.forget(p.get("path", ""), who)
-                if (self._interrupted_playback
-                        and history.whose(self._interrupted_playback) == who
-                        and p.get("path") == self._interrupted_playback["path"]):
-                    self._interrupted_playback = None
-                    history.clear_interrupted()
+                self._drop_interrupted(who, p.get("path", ""))
             elif kind == "clear":
                 history.clear(who)
                 self.places.clear(who)
-                if (self._interrupted_playback is None
-                        or history.whose(self._interrupted_playback) == who):
-                    self._interrupted_playback = None
-                    history.clear_interrupted()
+                self._drop_interrupted(who)
             elif kind == "jump":
                 self.jump_to(int(p.get("secs", 0) or 0))
             elif kind == "audio":

@@ -18,7 +18,6 @@ from unittest.mock import Mock
 import pytest
 
 from vizgui import config, devices, engine, securelink, webremote
-from vizgui.attempts import AttemptLimiter
 from engine_parts import patch_engine
 
 
@@ -42,7 +41,7 @@ def isolated(monkeypatch):
 
 def _bare_engine():
     player = engine.Engine.__new__(engine.Engine)
-    player._pair_attempts = AttemptLimiter()
+    player._common = engine.Common()
     player._changed = Mock()
     return player
 

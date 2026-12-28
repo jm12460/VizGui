@@ -230,27 +230,66 @@ def delete(who):
         log.warning("history: couldn't delete %s (%s)", _path(who), exc)
 
 
-def set_current(path, title="", resume_base=0, who=FIRST):
+# ── notes for each screen: what was cast there, and what was interrupted ────
+# {"screens": {screen: entry}} in a file of its own. In a file from before
+# 0.11 the entry is the whole file: it counts for a screen without its own.
+
+def _notes(file):
+    try:
+        with open(file, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(d, dict):
+        return {}
+    screens = d["screens"] if isinstance(d.get("screens"), dict) else {"": d}
+    return {k: v for k, v in screens.items() if isinstance(v, dict) and v.get("path")}
+
+
+def _note(file, screen):
+    """The note for ``screen`` (None: the newest one), or None."""
+    notes = _notes(file)
+    if screen is None:
+        return list(notes.values())[-1] if notes else None
+    return notes.get(screen) or notes.get("")
+
+
+def _put_note(file, screen, entry):
+    kept = {k: v for k, v in _notes(file).items() if k not in ("", screen)}
+    write_json(file, {"screens": {**kept, screen: entry}})       # private (0600)
+
+
+def _drop_notes(file, drop):
+    notes = _notes(file)
+    kept = {k: v for k, v in notes.items() if not drop(k, v)}
+    try:
+        if not kept:
+            os.remove(file)
+        elif kept != notes:
+            write_json(file, {"screens": kept})
+    except OSError:
+        pass
+
+
+def set_current(path, title="", resume_base=0, who=FIRST, screen=""):
     """Persist the source identity for reconnecting the UI to an active Cast."""
     if not path:
         return
     try:
-        write_json(CURRENT_PATH, {"path": os.path.abspath(path), "title": title,
-                                  "resume_base": int(resume_base or 0), "who": who})
+        _put_note(CURRENT_PATH, screen, {"path": os.path.abspath(path), "title": title,
+                                         "resume_base": int(resume_base or 0), "who": who})
     except OSError as exc:
         log.warning("history: couldn't save the current cast (%s)", exc)
 
 
-def current():
+def current(screen=None):
     """Return the last Cast source identity, if it was persisted."""
-    try:
-        with open(CURRENT_PATH) as f:
-            d = json.load(f)
-        if isinstance(d, dict) and d.get("path"):
-            return d
-    except Exception:
-        pass
-    return None
+    return _note(CURRENT_PATH, screen)
+
+
+def was_playing(screen):
+    """Whether there's a note for this very screen."""
+    return screen in _notes(CURRENT_PATH)
 
 
 def whose(entry):
@@ -259,38 +298,31 @@ def whose(entry):
     return who if isinstance(who, str) and who.isascii() and who.isalnum() else FIRST
 
 
-def clear_current():
-    try:
-        os.remove(CURRENT_PATH)
-    except OSError:
-        pass
+def clear_current(screen=None):
+    """Nothing we cast plays on ``screen`` any more (None: on any)."""
+    _drop_notes(CURRENT_PATH, lambda key, _: screen is None or key in ("", screen))
 
 
 def _interrupted_path():
     return os.path.join(os.path.dirname(CURRENT_PATH), "interrupted_playback.json")
 
 
-def interrupted():
+def interrupted(screen=None):
     """Read an explicit interrupted-session checkpoint, never guess from history."""
-    try:
-        with open(_interrupted_path(), encoding="utf-8") as f:
-            entry = json.load(f)
-        if (isinstance(entry, dict) and isinstance(entry.get("id"), str)
-                and entry["id"] and isinstance(entry.get("path"), str)
-                and entry["path"] and type(entry.get("pos")) is int
-                and entry["pos"] > 0):
-            return entry
-    except (OSError, ValueError):
-        pass
+    entry = _note(_interrupted_path(), screen)
+    if (entry and isinstance(entry.get("id"), str) and entry["id"]
+            and isinstance(entry["path"], str) and type(entry.get("pos")) is int
+            and entry["pos"] > 0):
+        return entry
     return None
 
 
-def capture_interrupted(*, replace=False):
+def capture_interrupted(screen=None, *, replace=False):
     """Preserve the known current file at its last recorded position."""
-    previous = interrupted()
+    previous = interrupted(screen)
     if previous is not None and not replace:
         return previous
-    saved = current()
+    saved = current(screen)
     if not saved:
         return None
     path = saved["path"]
@@ -305,17 +337,20 @@ def capture_interrupted(*, replace=False):
              "title": record.get("title") or saved.get("title") or os.path.basename(path),
              "pos": record["pos"], "who": who}
     try:
-        write_json(_interrupted_path(), entry)       # private (0600) like before
+        _put_note(_interrupted_path(), screen or "", entry)
     except OSError as exc:
         log.warning("history: couldn't save the interrupted-playback note (%s)", exc)
     return entry
 
 
-def clear_interrupted():
-    try:
-        os.remove(_interrupted_path())
-    except OSError:
-        pass
+def clear_interrupted(screen=None):
+    _drop_notes(_interrupted_path(), lambda key, _: screen is None or key in ("", screen))
+
+
+def forget_interrupted(who, path=None):
+    """The same on every screen, for what ``who`` took out of their history."""
+    _drop_notes(_interrupted_path(), lambda _, entry: (
+        whose(entry) == who and path in (None, entry["path"])))
 
 
 def recover_match(media_file, saved, recent, safe=None, exists=os.path.isfile):

@@ -271,7 +271,8 @@ def test_a_computer_that_goes_on_with_what_vlc_was_left_at_gets_its_place(slow):
 def headless(take):
     c = server.HeadlessController.__new__(server.HeadlessController)
     c.call = lambda fn, *args, **k: fn(*args)
-    c.engine = SimpleNamespace(take_left=take, web_do=lambda kind, p: {"ok": True, "did": kind})
+    c.screens = SimpleNamespace(current=SimpleNamespace(
+        take_left=take, web_do=lambda kind, p: {"ok": True, "did": kind}))
     return c
 
 

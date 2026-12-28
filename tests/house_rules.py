@@ -18,6 +18,9 @@ Everyone has places of their own (profiles.py). What plays counts for whoever
 picked it, also after Next or a jump by someone else, so all of this is held
 against that person's history, and nobody else's may change.
 
+The server follows every TV something was started on, whichever screen is picked.
+The desktop app on Windows follows only the one that's picked.
+
 Accepted on purpose, so not reported: a TV left for another screen plays on,
 and is only stopped by "Continue here"; a TV stopped with its own remote in
 the last 30 seconds counts as an end; places under 20 seconds aren't kept.
@@ -53,7 +56,7 @@ class Rules(logging.Handler):
         self.plays = collections.defaultdict(list)       # screen -> (when, path)
         self.hands = set()                               # VLCs played by hand while left
         self.server_screen = house.tvs["192.0.2.1"]      # the last one picked for the server
-        self.unknown = None                              # a TV with something left on it, forgotten
+        self.unknown = set()                             # TVs with something on them that's forgotten
         self.picker, self._previous = None, -1e9
         app_log.addHandler(self)
 
@@ -118,11 +121,10 @@ class Rules(logging.Handler):
                               slack=slack, source=source, where=where, who=who, by=by))
         del self.asks[:-30]
         self.hands.discard(screen)
-        if screen is self.unknown:
-            self.unknown = None
-        for other in self.house.tvs.values():
+        self.unknown.discard(screen)
+        for other in self.house.tvs.values() if self.house.on_windows else ():
             if screen in self.house.tvs.values() and other is not screen and other.path:
-                self.unknown = other                     # one Cast stream at a time: it ends there
+                self.unknown.add(other)                  # one Cast stream at a time: it ends there
                 self.truth.pop(other.path, None)
         for path in paths:
             self.truth.pop(path, None)
@@ -205,6 +207,8 @@ class Rules(logging.Handler):
         screen = self._screen_of(computer)
         ready = screen is not None and screen.path == path and screen.state in ("PLAYING", "PAUSED")
         self._ask(screen, {path}, max(0, pos) if ready else None, slack=12)
+        if ready:                                # also if they've got further on another screen
+            self._put(screen, path, screen.pos)
 
     def continued(self, computer, offer):
         path, screen = offer["path"], self._screen_of(computer)
@@ -215,6 +219,8 @@ class Rules(logging.Handler):
             source = None
         # Out of reach, only the place it was last seen at is known.
         real = source is not None and getattr(source, "reachable", True)
+        if source is not None and not real:
+            self.unknown.add(source)                     # taken from it: no next episode there
         where = [source.pos] if source is not None else []
         # Paused, someone may have moved it since: then it's as the banner says.
         # So it is when someone else starts something at the same moment.
@@ -250,13 +256,13 @@ class Rules(logging.Handler):
     def failed(self, screen):
         """A start didn't get to it, so what it still plays isn't followed."""
         if screen.path:
-            self.unknown = screen
+            self.unknown.add(screen)
             self.truth.pop(screen.path, None)
 
     def restarted(self):
-        # The screen it was on, it's on again. A TV it left playing for that is forgotten.
-        self.unknown = next((tv for tv in self.house.tvs.values()
-                             if tv.path and tv is not self.server_screen), self.unknown)
+        # The screen it was on, it's on again. A TV the app left playing for that is forgotten.
+        self.unknown.update(tv for tv in self.house.tvs.values() if self.house.on_windows
+                            and tv.path and tv is not self.server_screen)
         self.picker = None
 
     # ── what the screens did ───────────────────────────────────────────────
@@ -271,13 +277,16 @@ class Rules(logging.Handler):
         stopped, disturbed = self.stops.get(screen, -1e9), self.house.disturbed
         # For whoever picked something here last, up to what asked for this.
         # Next, a jump and the next episode by itself go on for the same person.
-        mine = max((i for i, a in enumerate(asks) if path in a["paths"]
-                    and a["screen"] in (None, screen) and self.now - a["when"] < 120), default=-1)
+        follows = (last[0] in self.house.files and self.house.next_file(last[0]) == path
+                   and pos == 0)
+        mine = max((i for i, a in enumerate(asks) if path in a["paths"] and self.now - a["when"] < 120
+                    and (a["screen"] is screen or a["screen"] is None and not (
+                        follows and last[2] == "end"))), default=-1)
         if mine >= 0:
             self.whose[screen] = self._meant_for(screen, asks[:mine + 1]) or history.FIRST
             self.decided[screen] = asks[mine]["when"]
         self.started_for[self.watcher(screen), path].add(screen)
-        if last[0] in self.house.files and self.house.next_file(last[0]) == path and pos == 0:
+        if follows:
             self._put(screen, path, 0)                   # auto-next
         self.house.clock.at(3, lambda: screen.path == path and self.plays[screen][-1] is start
                             and self._judge(screen, path, pos, start[0], last, asks, stopped, disturbed))
@@ -326,13 +335,17 @@ class Rules(logging.Handler):
             self._expect_play(screen, nxt)
 
     def _followed(self, screen):
-        """VizGui is meant to follow this screen: it's one that's picked."""
+        """VizGui is meant to follow this screen: it's one that's picked, or a
+        TV that a server had something play on."""
         house = self.house
         if getattr(screen, "foreign", False):
             return False
         if any(c.vlc is screen for c in house.computers):
             return next(c for c in house.computers if c.vlc is screen).on_own_vlc
-        return house.server is not None and self.server_screen is screen and screen is not self.unknown
+        if house.server is None or screen in self.unknown:
+            return False
+        return self.server_screen is screen or (
+            not house.on_windows and screen in house.tvs.values() and bool(self.plays[screen]))
 
     def saved(self, path, before, after, who=history.FIRST):
         if (before != after and len(self.house.people) > 1 and not self.started_for[who, path]
@@ -401,7 +414,7 @@ class Rules(logging.Handler):
         if not c.link.connected or s is None or not c.client.online or getattr(s, "foreign", False):
             return
         if self.now - s.since < CALM_S or (s.last and self.now - s.last[3] < CALM_S) \
-                or not getattr(s, "reachable", True) or s in self.hands or s is self.unknown:
+                or not getattr(s, "reachable", True) or s in self.hands or s in self.unknown:
             return
         if s is not c.vlc and s is not self.server_screen:
             return self.broken("shown", f"{c.name} shows {s.name}, but {self.server_screen.name} "

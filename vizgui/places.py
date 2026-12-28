@@ -16,15 +16,19 @@ also says who started it, unless that's the first person: "server:<run>:<n>:<who
 Whoever's place it is goes along wherever that name goes: into a paused VLC, a
 TV that plays on, the next episode, a restart.
 
+The server has an engine for each screen (screens.py). What's known about the
+files is the same for all of them, in one ``Book``; each has its own writer.
+
 A player that was paused doesn't notice when the server restarts, so this is
-kept in ``playback_state.json`` beside the history, with the screen this engine
-is on. An engine that doesn't own playback keeps its own in memory only.
+kept in ``playback_state.json`` beside the history, with the screen that was
+picked last. An engine that doesn't own playback keeps its own in memory only.
 """
 import json
 import os
 import secrets
 
 from . import history, profiles
+from .helpers import shared
 from .history import FIRST
 from .paths import log
 
@@ -56,20 +60,67 @@ def _set(d, key, value):
         d.pop(next(iter(d)))
 
 
-class Places:
-    def __init__(self, keep=True):
-        self._keep = keep
-        self._run, self._turn = secrets.token_hex(4), 0
-        self.writer = name("server", self._run, 0)    # what this engine plays now
+def screen_of(target):
+    return {"type": target.get("type", "cast"), "addr": target.get("addr") or ""}
+
+
+def screen_key(screen):
+    """A target's name in the files kept for each screen."""
+    return "{type} {addr}".format(**screen) if screen else ""
+
+
+class Book:
+    """What's known about everyone's places, whichever screen it's from."""
+    def __init__(self, keep):
+        self.keep = keep
+        self.turn = 0                    # counts everything that starts to play here
         self.owners = {}                 # file (and whose place in it) -> its writer
         self.reached = {}                # writer -> the last place it told
         self.starts = {}                 # other players: (last start's number, file)
         self.played_for = {}             # computer -> last file played here for it
-        self.screen = None               # {type, addr} of the target it's on
-        self.stopped = None              # what VLC here stopped at (see Engine._play_again)
         self.last_who = {}               # screen -> whom something was last started for there
-        if keep:
+        self.stopped = None              # what VLC here stopped at (see Engine._play_again)
+        self.writers = {}                # screen -> the writer of what plays there
+        self.picked = None               # {type, addr} of the screen that was picked last
+
+
+class Places:
+    """The book as one engine uses it: for what it plays, on the screen it's on."""
+    turn = shared("_book", "turn")
+    owners = shared("_book", "owners")
+    reached = shared("_book", "reached")
+    starts = shared("_book", "starts")
+    played_for = shared("_book", "played_for")
+    last_who = shared("_book", "last_who")
+    stopped = shared("_book", "stopped")
+
+    def __init__(self, keep=True, book=None):
+        self._run = secrets.token_hex(4)
+        self._moves = book is None       # from screen to screen, or it's one of several
+        self._book = book or Book(keep)
+        self.screen = None               # {type, addr} of the target it's on
+        self._writer = name("server", self._run, 0)
+        if keep and book is None:
             self._load()
+
+    def beside(self):
+        """The same book, for the engine of another screen."""
+        return Places(book=self._book)
+
+    @property
+    def key(self):
+        return screen_key(self.screen)
+
+    @property
+    def writer(self):
+        """The writer of what this engine plays now."""
+        return self._writer
+
+    @writer.setter
+    def writer(self, writer):
+        self._writer = writer
+        if self.screen:
+            _set(self._book.writers, self.key, writer)
 
     # ── on disk ────────────────────────────────────────────────────────────
 
@@ -98,23 +149,29 @@ class Places:
             log.warning("places: %s can't be used, starting without it (%s)", self._file(),
                         type(exc).__name__)
             return
-        people = kept.get("last_who")            # (not there before profiles)
-        self.last_who = {k: v for k, v in people.items() if isinstance(v, str)} \
-            if isinstance(people, dict) else {}
+        for part in ("last_who", "writers"):     # (not there in older files)
+            found = kept.get(part)
+            setattr(self._book, part, {k: v for k, v in found.items() if isinstance(v, str)}
+                    if isinstance(found, dict) else {})
         self.owners, self.played_for = texts["owners"], texts["played_for"]
         self.reached, self.starts = reached, starts
-        self.screen, self.stopped = screen if isinstance(screen, dict) else None, stopped
+        self.stopped = stopped
+        if isinstance(screen, dict) and isinstance(screen.get("type"), str):
+            self.screen = self._book.picked = {"type": screen["type"],
+                                               "addr": str(screen.get("addr") or "")}
         # What a VLC here still plays from before is the same playback, not a new one.
         self.writer = writer if isinstance(writer, str) else self.writer
 
     def save(self):
-        if not self._keep:
+        book = self._book
+        if not book.keep:
             return
         try:
             history.write_json(self._file(), {
-                "writer": self.writer, "owners": self.owners, "reached": self.reached,
-                "starts": self.starts, "played_for": self.played_for, "screen": self.screen,
-                "last_who": self.last_who,
+                "writer": book.writers.get(screen_key(book.picked), self.writer),
+                "writers": book.writers, "screen": book.picked,
+                "owners": self.owners, "reached": self.reached,
+                "starts": self.starts, "played_for": self.played_for, "last_who": self.last_who,
                 "stopped": self.stopped and {
                     k: self.stopped[k] for k in ("path", "pos", "writer", "audio", "sub")}})
         except OSError as exc:
@@ -137,6 +194,13 @@ class Places:
     def owner(self, path, who=None):
         return self.owners.get(_key(path, self.who if who is None else who))
 
+    def is_elsewhere(self, path):
+        """The place that counts is what a computer, or another screen of this
+        server's, has got to."""
+        owner = self.owner(path)
+        return owner not in (None, self.writer) and (
+            not owner.startswith("server:") or owner in self._book.writers.values())
+
     def claim(self, path, writer):
         """``writer`` starts this file: from now on its place counts."""
         who = whose(writer)
@@ -148,8 +212,8 @@ class Places:
     def new_turn(self, path, computers=(), who=None):
         """This engine starts ``path``, for these computers and this person
         (the one it played for until now, when it isn't said)."""
-        self._turn += 1
-        self.writer = name("server", self._run, self._turn, self.who if who is None else who)
+        self.turn += 1
+        self.writer = name("server", self._run, self.turn, self.who if who is None else who)
         self._note_who()
         for player in computers:
             _set(self.played_for, player, path)
@@ -233,28 +297,36 @@ class Places:
 
     # ── the screen it plays on ─────────────────────────────────────────────
 
-    @staticmethod
-    def _screen(target):
-        return {"type": target.get("type", "cast"), "addr": target.get("addr") or ""}
-
     def _note_who(self):
         if self.screen:
-            _set(self.last_who, "{type} {addr}".format(**self.screen), self.who)
+            _set(self.last_who, self.key, self.who)
 
     def is_on(self, target):
-        return self._screen(target) == self.screen
+        return screen_of(target) == self.screen
 
     def on(self, target):
         """This engine is on ``target`` now. What it finds playing on another
         screen isn't its last start, unless it knows better (Engine._readopt),
         but it's for whoever something was last started for there."""
-        screen = self._screen(target)
-        if screen != self.screen:
-            who = self.last_who.get("{type} {addr}".format(**screen))
-            self.screen = screen
-            self.writer = name("server", self._run, 0, profiles.resolve(who))
+        if self.is_on(target):
+            return
+        fresh = name("server", self._run, 0, profiles.resolve(
+            self.last_who.get(screen_key(screen_of(target)))))
+        if self._moves:
+            self._book.writers.pop(self.key, None)
+            self.screen = self._book.picked = screen_of(target)
+            self.writer = fresh
+        else:                                    # it stays there: also after a restart
+            self.screen = screen_of(target)
+            self.writer = self._book.writers.get(self.key, fresh)
+        self.save()
+
+    def picked(self):
+        """The screen this engine is on was picked: a restart starts there."""
+        if self._book.picked != self.screen:
+            self._book.picked = self.screen
             self.save()
 
     def last_on(self, targets, indexes):
-        """Of ``indexes``, the target it was on last, else the first."""
-        return next((i for i in indexes if self._screen(targets[i]) == self.screen), indexes[0])
+        """Of ``indexes``, the target that was picked last, else the first."""
+        return next((i for i in indexes if screen_of(targets[i]) == self._book.picked), indexes[0])

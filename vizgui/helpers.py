@@ -32,6 +32,13 @@ def same_file(a, b):
     return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
 
 
+def shared(holder, name):
+    """An attribute that's really ``self.<holder>.<name>``, which several
+    objects have in common."""
+    return property(lambda self: getattr(getattr(self, holder), name),
+                    lambda self, value: setattr(getattr(self, holder), name, value))
+
+
 def display(file_name):
     if not file_name:
         return ""

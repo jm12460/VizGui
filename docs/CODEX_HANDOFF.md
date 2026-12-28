@@ -175,6 +175,11 @@ first-visible-frame timing, or network behavior.
   `engine_phone.py` (phone and connected-desktop commands), `engine_formats.py`
   (going to 1080p) and `engine_tv.py` (the TV's own remote). A test that
   replaces a name the engine uses does it with `tests/engine_parts.py`.
+- `vizgui/screens.py`: the server's engines, one for each screen, so different
+  things can play at once. `Screens.current` is the one that was picked last;
+  `ScreenEngine` replaces what an engine that goes from screen to screen (the
+  desktop app's) does when another one is picked. What they share is in
+  `Common` (engine.py) and the `Book` (places.py).
 - `vizgui/profiles.py`: the people who watch. Each has a history file of their
   own (`history-<id>.json`; the first person's stays `history.json`). Anything
   that reads or saves a place takes `who`.

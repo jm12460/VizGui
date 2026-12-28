@@ -63,7 +63,7 @@ def playing(request, monkeypatch):
     """An engine playing a converted episode on the TV; its work waits in ``jobs``."""
     for name in ("record", "set_current", "clear_current", "clear_interrupted", "mark_finished"):
         monkeypatch.setattr(E.history, name, mock.Mock())
-    monkeypatch.setattr(E.history, "capture_interrupted", lambda **_: None)
+    monkeypatch.setattr(E.history, "capture_interrupted", lambda *_, **__: None)
     monkeypatch.setattr(E.probe, "probe", lambda _: {"audio": [], "subs": [], "chapters": [],
                                                     "duration": 180})
     monkeypatch.setattr(E.media, "folder_queue", lambda path: [path])
