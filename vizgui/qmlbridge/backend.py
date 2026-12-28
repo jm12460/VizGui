@@ -9,7 +9,7 @@ import time
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from .. import config, history, profiles
+from .. import access, config, history, profiles
 from ..qtasync import run_async
 
 _PROBLEM_WORDS = ("fail", "error", "couldn", "can't", "cannot", "unreachable",
@@ -130,6 +130,9 @@ class RemoteBackend(Backend):
 
     def _from_server(self, status):
         self._server_status = dict(status or {})
+        owner = (self._server_status.get("device") or {}).get("who")
+        if owner and owner != self.picked():         # this computer was paired for them
+            self.pick(owner)
         self._remix()
 
     def _local_index(self):
@@ -321,7 +324,8 @@ class EngineBackend(Backend):
         self.phone = None
 
     def _changed(self):
-        self._set_status(self.engine.web_status())
+        me = profiles.mine()
+        self._set_status(access.shown(self.engine.web_status(me), me, {"who": "", "sure": True}))
 
     def _engine_status(self, text):
         if text:
@@ -356,6 +360,11 @@ class EngineBackend(Backend):
 
     def web_pair(self, pin, name="Phone"):
         return self.engine.web_pair(pin, name)
+
+    def web_refused(self, kind, payload):
+        """The phone's answer comes before what it asked for is done; this much
+        can be said right away (reads only: HTTP-thread safe)."""
+        return self.engine.kept_from(kind, payload)
 
     def _phone_do(self, kind, payload):
         self.engine.web_do(kind, payload)

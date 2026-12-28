@@ -5,6 +5,8 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from types import SimpleNamespace
+
 import pytest
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication
@@ -41,7 +43,7 @@ def test_firewall_help_names_both_ports_or_says_none_is_needed():
 def test_device_rows_say_what_and_when():
     row = phone_setup.device_row({"id": 7, "name": "Pixel", "added": 100, "last_seen": 200},
                                  ago=lambda t: f"{t}s ago")
-    assert row == {"id": "7", "name": "Pixel", "kind": "phone", "detail": "added 100s ago · used 200s ago"}
+    assert row == {"id": "7", "name": "Pixel", "kind": "phone", "who": "", "detail": "added 100s ago · used 200s ago"}
     assert phone_setup.device_row({"kind": "desktop"}, ago=str)["detail"] == "Computer"
 
 
@@ -52,6 +54,7 @@ class Standalone(QObject):
     def __init__(self):
         super().__init__()
         self.phone_error = "Phone remote off: port in use"
+        self.engine = SimpleNamespace(pairing_for=lambda: "")
         self.calls = []
         test = self
 

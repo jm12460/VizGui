@@ -28,7 +28,7 @@ from types import SimpleNamespace
 from PySide6.QtCore import QObject
 from pytest import MonkeyPatch
 
-from vizgui import engine as E, history, remote_controller
+from vizgui import access, engine as E, history, remote_controller
 from vizgui.paths import log as app_log
 from vizgui.screens import Screens, ScreenEngine
 from vizgui.playback.base import PlaybackTarget
@@ -611,7 +611,10 @@ class Client:
         server = self._server()
         if server is None:
             return {"error": "Cannot communicate with VizGui"}
-        return dict(json.loads(json.dumps(server.of(self._who).web_status(self._who))), server={
+        status = access.shown(server.of(self._who).web_status(self._who), self._who,
+                              {"who": "", "sure": True})
+        self._house.rules.heard(self._who, status)
+        return dict(json.loads(json.dumps(status)), server={
             "ok": True, "id": "house", "instance_id": str(server.id), "name": "nas"})
 
     def command_for_server(self, server, kind, **payload):
@@ -628,6 +631,7 @@ class Client:
         who = payload.get("who") or self.profile      # as webremote does it
         if who:
             payload["who"] = E.profiles.resolve(who)
+        payload.update(sure=True, locked=False)
         answer = server.of(payload.get("who") or history.FIRST).web_do(kind, payload)
         return answer if isinstance(answer, dict) else {"ok": True}
 
@@ -720,12 +724,14 @@ class Computer:
 class House(QObject):
     """Everything together. ``do(action)`` is one thing a person does.
     ``on_windows``: the desktop app on Windows has the TVs, not a server.
-    ``people``: how many live there; the second one sits at the Desk PC."""
+    ``people``: how many live there; the second one sits at the Desk PC.
+    ``private``: the VLC on the server is only for the first one."""
     def __init__(self, folder, seed=0, auto_next=True, bad_starts=0.02, on_windows=False,
-                 stuck=0.1, people=1):
+                 stuck=0.1, people=1, private=False):
         super().__init__()
         self.on_windows, self.people = on_windows, [history.FIRST, "b0b"][:people]
         self.clock, self.seed, self.bad_starts = Clock(), seed, bad_starts
+        self.private = private
         self.stuck = stuck               # share of casts soon after another that never start
         self._draws = collections.Counter()
         self.trace, self.broken, self.slowest = [], [], 0.0
@@ -753,7 +759,9 @@ class House(QObject):
         self.server = Server(self)
         self.computers = [Computer(self, "Laptop"), Computer(self, "Desk PC"),
                           Computer(self, "Phone", own_vlc=False)]
-        self.computers[1].client.profile = self.people[-1]
+        if len(self.people) > 1:               # each computer has asked who's there
+            for c, who in zip(self.computers, (history.FIRST, self.people[-1], history.FIRST)):
+                c.client.profile = who
         self.clock.run(5)
 
     def _patch(self, monkeypatch, folder, auto_next):
@@ -785,7 +793,7 @@ class House(QObject):
         monkeypatch.setattr(E.config, "CFG", {"auto_next": auto_next, "targets": [
             {"type": "cast", "name": "Den TV", "addr": "192.0.2.1"},
             {"type": "cast", "name": "Bedroom TV", "addr": "192.0.2.2"},
-            {"type": "vlc", "name": "VLC (server)"}],
+            {"type": "vlc", "name": "VLC (server)", **({} if self.private else {"people": "everyone"})}],
             "profiles": [{"id": who, "name": who} for who in self.people]})
 
         patch_engine(monkeypatch, "web_path_ok", lambda path: path in self.files)
@@ -905,6 +913,10 @@ class House(QObject):
         c = self.computers[who]
         if target == c.target or (target == 3 and c.vlc is None) or not c.link.connected:
             return False
+        if self.private and target == 2 and c.person != history.FIRST:    # not in the window's list:
+            answer = c.client.command("target", index=2)                  # asked for all the same
+            self.log(f"> {c.name} asks for screen 2, {c.person} doesn't get to it")
+            return answer.get("ok") is True and self.rules.broken("private", "it was picked")
         self._say(f"{c.name} picks screen {target}")
         self.rules.picked(c, target)
         c.window.selectTarget(target)

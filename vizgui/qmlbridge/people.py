@@ -21,17 +21,18 @@ class PeopleModel(QObject):
     def __init__(self, backend, parent=None):
         super().__init__(parent)
         self._backend, self._status = backend, {}
-        self._people, self._watcher, self._supported = [], "", False
+        self._people, self._watcher, self._supported, self._locked = [], "", False, False
         backend.statusChanged.connect(self._read)
 
     def _read(self, status):
         self._status = status or {}
-        before = (self._people, self._watcher, self._supported)
+        before = (self._people, self._watcher, self._supported, self._locked)
+        self._locked = bool((self._status.get("device") or {}).get("who"))
         self._people = rows(self._status, self._backend.picked())
         self._supported = "profiles" in self._status      # (a server from before 0.11 has none)
         who = (self._status.get("now") or {}).get("who")
         self._watcher = next((p["name"] for p in self._people if p["id"] == who and not p["mine"]), "")
-        if before != (self._people, self._watcher, self._supported):
+        if before != (self._people, self._watcher, self._supported, self._locked):
             self.changed.emit()
 
     people = Property("QVariantList", lambda self: self._people, notify=changed)
@@ -40,6 +41,8 @@ class PeopleModel(QObject):
     several = Property(bool, lambda self: len(self._people) > 1, notify=changed)
     current = Property("QVariantMap", lambda self: next((p for p in self._people if p["mine"]), {}),
                        notify=changed)
+    # This computer was paired for someone: nobody else can be picked on it.
+    locked = Property(bool, lambda self: self._locked, notify=changed)
     # Nobody is picked on this computer yet, or that person was removed.
     asking = Property(bool, lambda self: len(self._people) > 1
                       and not any(p["mine"] for p in self._people), notify=changed)

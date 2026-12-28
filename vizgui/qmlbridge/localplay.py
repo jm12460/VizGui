@@ -425,7 +425,7 @@ class LocalPlayer(QObject):
         call = {"playpause": vlc.pause,
                 "rewind": lambda: vlc.seek(-SEEK_S),
                 "forward": lambda: vlc.seek(SEEK_S)}.get(action)
-        if call is None or not self.path or self._starting():
+        if call is None or not self.path or self._starting() or self._entering:
             return                           # nothing of ours in VLC to control yet
         if action != "playpause":
             self._want = None

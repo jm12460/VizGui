@@ -168,7 +168,7 @@ class HeadlessController:
         if kind == "pin":
             # Each desktop gets its own token, made only when pairing succeeds.
             code, limiter = web.get("pin"), self.engine._pair_attempts
-            secret = lambda name: self.call(devices.issue, name, "desktop")
+            secret = lambda name: self.call(self._issue, name)
         elif kind == "admin":
             code, secret, limiter = (web.get("admin_code"), web.get("admin_token"),
                                      self._admin_attempts)
@@ -177,6 +177,16 @@ class HeadlessController:
         if not code or not secret:
             return None
         return str(code), secret if callable(secret) else str(secret), limiter
+
+    def pairing_refused(self, kind):
+        """Why nothing can pair with the PIN right now, or ""."""
+        return devices.WHOSE if kind == "pin" and self.engine.pairing_for() is None else ""
+
+    def _issue(self, name):
+        owner = self.engine.pairing_for()
+        if owner is None:
+            raise ValueError(devices.WHOSE)
+        return devices.issue(name, "desktop", who=owner)
 
     def reset_admin_lockout(self):
         self._admin_attempts.reset()
@@ -211,6 +221,8 @@ class HeadlessController:
             except (ValueError, TypeError, IndexError):
                 return
         if kind == "take":
+            if self.call(lambda: self._screen_for(payload).kept_from(kind, payload)):
+                return {"ok": True}              # (nothing is stopped there)
             return self._take(payload)
         return self.call(lambda: self._screen_for(payload).web_do(kind, payload))
 

@@ -138,6 +138,7 @@ def test_new_pin_ends_links_except_for_the_desktop_on_this_computer(media_server
     handler = object.__new__(webremote._WebHandler)
     handler.headers = {'X-Viz-Token': 'secret'}
     handler.client_address = ('192.0.2.7', 50000)
+    handler.connection = types.SimpleNamespace(getsockname=lambda: ('192.0.2.1', 8950))
     phone = (str(movie), float('inf'), handler._link_owner())
     assert handler._link_good(phone)
     config.CFG['web']['token'] = 'a new one'

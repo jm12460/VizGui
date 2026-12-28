@@ -87,6 +87,7 @@ def standalone(monkeypatch, tmp_path):
 
     class Backend(QObject):
         message = Signal(str, str)
+        statusChanged = Signal(dict)
         mode = "standalone"
         engine = None
         def refresh(self): pass

@@ -15,6 +15,8 @@ from . import config
 from .securelink import same_secret
 
 MAX_DEVICES = 50
+WHOSE = ("First say whose phone or computer this is: in VizGui, Settings → Server and phone → "
+         "Pair a phone. Then use the new code it shows.")
 _last_seen = {}                 # device id -> wall time, this run only
 # Re-entrant: a credential reset holds it across copy, save and swap of
 # config.CFG and calls helpers here that take it too.
@@ -67,16 +69,17 @@ def describe(user_agent):
     return f"{device} · {browser}" if browser else device
 
 
-def issue(name, kind="phone", pin=None):
+def issue(name, kind="phone", pin=None, who=""):
     """Create a device and its token; saves the config. Returns the token.
 
+    ``who``: the person it belongs to ("": anyone's, see access.py).
     ``pin``: the phone PIN to switch to in the same save (a one-time PIN is
     used up by this pairing). Device and PIN reach the disk together or not
     at all, so a restart can never bring a used PIN back next to its device.
     Raises (and changes nothing) when the save fails."""
     token = secrets.token_urlsafe(24)
     entry = {"id": secrets.token_hex(4), "name": _clean_name(name), "kind": kind,
-             "added": int(time.time()), "hash": _hash(token)}
+             "added": int(time.time()), "hash": _hash(token), **({"who": who} if who else {})}
     with _lock:
         updated = copy.deepcopy(config.CFG)
         web = updated.setdefault("web", {})
@@ -89,30 +92,50 @@ def issue(name, kind="phone", pin=None):
     return token
 
 
+def is_shared(token):
+    shared = (config.CFG.get("web") or {}).get("token", "")
+    return bool(token and shared and same_secret(token, shared))
+
+
+def find(token):
+    """The paired device with this token of its own, or None."""
+    digest = _hash(token) if token else ""
+    for device in (config.CFG.get("web") or {}).get("devices", []) or [] if token else ():
+        if isinstance(device, dict) and same_secret(digest, device.get("hash", "")):
+            _last_seen[device.get("id")] = time.time()
+            return device
+    return None
+
+
 def authorized(token):
     """True for the shared token or a paired device's token."""
-    if not token:
-        return False
-    web = config.CFG.get("web") or {}
-    shared = web.get("token", "")
-    if shared and same_secret(token, shared):
-        return True
-    digest = _hash(token)
-    for device in web.get("devices", []) or []:
-        if isinstance(device, dict) and same_secret(
-                digest, device.get("hash", "")):
-            _last_seen[device.get("id")] = time.time()
-            return True
-    return False
+    return is_shared(token) or find(token) is not None
 
 
 def listing(cfg=None):
-    """Paired devices for display: id, name, kind, added, last_seen (or None)."""
+    """Paired devices for display: id, name, kind, added, last_seen (or None), who."""
     web = (cfg if cfg is not None else config.CFG).get("web") or {}
     return [{"id": str(d.get("id", "")), "name": str(d.get("name", "Device")),
              "kind": str(d.get("kind", "phone")), "added": d.get("added"),
-             "last_seen": _last_seen.get(d.get("id"))}
+             "last_seen": _last_seen.get(d.get("id")), "who": str(d.get("who") or "")}
             for d in web.get("devices", []) or [] if isinstance(d, dict)]
+
+
+def set_owner(device_id, who):
+    """Whose this device is from now on ("": anyone's). Saves the config;
+    returns False if there is no such device."""
+    with _lock:
+        updated = copy.deepcopy(config.CFG)
+        device = next((d for d in (updated.get("web") or {}).get("devices", []) or []
+                       if isinstance(d, dict) and d.get("id") == device_id), None)
+        if device is None:
+            return False
+        device.pop("who", None)
+        if who:
+            device["who"] = who
+        config.save_config(updated)
+        config.CFG = updated
+    return True
 
 
 def remove(device_id):

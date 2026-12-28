@@ -171,6 +171,7 @@ Item {
                             required property int index
                             Layout.fillWidth: true
                             implicitHeight: 48
+                            visible: !modelData.hidden
                             enabled: modelData.selectable
                             hoverEnabled: true
                             Accessible.name: modelData.name + (below ? ", " + below : "")
@@ -214,11 +215,12 @@ Item {
             }
         }
 
-        // Who's watching on this computer; not there while it's only one person.
+        // Who's watching on this computer; not there while it's only one person,
+        // or when it was paired for someone.
         AbstractButton {
             id: whoButton
             objectName: "whoButton"
-            visible: people.several && !people.asking
+            visible: people.several && !people.asking && !people.locked
             implicitWidth: 44; implicitHeight: 44
             hoverEnabled: true
             ToolTip.visible: hovered && !whoPicker.opened

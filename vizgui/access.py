@@ -1,0 +1,121 @@
+"""Whose each paired phone and computer is, and who can play on which screen.
+
+A device that belongs to someone is always that person, whatever it says it
+is. One that's for anyone is whoever is picked on it, so it can't be told that
+it's really them, and it doesn't get to a screen that's only for some people.
+
+``web.token``, the key of the app on this computer, can be anyone and gets to
+everything. Phones paired long ago have it too, and can't be told apart: once
+there are several people it only counts from this computer, and they pair again.
+
+With one person there's nothing to keep apart, and all of this is off.
+"""
+import copy
+
+from . import config, devices, profiles
+from .history import FIRST
+
+EVERYONE = "everyone"
+PRIVATE = "This screen is only for some people"
+
+
+# ── who's asking ───────────────────────────────────────────────────────────
+
+def asker(token, here):
+    """The device with this ``token``: {"who": its owner or "" (anyone),
+    "sure": whether whoever it says it is can be believed}, or None when it
+    isn't paired. ``here``: it asks from this computer."""
+    if devices.is_shared(token):
+        if here:
+            return {"who": "", "sure": True}
+        return None if profiles.listing() else {"who": "", "sure": False}
+    device = devices.find(token)
+    if device is None:
+        return None
+    owner = device.get("who") or ""
+    if owner and not profiles.known(owner):
+        return None                          # (removed: their devices went with them)
+    return {"who": owner, "sure": bool(owner)}
+
+
+def pair_again(token):
+    """Whether a refused ``token`` is one from before each device had its own."""
+    return devices.is_shared(token)
+
+
+def set_owner(device_id, who):
+    """``who``: "" for anyone. -> whether there's such a device."""
+    if who and not (isinstance(who, str) and profiles.known(who)):
+        raise ValueError("That person isn't here anymore")
+    return devices.set_owner(device_id, who)
+
+
+# ── which screens they get to ──────────────────────────────────────────────
+
+def people(target, everybody=None):
+    """The ids of whom this target is for, or None: everyone. VLC on this
+    computer is the first person's until it's said otherwise. ``everybody``:
+    the ids there are (another server's, for its settings)."""
+    if everybody is None:
+        everybody = [p["id"] for p in profiles.listing()]
+    if not everybody:
+        return None
+    said = target.get("people")
+    if said == EVERYONE or said is None and target.get("type") != "vlc":
+        return None
+    return [who for who in str(said or "").split() if who in everybody] or [FIRST]
+
+
+def open_to(target, who, sure=True):
+    allowed = people(target)
+    return allowed is None or bool(sure) and who in allowed
+
+
+def may_use(index, who, sure=True):
+    """The same, for a place in the list of targets (None: none is meant)."""
+    if index is None:
+        return True
+    targets = config.CFG.get("targets", [])
+    return type(index) is int and (not 0 <= index < len(targets) or open_to(targets[index], who, sure))
+
+
+def set_people(index, who):
+    """``who``: "everyone", or a list of ids."""
+    if who != EVERYONE:
+        if not isinstance(who, list) or not who or not all(
+                isinstance(w, str) and profiles.known(w) for w in who):
+            raise ValueError("Choose at least one person")
+        who = " ".join(dict.fromkeys(who))
+    with devices.locked():
+        updated = copy.deepcopy(config.CFG)
+        targets = updated.get("targets", [])
+        if type(index) is not int or not 0 <= index < len(targets):
+            raise ValueError("That screen isn't there anymore")
+        targets[index]["people"] = who
+        config.save_config(updated)
+        config.CFG = updated
+
+
+def shown(status, who, asking):
+    """``status`` (Engine.web_status) as this device may see it. A screen it
+    doesn't get to keeps its place in the list, without what it is or plays."""
+    out = {**status, "device": dict(asking)}
+    if status.get("remote_playing") and profiles.listing():      # someone's own computer: only that
+        out["remote_playing"] = {**status["remote_playing"], "title": ""}
+    hidden = {t["i"] for t in status.get("targets") or [] if not may_use(t["i"], who, asking["sure"])}
+    if not hidden:
+        return out
+    out["targets"] = [t if t["i"] not in hidden else {
+        "i": t["i"], "name": "Private screen", "type": "", "addr": "", "note": PRIVATE,
+        "selectable": False, "hidden": True} for t in status["targets"]]
+    # That something plays there still holds off a restart (updates.py).
+    out["screens"] = [s if s.get("i") not in hidden else {"i": s.get("i"), "state": s.get("state")}
+                      for s in status.get("screens") or []]
+    if status.get("target_index") in hidden:     # picked on a device that does get to it
+        out.update({key: None for key in ("playback_request", "interrupted", "handoff")},
+                   target_index=-1, chapters=[], tv="", tv_keys=False, tv_problem=False, volume=False,
+                   other_sender=None, still_playing="", started_by=[],
+                   audio={"tracks": [], "current": None}, subs={"tracks": [], "current": None},
+                   now={"title": "", "name": "", "path": "", "pos": 0, "dur": 0, "state": "",
+                        "live": False, "source_dur": 0, "who": ""})
+    return out

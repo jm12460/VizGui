@@ -37,7 +37,14 @@ deferred if they are not worth pursuing.
   70057, 71027, 73049; 82078 and 83036 (Windows app: "Continue here" after a
   restart goes on from the last place it knew, not where the TV has got to),
   82141 (no next episode on a computer's own VLC), 81059, 81151, 81156 and
-  82072 (Stop right after Play misses VLC), and to look into: 84005, 84019, 84094, 85017.
+  82072 (Stop right after Play misses VLC), and to look into: 84005, 84019, 84094, 85017,
+  86067, 86488 (Windows app: VLC plays on after Stop), 86470 (a place
+  goes back to the start).
+- **A place that couldn't be sent is lost** — Open (2026-12-28, evening 87084
+  with a private screen). A computer that plays in its own VLC and loses its
+  connection until after the video ended never tells the server where it got to:
+  up to then is saved, the rest isn't. It could send the last one again once
+  it's connected.
 - **Subtitles "Off" doesn't stick in the server's own VLC** — Open (found
   2026-12-27 while adding the choice to "VLC on this PC"). VLC shows a video's
   default subtitles by itself, and VizGui's Off then changes nothing: it

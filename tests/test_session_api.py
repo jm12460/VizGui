@@ -110,7 +110,7 @@ def test_session_command_dispatch(api_server):
     assert controller.commands == [
         (
             "transport",
-            {"kind": "transport", "action": "playpause"},
+            {"kind": "transport", "action": "playpause", "sure": True, "locked": False},
         )
     ]
 

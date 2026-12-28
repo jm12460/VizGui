@@ -25,6 +25,7 @@ def sync(fn, done):
 
 class Standalone(QObject):
     message = Signal(str, str)
+    statusChanged = Signal(dict)
     mode = "standalone"
 
     def __init__(self):
@@ -166,6 +167,7 @@ class Controller:
 
 class Connected(QObject):
     message = Signal(str, str)
+    statusChanged = Signal(dict)
     mode = "connected"
 
     def __init__(self, controller):
@@ -361,3 +363,68 @@ def test_standalone_add_offers_pairing_after_it_saved(standalone):
     model.addFound(1)
     assert cfg["targets"][-1]["addr"] == "192.0.2.11" and model.found[1]["added"]
     assert flows.started[-1][0] == "Pair Living Room TV's remote keys"
+
+
+# ── who can use a screen ───────────────────────────────────────────────────
+
+PEOPLE = {"profiles": [{"id": "main", "name": "Ann"}, {"id": "b0b", "name": "Bob"}]}
+
+
+def test_who_a_screen_is_for_is_picked_one_by_one(standalone):
+    from vizgui import access
+    model, backend, _, cfg = standalone
+    cfg["targets"].append({"type": "vlc", "name": "VLC"})
+    cfg["profiles"] = [dict(p) for p in PEOPLE["profiles"]]
+    config.CFG = cfg
+    model.load()
+
+    def people():
+        return [t["people"] for t in model.targets]
+    assert people() == [[], []]                              # not said yet that there are several
+    backend.statusChanged.emit(PEOPLE)
+    assert people() == [[], ["main"]]                        # VLC here is the first person's
+    model.setWho(1, "main")
+    assert people()[1] == ["main"] and "Choose someone" in model.status
+    model.setWho(1, "b0b")
+    assert people()[1] == ["main", "b0b"]
+    model.setWho(1, "main")
+    model.setWho(0, "main")
+    assert people() == [["main"], ["b0b"]] and not access.may_use(0, "b0b") and access.may_use(1, "b0b")
+    model.setWho(0, "")
+    model.setWho(1, "")
+    assert people() == [[], []] and access.may_use(1, "main")
+    model.setWho(7, "main")
+    model.rename(0, "Den")                                   # and Setup keeps it
+    assert config.CFG["targets"][0]["people"] == "everyone"
+
+
+def test_connected_asks_the_server_whom_a_screen_is_for():
+    state = {"people": "main", "ok": True}
+
+    def server(action, payload):
+        if action == "screen_people":
+            state["asked"] = payload
+            if state["ok"]:
+                state["people"] = " ".join(payload["people"])
+            return {"ok": state["ok"], "error": "Choose at least one person"}
+        return {"ok": True, "targets": [{"type": "cast", "name": "Den TV", "people": state["people"]}],
+                "revision": 3, "server": {"id": "s", "instance_id": "i"}}
+    backend = Connected(Controller(server))
+    model = SetupModel(backend, run=sync)
+    model.load()
+    backend.statusChanged.emit(PEOPLE)
+    model.setWho(0, "b0b")
+    assert state["asked"]["people"] == ["main", "b0b"] and model.targets[0]["people"] == ["main", "b0b"]
+    state["ok"] = False
+    model.setWho(0, "main")
+    assert "Choose at least one person" in model.status and not model.busy
+    assert model.targets[0]["people"] == ["main", "b0b"]
+
+
+def test_without_the_admin_code_a_private_screen_stays_out_of_the_list():
+    backend = Connected(Controller(lambda action, payload: {"ok": False, "error": "needs the code"}))
+    backend.status = {"targets": [{"name": "Private screen", "type": "", "hidden": True},
+                                  {"name": "Den TV (Cast)", "type": "cast"}]}
+    model = SetupModel(backend, run=sync)
+    model.load()
+    assert [(t["name"], t["hidden"]) for t in model.targets] == [("Private screen", True), ("Den TV", False)]

@@ -102,7 +102,8 @@ def test_rows_carry_the_librarys_details_and_loose_files_their_name(lib):
 
 @pytest.fixture
 def ask(lib, monkeypatch):
-    monkeypatch.setattr(webremote.devices, "authorized", lambda token: token == "t")
+    monkeypatch.setattr(webremote.access, "asker",
+                        lambda token, here: {"who": "", "sure": True} if token == "t" else None)
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), webremote._WebHandler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
 

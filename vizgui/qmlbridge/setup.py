@@ -14,19 +14,21 @@ from copy import deepcopy
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-from .. import tvremote
+from .. import access, tvremote
 from ..helpers import discovery_plan
 from ..qtasync import run_async
 from ..setupflows import airplay as airplay_flow
 from ..setupflows import server as server_flows
 from ..setupflows import shares, tvpairing
+from .people import rows as people_rows
 
 log = logging.getLogger(__name__)
 
 KIND_LABELS = {"cast": "Cast", "vlc": "VLC", "dlna": "DLNA/UPnP", "airplay": "AirPlay"}
 
 
-def target_row(target):
+def target_row(target, everybody=()):
+    """``everybody``: the ids of the people there are, with more than one."""
     kind = target.get("type", "?")
     remote = tvremote.paired_label(target)
     parts = [KIND_LABELS.get(kind, kind.upper())]
@@ -35,6 +37,8 @@ def target_row(target):
     parts.append(f"remote keys: {remote}" if remote else
                  "remote keys not paired" if kind == "cast" else "")
     return {"name": target.get("name") or KIND_LABELS.get(kind, kind), "kind": kind,
+            "hidden": target.get("hidden") is True,
+            "people": access.people(target, list(everybody)) or [],      # [] is everyone
             "addr": target.get("addr", ""), "detail": " · ".join(p for p in parts if p),
             "paired": bool(remote), "canPair": kind == "cast" and bool(target.get("addr"))}
 
@@ -78,6 +82,8 @@ class SetupModel(QObject):
         self._probe = probe                   # None: chromecast.probe_tv
         self._checking = False                # checking an address typed in "Add by address"
         self._admin_needed = False            # connected: the server's settings need its admin code
+        self._everybody = []                  # the ids of the people there are, with more than one
+        backend.statusChanged.connect(self._people_changed)
 
     # ── state for QML ──────────────────────────────────────────────────────
 
@@ -92,7 +98,7 @@ class SetupModel(QObject):
     readOnly = Property(bool, lambda self: self._backend.mode == "connected" and not self._loaded,
                         notify=changed)
     needsAdmin = Property(bool, lambda self: self._admin_needed, notify=changed)
-    targets = Property("QVariantList", lambda self: [target_row(t) for t in self._targets],
+    targets = Property("QVariantList", lambda self: [target_row(t, self._everybody) for t in self._targets],
                        notify=changed)
     sources = Property("QVariantList", lambda self: [source_row(s) for s in self._sources],
                        notify=changed)
@@ -221,8 +227,48 @@ class SetupModel(QObject):
             name = re.sub(r"( \((Cast|VLC|DLNA/UPnP|AIRPLAY|unavailable)\))+$", "",
                           str(t.get("name") or ""))
             out.append({"type": t.get("type") or "cast", "name": name,
-                        "addr": str(t.get("addr") or "")})
+                        "addr": str(t.get("addr") or ""), "hidden": t.get("hidden") is True})
         return out
+
+    def _people_changed(self, status):
+        everybody = [p["id"] for p in people_rows(status, None)]
+        if everybody != self._everybody:
+            self._everybody = everybody
+            self.changed.emit()
+
+    @Slot(int, str)
+    def setWho(self, index, who):                        # noqa: N802 - Qt/QML name
+        """Whom a screen is for: "" for everyone, else that person is added, or
+        taken off when it's for them already (the last one stays)."""
+        if not 0 <= index < len(self._targets):
+            return
+        now = access.people(self._targets[index], self._everybody) or []
+        said = ([p for p in now if p != who] if who in now else now + [who]) if who else access.EVERYONE
+        if not said:
+            self._say("Choose someone else first, or everyone")
+            return
+        if self._backend.mode == "connected":
+            def saved(result):
+                result = result if isinstance(result, dict) else {}
+                self._busy = False
+                if result.get("ok") is not True:
+                    self._say("The server didn't save it: " + str(result.get("error", "no answer")))
+                    return
+                self._backend.refresh()
+                self.load()                              # (its settings are at a new revision)
+            self._busy = True
+            self._say("Saving to the server…")
+            self._server_call("screen_people", saved, index=index, people=said)
+            return
+        from .. import config
+        try:
+            access.set_people(index, said)
+        except (OSError, ValueError) as exc:
+            self._say(f"Couldn't save: {exc}")
+            return
+        self._targets = deepcopy(config.CFG.get("targets", []))
+        self._backend.refresh()
+        self._say("")
 
     @Slot()
     def enterAdminCode(self, then=None):

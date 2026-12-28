@@ -571,6 +571,24 @@ def test_desktop_pairs_over_encrypted_port_with_the_pin(session, tls, monkeypatc
     assert remote.needs_admin                                # PIN alone can't administer
 
 
+def test_a_desktop_pairs_only_once_its_said_whose_it_is(session, tls, monkeypatch):
+    from vizgui import devices, server_client
+    monkeypatch.setattr(server_client, "LOCAL_HOSTS", ())
+    monkeypatch.setitem(config.CFG["web"], "pin", "123456")
+    monkeypatch.setitem(config.CFG, "profiles", [{"id": "main", "name": "Ann"}, {"id": "b0b", "name": "Bob"}])
+    remote, engine = _remote(session, tls), session.controller.engine
+    try:
+        answer = remote.secure_pair("pin", "123456")
+    except ServerConnectionError as exc:
+        answer = {"error": str(exc)}
+    assert devices.WHOSE in answer["error"] and devices.listing() == []
+    engine.pair_for("b0b")
+    assert remote.secure_pair("pin", config.CFG["web"]["pin"]) == {"ok": True}
+    assert devices.listing()[0]["who"] == "b0b"
+    remote.profile = "main"
+    assert remote.connection_status()["device"] == {"who": "b0b", "sure": True}
+
+
 def test_pinned_certificate_refuses_an_impostor(session, tls, tmp_path):
     other = webremote.start_secure_web_server(
         session.controller, 0, str(tmp_path / "impostor"), bind="127.0.0.1")

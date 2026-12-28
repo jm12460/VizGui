@@ -12,7 +12,7 @@ def controller(monkeypatch):
     app = QApplication.instance() or QApplication([])
     pending = []
     monkeypatch.setattr(module, "run_async", lambda fn, done: pending.append((fn, done)))
-    client = Mock()
+    client = Mock(profile=None)
     remote = module.RemoteController(client)
     remote.start()
     yield remote, client, pending

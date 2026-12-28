@@ -1,6 +1,6 @@
 """Who's watching: a name and a color for each person, with a watch history of
-their own. A convenience, not privacy: there is no password, and every paired
-device can pick anyone.
+their own. There is no password: a paired device can pick anyone, unless it
+was said whose it is (access.py).
 
 The first person has no entry until a second one is added: everything watched
 before is theirs (``history.json``). Until then nothing shows that profiles
@@ -92,9 +92,13 @@ def _color(color, people, but=None):
     return next((c for c in COLORS if c not in taken), COLORS[0])
 
 
-def _save(people):
+def _save(people, gone=None):
     updated = copy.deepcopy(config.CFG)
     updated["profiles"] = people
+    if gone:                                 # their phones and computers are signed out
+        web = updated.setdefault("web", {})
+        web["devices"] = [d for d in web.get("devices") or []
+                          if not (isinstance(d, dict) and d.get("who") == gone)]
     config.save_config(updated)
     config.CFG = updated
 
@@ -133,12 +137,13 @@ def edit(who, name=None, color=None, no_takeover=None):
 
 
 def remove(who):
-    """Remove a person and their watch history. The first one stays."""
+    """Remove a person, their watch history and their paired devices. The
+    first one stays."""
     with locked():
         people = _saved()
         if who == FIRST:
             raise ProfileError("The first person can't be removed, only renamed")
         if all(p["id"] != who for p in people):
             raise ProfileError("That person isn't here anymore")
-        _save([p for p in people if p["id"] != who])
+        _save([p for p in people if p["id"] != who], gone=who)
     history.delete(who)

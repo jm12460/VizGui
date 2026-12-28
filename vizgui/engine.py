@@ -117,6 +117,7 @@ class Common:
         self.auto_next = bool(config.CFG.get("auto_next", True))
         self.sources_revision = 0
         self.pair_attempts, self.used_pin = AttemptLimiter(), None
+        self.pin_for = ("", None)        # (PIN, whose the device is that pairs with it)
         self.remote_plays = {}           # each desktop player's "VLC on this PC" from here
         self.taken = {}                  # person -> what someone else took over from them
 
@@ -126,6 +127,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
     _sources_revision = shared("_common", "sources_revision")
     _pair_attempts = shared("_common", "pair_attempts")
     _used_pin = shared("_common", "used_pin")
+    _pin_for = shared("_common", "pin_for")
     _remote_plays = shared("_common", "remote_plays")
 
     PLAYBACK_CONFIRM_TIMEOUT = 45

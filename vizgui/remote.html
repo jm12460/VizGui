@@ -437,11 +437,13 @@ const SCAN_MS=15000;
 const NET_MSG="Can't reach VizGui. Make sure its computer is on and this phone is on the same Wi\u2011Fi. Retrying\u2026";
 const LOGIN_FIRST='Scan the QR, or enter the pairing PIN \u2014 both are in the VizGui app on the computer: \u2699 Settings \u2192 Server and phone \u2192 Pair a phone.';
 const LOGIN_EXPIRED="This phone isn't paired any more (its pairing was removed or replaced). Enter the current PIN from \u2699 Settings \u2192 Server and phone \u2192 Pair a phone in the VizGui app, or scan its QR again.";
+const LOGIN_AGAIN="Several people use VizGui now, so it has to know whose phone this is. On the computer: \u2699 Settings \u2192 Server and phone \u2192 Pair a phone. Pick whose it is, then scan the new code or enter its PIN.";
+let again=false;
 let fails=0, lost=false, authLost=false, loopGen=0, pollTimer=null, toastT=null;
-function showLogin(expired){$('loginhelp').textContent=expired?LOGIN_EXPIRED:LOGIN_FIRST;$('login').classList.add('on');}
+function showLogin(expired){$('loginhelp').textContent=expired&&again?LOGIN_AGAIN:expired?LOGIN_EXPIRED:LOGIN_FIRST;$('login').classList.add('on');}
 function hideLogin(){$('login').classList.remove('on');}
 /* A 401 means the pairing is gone (not a network problem): stop polling and ask to pair. */
-function authExpired(){if(authLost)return;authLost=true;stopPolling();setLost(false);showLogin(!!TOKEN);}
+function authExpired(why){if(authLost)return;authLost=true;again=why==='pair_again';stopPolling();setLost(false);showLogin(!!TOKEN);}
 function setLost(on,text){lost=on;const c=$('conn');
  if(on){c.textContent=text||NET_MSG;c.classList.add('on');}else{c.textContent='';c.classList.remove('on');}
  $('npbar').classList.toggle('stale',on);}
@@ -458,7 +460,7 @@ async function request(p,o,ms){o=Object.assign({},o);const cancel=o.cancel,ac=ne
    pairing isn't valid. */
 async function api(p,o,ms){o=o||{};o.headers=Object.assign({'X-Viz-Token':TOKEN},/^[A-Za-z0-9]+$/.test(WHO)?{'X-Viz-Profile':WHO}:{},o.headers||{});
  let r;try{r=await request(p,o,ms);}catch(e){return{ok:false,__net:true,__late:!!e.late,error:"Can't reach VizGui."};}
- if(r.status===401){authExpired();return{ok:false,__401:true,error:'This phone needs to be paired again.'};}
+ if(r.status===401){let why;try{why=(await r.json()).reason;}catch(e){}authExpired(why);return{ok:false,__401:true,error:'This phone needs to be paired again.'};}
  let d=null;try{d=await r.json();}catch(e){}
  if(r.status>=500&&!(d&&d.ok))return{ok:false,__net:true,error:(d&&d.error)||'VizGui is restarting. Try again in a moment.'};
  if(!d||typeof d!=='object')return{ok:false,error:'VizGui sent a reply this page could not read.'};
@@ -468,10 +470,10 @@ async function api(p,o,ms){o=o||{};o.headers=Object.assign({'X-Viz-Token':TOKEN}
    episode starts on the screen picked before. One that had to wait too long
    isn't sent at all, rather than arriving when nobody expects it any more. */
 let lastCmd=Promise.resolve();const CMD_LATE_MS=4000;
-function cmd(b,quiet){const asked=Date.now(),
- d=lastCmd.then(()=>sendCmd(b,quiet,asked));
+function cmd(b,quiet){const asked=Date.now(),who=WHO,       // who pressed: someone else may be picked before it's sent
+ d=lastCmd.then(()=>sendCmd(b,quiet,asked,who));
  lastCmd=d.catch(()=>{});return d;}
-async function sendCmd(b,quiet,asked){const d=Date.now()-asked>CMD_LATE_MS?{ok:false,__net:true}:await api('/api/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+async function sendCmd(b,quiet,asked,who){const d=Date.now()-asked>CMD_LATE_MS?{ok:false,__net:true}:await api('/api/cmd',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},/^[A-Za-z0-9]+$/.test(who)?{'X-Viz-Profile':who}:{}),body:JSON.stringify(b)});
  if(d.reason==='in_use')showInUse(d);
  else if(!d.ok&&!d.__401&&!quiet)toast(d.__net?"Not sent \u2014 can't reach VizGui.":(d.error||"VizGui couldn't do that."));
  return d;}
@@ -506,7 +508,7 @@ async function pairWith(pin){const msg=$('pinmsg'),btn=$('pairbtn');pin=String(p
  if(d.ok){TOKEN=d.token;try{localStorage.setItem('viztoken',TOKEN);}catch(e){}msg.textContent='';hideLogin();setLost(false);startPolling();return;}
  showLogin(authLost);
  msg.textContent=d.locked?'Too many tries \u2014 wait '+Math.max(1,Math.ceil((d.retry_after||60)/60))+' min, or tap New PIN & QR in the app.':
-  (d.used&&d.error)||(r.status>=500?"VizGui couldn't pair right now. Try again in a moment.":'Wrong PIN. Check \u2699 Settings \u2192 Server and phone \u2192 Pair a phone in VizGui and try again.');}
+  ((d.used||d.whose)&&d.error)||(r.status>=500?"VizGui couldn't pair right now. Try again in a moment.":'Wrong PIN. Check \u2699 Settings \u2192 Server and phone \u2192 Pair a phone in VizGui and try again.');}
 function key(c){cmd({kind:'key',cmd:c});}
 function tr(a){cmd({kind:'transport',action:a});}
 function setTarget(i){cmd({kind:'target',index:+i});}
@@ -653,10 +655,10 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  if(d.__net){fails++;if(fails>=LOST_AFTER&&!lost)setLost(true,/restart/i.test(d.error)?'VizGui is restarting. Reconnecting\u2026':NET_MSG);return;}
  fails=0;if(lost){setLost(false);toast('Reconnected to VizGui.');}
  syncRecovery(d);if(!d.ok)return;
- syncPeople(d);syncScreens(d);
+ ownDevice(d);syncPeople(d);syncScreens(d);
  const who=t=>{const s=(d.screens||[]).find(s=>s.i===t.i&&s.path);return s&&(PEOPLE||[]).length>1&&s.who!==WHO?' \u00b7 '+personName(s.who)+' is watching':'';};
- const tsel=$('target'),names=d.targets.map(t=>t.name+(t.selectable===false&&t.note?' ('+t.note+')':who(t))),ts=JSON.stringify([d.targets,names]);
- if(ts!==lastTargets){lastTargets=ts;tsel.replaceChildren(...d.targets.map((t,n)=>opt(t.i,names[n],t.selectable===false)));}
+ const tsel=$('target'),open=d.targets.filter(t=>!t.hidden),none=d.target_index<0,names=open.map(t=>t.name+(t.selectable===false&&t.note?' ('+t.note+')':who(t))),ts=JSON.stringify([open,names,none]);
+ if(ts!==lastTargets){lastTargets=ts;tsel.replaceChildren(...(none?[opt(-1,open.length?'Pick a screen':'No screens for you yet',true)]:[]),...open.map((t,n)=>opt(t.i,names[n],t.selectable===false)));}
  tsel.value=d.target_index;
  const on=d.targets.find(t=>t.i===d.target_index);TARGET=on?on.name:'';
  syncHandoff(d);
@@ -744,12 +746,17 @@ async function addCast(v){const r=await cmd({kind:'addcast',name:v.name,addr:v.a
 const WHO_COLORS=['#4f8cff','#ff6b8b','#35c48d','#f5a524','#a97bff','#22b8cf','#ff8552','#8f9bb3'];
 function dot(p){const s=document.createElement('span');s.className='dot';s.style.background=WHO_COLORS.includes(p.color)?p.color:WHO_COLORS[0];
  s.setAttribute('aria-hidden','true');s.textContent=([...String(p.name||'?').trim()][0]||'?').toUpperCase();return s;}
+/* A phone that was paired for someone is always theirs (access.py): nobody else
+   can be picked on it, or changed from it. */
+let OWNED=false;
+function ownDevice(d){const id=(d.device||{}).who||'';if(OWNED!==!!id){OWNED=!!id;$('who').replaceChildren();if($('settings').classList.contains('on'))setTimeout(renderPeople);}
+ if(id&&id!==WHO){PEOPLE=Array.isArray(d.profiles)?d.profiles:null;pickWho(id);}}
 function setWho(id){WHO=id;try{localStorage.setItem('vizwho',id);}catch(e){}}
 /* No list: a VizGui from before there were people. One person: an empty list. */
 function syncPeople(d){const now=Array.isArray(d.profiles)?d.profiles:null,changed=JSON.stringify(now)!==JSON.stringify(PEOPLE);
  PEOPLE=now;$('peoplerow').style.display=now?'':'none';
  const many=!!now&&now.length>1,me=many&&now.find(p=>p.id===WHO);
- $('who').classList.toggle('on',!!me);
+ $('who').classList.toggle('on',!!me&&!OWNED);
  if(me&&(changed||!$('who').children.length)){$('who').replaceChildren(dot(me));$('who').setAttribute('aria-label',"Who's watching: "+me.name);}
  if(many&&!me){if(changed||!$('whobox').classList.contains('on'))openWho();}
  else if(!many)$('whobox').classList.remove('on');
@@ -768,13 +775,13 @@ function box(cls,...kids){const d=document.createElement('div');d.className=cls;
 function note(text){const d=box('pnote');d.textContent=text;return d;}
 async function changePeople(b){const d=await cmd(b);if(d&&d.ok)await poll();return !!(d&&d.ok);}
 function renderPeople(editing){const list=$('people'),many=(PEOPLE||[]).length>1;
- list.replaceChildren(note(many?'Everyone has their own history and Continue watching. What plays counts for whoever started it. There are no passwords: anyone can pick anyone.':
+ list.replaceChildren(note(many?'Everyone has their own history and Continue watching. What plays counts for whoever started it. '+(OWNED?'This phone was paired for '+personName(WHO)+'. Others are changed in VizGui on the computer.':'A phone paired for someone is always theirs; this one is for anyone.'):
   'Add someone to give each of you your own history and Continue watching. What was watched so far stays yours.'));
- for(const p of PEOPLE||[]){if(p.id===editing){list.appendChild(editPerson(p));continue;}
+ for(const p of (PEOPLE||[]).filter(p=>!OWNED||p.id===WHO)){if(p.id===editing){list.appendChild(editPerson(p));continue;}
   const b=document.createElement('button');b.className='prow';b.appendChild(dot(p));
   const s=document.createElement('span');s.textContent=p.name+(p.id===WHO?' (this phone)':'');b.appendChild(s);
   b.setAttribute('aria-label','Change '+p.name);b.addEventListener('click',()=>renderPeople(p.id));list.appendChild(b);}
- if(editing)return;
+ if(editing||OWNED)return;
  const first=field('Your name'),next=field(many?'Another name':'Their name');
  const add=act('Add',async()=>{const name=next.value.trim(),mine=first.value.trim();if(!name||(!many&&!mine))return toast(many?'Enter a name.':'Enter both names.');
   if(!many)setWho('main');                          // whoever had VizGui to themself
@@ -789,7 +796,7 @@ function editPerson(p){let color=p.color;const name=field('Name',p.name);
  small.textContent="While they're watching, or paused for up to 30 minutes, others can only pick another screen.";
  const acts=box('pact',act('Cancel',()=>renderPeople()),act('Save',async()=>{if(await changePeople({kind:'profile_edit',id:p.id,name:name.value,color,no_takeover:keep.checked}))renderPeople();},true));
  const all=box('pedit',name,cols,label,acts);
- if(p.id!=='main'){const rm=act('Remove '+p.name,()=>{all.replaceChildren(note('Remove '+p.name+" and everything they've watched? This can't be undone."),
+ if(p.id!=='main'&&!OWNED){const rm=act('Remove '+p.name,()=>{all.replaceChildren(note('Remove '+p.name+" and everything they've watched? Phones and computers paired for them are signed out. This can't be undone."),
    box('pact',act('Keep',()=>renderPeople()),act('Remove',async()=>{if(await changePeople({kind:'profile_remove',id:p.id}))renderPeople();},true)));});
   rm.style.cssText='width:100%;padding:12px;margin-top:8px';all.appendChild(rm);}
  return all;}

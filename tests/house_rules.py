@@ -66,6 +66,7 @@ class Rules(logging.Handler):
         self.asked_for = collections.defaultdict(set)    # (who, path) -> the screens they picked it for
         self.unknown = set()                             # TVs with something on them that's forgotten
         self.vlc_left = False                            # whoever watched on the server's VLC left it
+        self.unsure, self.picked_at = set(), collections.defaultdict(lambda: -1e9)   # slots
         self.told = {}                                   # computer -> when it was last refused
         self._previous = -1e9
         app_log.addHandler(self)
@@ -195,6 +196,10 @@ class Rules(logging.Handler):
         touched = self.touched                           # by hand, just before: VizGui can't know yet
         if target < 3 and computer.client.online and self.house.server is not None:
             slot = self._slot(computer.person)
+            # Two of their windows at once: on a slow network either may come last.
+            crossed = self.pickers.get(slot) not in (None, computer) and self.now - self.picked_at[slot] < 2
+            self.unsure = self.unsure - {slot} | ({slot} if crossed else set())
+            self.picked_at[slot] = self.now
             before, self.pickers[slot] = self.picks[slot], computer
             self.picks[slot] = (self.house.server_vlc if target == 2
                                 else list(self.house.tvs.values())[target])
@@ -471,8 +476,19 @@ class Rules(logging.Handler):
 
     # ── everything together, once a second ─────────────────────────────────
 
+    def heard(self, who, status):
+        """What a window of ``who`` hears from the server."""
+        if not self.house.private or who == history.FIRST:
+            return
+        if status["target_index"] not in (0, 1) or "VLC (server)" in str(status["targets"]) or any(
+                s.get("path") for s in status["screens"] if s["i"] == 2):
+            self.broken("private", f"{who} hears of the VLC on the server")
+
     def watch(self):
         house = self.house
+        vlc = house.server.screens.on(2) if house.private and house.server else None
+        if vlc is not None and vlc.places.who != history.FIRST:
+            self.broken("private", "someone else watches in the VLC on the server")
         playing = collections.Counter(s.path for s in house.screens if s.state == "PLAYING")
         for s in house.screens:
             if s.state == "PLAYING":
@@ -500,6 +516,9 @@ class Rules(logging.Handler):
             if screen.path == path and pos <= kept <= screen.pos + 6:
                 continue                                 # it has played on since
             began = next((at for at, p in reversed(self.plays[screen]) if p == path), 0)
+            # (It counts from when it was asked for: another player may get further until it's there.)
+            began = max((a["when"] for a in self.asks if path in a["paths"] and a["when"] <= began
+                         and began - a["when"] < 30), default=began)
             further = any(p == path and other is not screen and at > began and to > kept - 30
                           for (other, p), (to, at) in self.reach.items()) or any(
                               at > began and to > kept - 30
@@ -526,7 +545,7 @@ class Rules(logging.Handler):
                 or not getattr(s, "reachable", True) or s in self.hands or s in self.unknown:
             return
         picked = self.picks[self._slot(c.person)]
-        if s is not c.vlc and s is not picked:
+        if s is not c.vlc and s is not picked and self._slot(c.person) not in self.unsure:
             return self.broken("shown", f"{c.name} shows {s.name}, but {picked.name} was picked")
         now, house = c.status.get("now") or {}, self.house
         shown = f"{c.name} shows {house.label(now.get('path'))} {now.get('state') or 'idle'} at {now.get('pos')}"

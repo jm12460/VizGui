@@ -73,6 +73,7 @@ class PhoneModel(QObject):
         self._run = run
         self._address = ""
         self._pin = ""
+        self._whose = ""                  # whom the code is for ("": anyone), None: not said yet
         self._error = ""
         self._port = 0                    # the phone page's port (server's when connected)
         self._devices = []                # setupflows.phone.device_row dicts
@@ -86,7 +87,10 @@ class PhoneModel(QObject):
     pin = Property(str, lambda self: self._pin, notify=changed)
     error = Property(str, lambda self: self._error, notify=changed)
     qr = Property(str, lambda self: qr_url(f"{self._address}/#p={self._pin}")
-                  if self._address and self._pin else "", notify=changed)
+                  if self._address and self._pin and self._whose is not None else "", notify=changed)
+    # With several people the code is only shown once it's said whose the phone is.
+    asks = Property(bool, lambda self: self._whose is None, notify=changed)
+    whose = Property(str, lambda self: self._whose or "", notify=changed)
     port = Property(int, lambda self: self._port or self._config_port(), notify=changed)
     devices = Property("QVariantList", lambda self: list(self._devices), notify=changed)
     devicesError = Property(str, lambda self: self._devices_error, notify=changed)
@@ -105,10 +109,19 @@ class PhoneModel(QObject):
         client = getattr(getattr(self._backend, "controller", None), "client", None)
         return str(getattr(client, "host", "") or "") in ("127.0.0.1", "localhost", "::1", "")
 
-    def _set(self, address, pin, error=""):
-        if (address, pin, error) != (self._address, self._pin, self._error):
-            self._address, self._pin, self._error = address, pin, error
+    def _set(self, address, pin, error="", whose=""):
+        if (address, pin, error, whose) != (self._address, self._pin, self._error, self._whose):
+            paired = whose is None and self._whose is not None and self._address == address
+            self._address, self._pin, self._error, self._whose = address, pin, error, whose
             self.changed.emit()
+            if paired:                    # the code was used: it's in the list now
+                self.loadDevices()
+
+    def _show_code(self, result):
+        """What the server said about its code (pairing_get and the like)."""
+        self._port = int(result.get("port") or 0)
+        self._set(f"http://{result.get('host')}:{result.get('port')}", str(result["pin"]),
+                  "" if result.get("ok") else str(result.get("error", "")), result.get("whose", ""))
 
     @Slot()
     def watch(self):
@@ -131,7 +144,8 @@ class PhoneModel(QObject):
             if getattr(self._backend, "phone_error", ""):
                 self._set("", "", self._backend.phone_error)
                 return
-            self._set(f"http://{local_ip()}:{web.get('port', 8950)}", str(web.get("pin", "")))
+            self._set(f"http://{local_ip()}:{web.get('port', 8950)}", str(web.get("pin", "")),
+                      whose=self._backend.engine.pairing_for())
             return
         controller = getattr(self._backend, "controller", None)
         if controller is None:
@@ -146,13 +160,31 @@ class PhoneModel(QObject):
 
         def done(result):
             if isinstance(result, dict) and result.get("ok") and result.get("pin"):
-                self._port = int(result.get("port") or 0)
-                self._set(f"http://{result.get('host')}:{result.get('port')}", str(result["pin"]))
+                self._show_code(result)
             else:
                 self._set("", "", "Couldn't get the phone code from the server: "
                           + str((result or {}).get("error", "no answer")
                                 if isinstance(result, dict) else "no answer"))
         self._run(work, done)
+
+    @Slot(str)
+    def pairFor(self, who):
+        """Whose the next phone or computer is ("": anyone's); then its code shows."""
+        if self._backend.mode != "connected":
+            try:
+                self._backend.engine.pair_for(who)
+            except (OSError, ValueError) as exc:
+                self._backend.message.emit("error", f"Couldn't make a code: {exc}")
+            self.refresh()
+            return
+
+        def done(result):
+            if isinstance(result, dict) and result.get("ok") and result.get("pin"):
+                self._show_code(result)
+            else:
+                self._backend.message.emit("error", "The server didn't make a code: " + str(
+                    (result or {}).get("error", "no answer") if isinstance(result, dict) else "no answer"))
+        self._server("pairing_for", done, who=who)
 
     @Slot()
     def newPairing(self):
@@ -175,8 +207,7 @@ class PhoneModel(QObject):
         def done(result):
             if isinstance(result, dict) and result.get("token") and result.get("pin"):
                 controller.client.token = result["token"]   # this desktop uses the same token
-                self._set(f"http://{result.get('host')}:{result.get('port')}", str(result["pin"]),
-                          "" if result.get("ok") else str(result.get("error", "")))
+                self._show_code(result)
             else:
                 self._set(self._address, self._pin, "The server didn't make a new code: "
                           + str((result or {}).get("error", "no answer")
@@ -231,6 +262,23 @@ class PhoneModel(QObject):
             self._show_devices({"ok": False, "error": f"couldn't save ({exc})"})
             return
         self._show_devices({"ok": True, "devices": devices.listing()})
+
+    @Slot(str, str)
+    def setOwner(self, device_id, who):
+        """Whose a device is ("": anyone's)."""
+        def done(result):
+            if not isinstance(result, dict) or result.get("ok") is not True:
+                error = result.get("error", "no answer") if isinstance(result, dict) else "no answer"
+                self._backend.message.emit("error", f"Couldn't save whose it is: {error}")
+            self.loadDevices()
+        if self._backend.mode == "connected":
+            self._server("device_owner", done, id=device_id, who=who)
+            return
+        from .. import access
+        try:
+            done({"ok": access.set_owner(device_id, who), "error": "that device is no longer paired"})
+        except (OSError, ValueError) as exc:
+            done({"ok": False, "error": str(exc)})
 
     # ── port and firewall (this computer only) ─────────────────────────────
 

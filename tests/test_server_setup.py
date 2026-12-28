@@ -108,6 +108,7 @@ class FakeService:
 
 class Standalone(QObject):
     message = Signal(str, str)
+    statusChanged = Signal(dict)
     mode = "standalone"
     def refresh(self): pass
 
@@ -147,6 +148,7 @@ def test_a_failing_service_call_says_why():
 
 class Remote(QObject):
     message = Signal(str, str)
+    statusChanged = Signal(dict)
     mode = "connected"
 
     def __init__(self):

@@ -201,8 +201,10 @@ Appearance), or `viz-gui --ui=classic` for one start.
   Server and phone → Paired phones and computers (classic window: Setup →
   Phone Remote → Paired devices).
 - **A history for each person:** add people in Settings → People, and each has
-  their own Continue watching. Every phone and computer remembers who uses it.
-  No passwords: anyone at home can pick anyone.
+  their own Continue watching. Pairing a phone or computer makes it someone's,
+  or anyone's.
+- **Private screens:** Settings → TVs says who can use each one. Your own
+  computer's VLC is only yours until you add someone; TVs are for everyone.
 - **Media sources:** local folders, mounted drives, or SMB shares mounted on
   demand (no root, no manual mounting).
 - **Next, Previous and auto-play** follow a show's episodes in Library order
@@ -448,6 +450,7 @@ vizgui/
   sources.py          local folders + on-demand SMB mounts
   history.py          continue-watching + active-cast restore
   profiles.py         who's watching: a history for each person
+  access.py           whose each paired device is, who can use which screen
   config.py, paths.py settings, directories, logging
   diagnostics.py      redacted report; setupcheck.py Test connection
   service.py          systemd user service / Flatpak background portal

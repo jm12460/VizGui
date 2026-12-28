@@ -67,6 +67,17 @@ assert.equal(last.opts.headers['X-Viz-Profile'],'b0b');
 """, who="main")
 
 
+def test_a_press_counts_for_who_pressed_even_when_its_sent_later():
+    page("""
+await people([ANN,BOB]); const slow=h.hold('/api/cmd');
+h.run("tr('playpause')"); h.run("tr('stop')"); await h.flush();          // the second waits for the first
+h.run('openWho()'); find(h.$('wholist'),'Bob').click();
+await slow.send({ok:true}); await h.advance(50);
+const sent=h.calls.filter(c=>c.path==='/api/cmd').map(c=>c.opts.headers['X-Viz-Profile']);
+assert.deepEqual(sent,['main','main']);
+""", who="main")
+
+
 def test_adding_the_second_person_on_the_phone():
     page("""
 await people([]); h.run('openSettings()'); await h.flush();
@@ -92,6 +103,50 @@ assert.ok(h.$('people').textContent.includes("can't be undone"));
 find(h.$('people'),'Keep').click(); find(h.$('people'),'Bob').click(); find(h.$('people'),'Remove Bob').click();
 find(h.$('people'),'Remove').click(); await h.advance(50);
 assert.deepEqual(h.sent('profile_remove'),[{kind:'profile_remove',id:'b0b'}]);
+""", who="main")
+
+
+def test_a_phone_thats_someones_cant_be_anyone_else():
+    page("""
+h.server.status=Object.assign({},S,{profiles:[ANN,BOB],device:{who:'b0b',sure:true}}); await h.advance(3100);
+assert.equal(h.shown('whobox'),false); assert.equal(h.shown('who'),false);         // neither asked nor to switch
+assert.equal(who(),'b0b'); assert.equal(h.store.get('vizwho'),'b0b');
+h.run('openSettings()'); await h.flush();
+assert.ok(h.$('people').textContent.includes('This phone was paired for Bob'));
+assert.equal(find(h.$('people'),'Ann'),undefined); assert.equal(find(h.$('people'),'Add'),undefined);
+find(h.$('people'),'Bob').click(); assert.equal(find(h.$('people'),'Remove'),undefined);
+find(h.$('people'),'Save').click(); await h.advance(50);
+assert.equal(h.sent('profile_edit').length,1);
+h.server.status=Object.assign({},S,{profiles:[ANN,BOB],device:{who:'',sure:false}}); await h.advance(1500);
+assert.ok(h.shown('who')); assert.ok(find(h.$('people'),'Ann'));                   // it's for anyone now
+""", who="main")
+
+
+def test_the_phone_leaves_out_screens_that_arent_for_it():
+    page("""
+const T=[{i:0,name:'Den TV',type:'cast'},{i:1,name:'Private screen',type:'',note:'x',selectable:false,hidden:true},{i:2,name:'Bed TV',type:'cast'}];
+const shown=()=>h.$('target').children.map(o=>o.textContent);
+h.server.status=Object.assign({},S,{targets:T,target_index:2}); await h.advance(1500);
+assert.deepEqual(shown(),['Den TV','Bed TV']); assert.equal(+h.$('target').value,2);
+h.server.status=Object.assign({},S,{targets:T,target_index:-1}); await h.advance(1500);
+assert.deepEqual(shown(),['Pick a screen','Den TV','Bed TV']); assert.equal(+h.$('target').value,-1);
+h.server.status=Object.assign({},S,{targets:[T[1]],target_index:-1}); await h.advance(1500);
+assert.deepEqual(shown(),['No screens for you yet']);
+""")
+
+
+def test_an_old_phone_is_told_how_to_pair_again():
+    page("""
+h.server.routes['/api/status']=()=>({status:401,body:{ok:false,error:'unauthorized',reason:'pair_again'}}); await h.advance(1500);
+assert.ok(h.shown('login')); assert.ok(h.$('loginhelp').textContent.includes('whose phone this is'));
+h.server.routes['/api/pair']=()=>({body:{ok:false,whose:true,error:'First say whose it is'}});
+h.$('pinin').value='123456'; await h.run('pair()');
+assert.equal(h.$('pinmsg').textContent,'First say whose it is');
+h.server.routes={'/api/pair':()=>({body:{ok:true,token:'new'}})};
+await h.run('pair()'); await h.advance(1500);
+assert.equal(h.shown('login'),false);
+h.server.mode='unauth'; await h.advance(1500);                       // removed later: that's something else
+assert.ok(h.$('loginhelp').textContent.includes("isn't paired any more"));
 """, who="main")
 
 
@@ -180,3 +235,17 @@ def test_whose_playback_it_is_when_its_someone_elses():
     assert model.watcher == ""
     backend._set_status({"profiles": [], "now": {"who": "main"}})
     assert model.watcher == "" and not model.asking
+
+
+def test_a_computer_thats_someones_has_nobody_to_pick(ui):
+    made, root = ui
+    dialog, button = root.findChild(QObject, "whoDialog"), root.findChild(QObject, "whoButton")
+    made.backend.who = "b0b"                             # (RemoteBackend picks its owner)
+    made.backend.status = dict(made.backend.status, device={"who": "b0b", "sure": True})
+    made.backend.people(ANN, BOB)
+    settle(50)
+    assert made.people.locked and not dialog.property("visible") and not button.property("visible")
+    made.backend.status = dict(made.backend.status, device={"who": "", "sure": True})
+    made.backend.people(ANN, BOB)
+    settle(50)
+    assert not made.people.locked and button.property("visible")

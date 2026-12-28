@@ -13,7 +13,7 @@ from vizgui.screens import Screens, ScreenEngine
 
 DEN, BED = ({"type": "cast", "name": f"{name} TV", "addr": f"192.0.2.{n}"}
             for n, name in enumerate(("Den", "Bedroom"), 1))
-VLC = {"type": "vlc", "name": "VLC (server)"}
+VLC = {"type": "vlc", "name": "VLC (server)", "people": "everyone"}
 GONE = {"idle": True, "busy": True, "error": "i/o timeout"}
 
 

@@ -26,7 +26,7 @@ def folder(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(config, "CONFIG_PATH", str(tmp_path / "config.json"))
     monkeypatch.setattr(config, "CFG", {"targets": [
-        {"type": "cast", "name": "Den TV", "addr": "192.0.2.1"}, {"type": "vlc", "name": "VLC"}]})
+        {"type": "cast", "name": "Den TV", "addr": "192.0.2.1"}, {"type": "vlc", "name": "VLC", "people": "everyone"}]})
     return tmp_path
 
 
@@ -341,6 +341,46 @@ def test_the_app_remembers_who_was_picked(web, folder):
     assert server_client.ServerClient(port=port, token="test-token").profile == bob
     with pytest.raises(server_client.ServerRefused, match="^There's already someone called Ann$"):
         client.command("profile_add", name="Ann")        # not "HTTP Error 409: Conflict"
+
+
+def test_a_press_in_the_app_counts_for_who_pressed(web, monkeypatch):
+    from vizgui import remote_controller
+    waiting, sent = [], []
+    client = SimpleNamespace(profile="main", command_for_server=lambda server, kind, **p: sent.append(p["who"]))
+    monkeypatch.setattr(remote_controller, "run_async", lambda fn, done=None: waiting.append(fn))
+    link = remote_controller.RemoteController(client)
+    link.connected, link._server = True, {"id": "s"}
+    link.command("transport", action="stop")
+    client.profile = "b0b"                               # before it went out
+    waiting.pop()()
+    assert sent == ["main"]
+
+
+def test_the_app_on_someones_computer_is_theirs(web, folder):
+    """Whoever was picked there before it was said whose it is."""
+    from PySide6.QtWidgets import QApplication
+    from test_qml_interface import settle
+    from vizgui import devices
+    from vizgui.qmlbridge.backend import RemoteBackend
+    from vizgui.qmlbridge.people import PeopleModel
+    from vizgui.remote_controller import RemoteController
+    QApplication.instance() or QApplication([])
+    _, port = web
+    bob = two()
+    client = server_client.ServerClient(port=port, token=devices.issue("Bob's", "desktop", who=bob))
+    server_client.pick_profile(client, "main")
+    link = RemoteController(client)
+    window = RemoteBackend(link)
+    people = PeopleModel(window)
+    link.start()
+    try:
+        for _ in range(40):
+            settle(50)
+            if people.locked:
+                break
+        assert people.locked and client.profile == bob and people.current["name"] == "Bob"
+    finally:
+        link.stop() if hasattr(link, "stop") else window.close()
 
 
 def test_the_app_hears_that_someone_else_is_watching(web, folder):

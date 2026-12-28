@@ -226,8 +226,17 @@ A computer connected to the server and a phone.
       still counts for whoever started watching.
 - [ ] Restart the server while something plays: it still counts for the same
       person.
+- [ ] Settings → Server and phone → Pair a phone asks whose it is before it
+      shows a code. Paired for the second person, the phone has no "Who's
+      watching?", and its Settings show only that person.
+- [ ] That phone doesn't list the server's VLC. Add the person under Settings →
+      TVs → Who can use it: it's in the list a moment later. Take them off
+      while they play there: it pauses, their place is saved, and they're on
+      another screen.
+- [ ] Say that the phone is for anyone, in the list of paired devices: it asks
+      who's watching, and the server's VLC is gone from its list.
 - [ ] Remove the second person: their history is gone, the first one's isn't,
-      and the phone stops showing a person.
+      and their phone has to be paired again.
 
 ## Results
 

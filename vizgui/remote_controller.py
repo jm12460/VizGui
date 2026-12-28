@@ -124,6 +124,9 @@ class RemoteController(QObject):
         epoch = self._connection_epoch
         server = dict(self._server)
         asked = time.monotonic()
+        who = getattr(self.client, "profile", None)      # who pressed: someone else may be
+        if who:                                          # picked here before it's sent
+            payload.setdefault("who", who)
 
         def send():
             # A queued worker may start after a disconnect or window close.

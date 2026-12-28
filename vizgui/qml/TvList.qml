@@ -29,6 +29,7 @@ ColumnLayout {
             property bool renaming: false
             property bool confirmRemove: false
             readonly property bool playing: index === playback.targetIndex
+            visible: !modelData.hidden
             Layout.fillWidth: true
             spacing: 10
 
@@ -128,6 +129,17 @@ ColumnLayout {
                         onClicked: { tv.confirmRemove = false; tv.renaming = false }
                     }
                 }            }
+
+            RowLayout {
+                visible: !list.compact && people.several && !setup.readOnly
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                spacing: 12
+                Text { textFormat: Text.PlainText; text: "Who can use it"; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
+                PersonChips { Layout.fillWidth: true; enabled: !setup.busy; all: "Everyone"
+                              question: tv.modelData.name + " is for"; chosen: tv.modelData.people
+                              onPicked: who => setup.setWho(tv.index, who) }
+            }
 
             Rectangle { Layout.fillWidth: true; height: 1; color: Qt.rgba(1, 1, 1, 0.06) }
         }

@@ -344,13 +344,29 @@ Item {
                     onClicked: { pairing.open = !pairing.open; pairing.open ? phone.watch() : phone.stopWatching() }
                 }
             }
+            // With several people it's said first whose it is: from then on it's
+            // theirs, and the code is only for it.
+            ColumnLayout {
+                visible: pairing.open && phone.address !== "" && people.several
+                Layout.fillWidth: true
+                spacing: 8
+                Text { textFormat: Text.PlainText; text: "Whose phone or computer is it?"; color: Theme.text; font.family: Theme.font
+                       font.pixelSize: 15; font.weight: Font.Bold }
+                PersonChips { objectName: "pairFor"; Layout.fillWidth: true; question: "Pair one for"; none: phone.asks
+                              chosen: phone.whose ? [phone.whose] : []; onPicked: who => phone.pairFor(who) }
+                Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.textDim
+                       font.family: Theme.font; font.pixelSize: 13
+                       text: phone.asks ? "It shows a code for that person. Nobody else can be picked on their phone. Choose Anyone for a shared tablet."
+                           : phone.whose ? "This code makes it theirs. It gets to the screens they can use."
+                           : "Anyone can be picked on it, so it doesn't get to screens that are only for some people." }
+            }
             // Shown only on request: the QR and PIN let a phone control playback.
             RowLayout {
                 id: pairing
                 property bool open: false
                 property bool reveal: false
                 property bool confirmNew: false
-                visible: open && phone.address !== ""
+                visible: open && phone.address !== "" && !phone.asks
                 Layout.fillWidth: true
                 spacing: 24
                 onVisibleChanged: if (!visible) { reveal = false; confirmNew = false }
@@ -419,7 +435,7 @@ Item {
             Row_ {
                 id: devicesRow
                 title: "Paired phones and computers"
-                keywords: "devices remove sign out forget"
+                keywords: "devices remove sign out forget owner whose"
                 detail: phone.devicesError || (phone.devices.length
                         ? "Each has its own key. Removing one signs it out; the others stay paired."
                         : "Nothing is paired yet.")
@@ -427,29 +443,44 @@ Item {
             }
             Repeater {
                 model: devicesRow.visible ? phone.devices : []
-                delegate: RowLayout {
+                delegate: ColumnLayout {
                     id: device
                     required property var modelData
                     property bool confirmRemove: false
+                    property bool choosing: false
+                    readonly property var owner: people.people.find(p => p.id === modelData.who) || null
                     Layout.fillWidth: true
-                    spacing: 12
-                    Icon { name: device.modelData.kind === "desktop" ? "monitor" : "phone"; size: 18; color: Theme.textDim }
-                    ColumnLayout {
+                    spacing: 8
+                    RowLayout {
                         Layout.fillWidth: true
-                        spacing: 1
-                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: device.modelData.name; elide: Text.ElideRight
-                               color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
-                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: device.modelData.detail; elide: Text.ElideRight
-                               color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
+                        spacing: 12
+                        Icon { name: device.modelData.kind === "desktop" ? "monitor" : "phone"; size: 18; color: Theme.textDim }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+                            Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: device.modelData.name; elide: Text.ElideRight
+                                   color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
+                            Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: device.modelData.detail; elide: Text.ElideRight
+                                   color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
+                        }
+                        PillButton {
+                            visible: people.several && !device.confirmRemove
+                            text: device.owner ? "For " + device.owner.name : "For anyone"; outlined: true; pillHeight: 36
+                            Accessible.name: device.modelData.name + ": " + text + ". Change"
+                            onClicked: device.choosing = !device.choosing
+                        }
+                        PillButton {
+                            text: device.confirmRemove ? "Sign out " + device.modelData.name + "?" : "Remove"
+                            outlined: !device.confirmRemove; pillHeight: 36
+                            onClicked: device.confirmRemove ? phone.removeDevice(device.modelData.id)
+                                                            : (device.confirmRemove = true)
+                        }
+                        IconButton { visible: device.confirmRemove; glyph: "close"; tip: "Cancel"; flat: true; size: 36
+                                     onClicked: device.confirmRemove = false }
                     }
-                    PillButton {
-                        text: device.confirmRemove ? "Sign out " + device.modelData.name + "?" : "Remove"
-                        outlined: !device.confirmRemove; pillHeight: 36
-                        onClicked: device.confirmRemove ? phone.removeDevice(device.modelData.id)
-                                                        : (device.confirmRemove = true)
-                    }
-                    IconButton { visible: device.confirmRemove; glyph: "close"; tip: "Cancel"; flat: true; size: 36
-                                 onClicked: device.confirmRemove = false }
+                    PersonChips { visible: device.choosing && people.several; Layout.fillWidth: true; Layout.leftMargin: 30
+                                  question: device.modelData.name + " is for"; chosen: device.owner ? [device.modelData.who] : []
+                                  onPicked: who => { device.choosing = false; phone.setOwner(device.modelData.id, who) } }
                 }
             }
             Divider { visible: server.full }

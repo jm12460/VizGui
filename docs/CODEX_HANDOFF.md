@@ -185,6 +185,14 @@ first-visible-frame timing, or network behavior.
 - `vizgui/profiles.py`: the people who watch. Each has a history file of their
   own (`history-<id>.json`; the first person's stays `history.json`). Anything
   that reads or saves a place takes `who`.
+- `vizgui/access.py`: whose a paired device is and who gets to which screen
+  (`target["people"]`: `"everyone"`, or ids with spaces between; without it,
+  VLC is the first person's and the rest everyone's). `webremote.py` puts
+  `who`, `sure` and `locked` in every command from the device's own key, over
+  whatever the request said, and `web_do` starts with `kept_from`; what a
+  device may see goes through `access.shown`. With one person all of it is off.
+  A new way to reach another screen has to ask `access.may_use` too. The
+  classic window can't say whose a new phone is: that's in the current one.
 - `vizgui/places.py`: whose place in a file counts, explained in
   [WHOSE_PLACE.md](WHOSE_PLACE.md).
 - `vizgui/playback/`: target adapters, media probes, seekable preparation, and

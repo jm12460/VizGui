@@ -83,8 +83,7 @@ can change with what testers find. The phases further down keep the detail.
   each with its own history and Continue watching; a device remembers its
   profile, and playback counts for whoever started it, with no "watching
   together". Nothing changes until a second one is added, and the history so
-  far becomes the first one's. For convenience, not privacy: anyone at home
-  can switch.
+  far becomes the first one's.
   Then two people watching different things at once (asked for 2026-12-27): a
   playback of its own for each screen, where the server had one for all of
   them, and each phone or window following the screen it picked. Two converted
@@ -106,8 +105,12 @@ can change with what testers find. The phases further down keep the detail.
   what someone had left paused in VLC was replaced without asking. It asks too
   now; to be tried once more.
   Asked for 2026-12-28, before others at home use it: someone's own computer
-  isn't a screen for everyone, as a TV is. Who can play on each screen, and
-  whose each paired phone and computer is; to be agreed on.
+  isn't a screen for everyone, as a TV is. Built the same day (`access.py`), to
+  be tried: each paired phone and computer is someone's, or anyone's, and each
+  screen says who can use it. The server's own VLC starts as the first
+  person's, TVs as everyone's. What isn't yours isn't shown. It doesn't stop
+  someone sitting at the server's computer, or listening in on the Wi-Fi: the
+  phone page is plain HTTP.
   Then playing on another computer's VLC, picked by its name (rules in
   BACKLOG.md).
 - **0.12, first use and keyboard.** First-run setup, every main action

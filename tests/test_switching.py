@@ -272,7 +272,7 @@ def headless(take):
     c = server.HeadlessController.__new__(server.HeadlessController)
     c.call = lambda fn, *args, **k: fn(*args)
     c.screens = SimpleNamespace(of=lambda who: SimpleNamespace(
-        take_left=take, web_do=lambda kind, p: {"ok": True, "did": kind}))
+        take_left=take, kept_from=lambda kind, p: None, web_do=lambda kind, p: {"ok": True, "did": kind}))
     return c
 
 
@@ -293,7 +293,7 @@ def test_what_plays_now_is_apart_from_the_history(monkeypatch):
     httpd = webremote.start_web_server(SimpleNamespace(web_history=lambda who: items), 0)
     try:
         handler = httpd.RequestHandlerClass
-        monkeypatch.setattr(handler, "_authed", lambda self, *a: True)
+        monkeypatch.setattr(webremote.access, "asker", lambda *a: {"who": "", "sure": True})
         monkeypatch.setattr(handler, "_refused", lambda self, *a, **k: False)
         with urllib.request.urlopen(f"http://127.0.0.1:{httpd.server_address[1]}/api/history",
                                     timeout=5) as r:

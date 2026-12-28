@@ -20,7 +20,7 @@ play. Everything here runs on the engines' owner thread (server.py).
 """
 import time
 
-from . import config, history, profiles
+from . import access, config, history, profiles
 from .engine import Common, Engine
 from .helpers import same_file
 from .history import FIRST
@@ -204,13 +204,24 @@ class Screens:
 
     def of(self, who=FIRST):
         """The engine of the screen that ``who`` picked. Someone who hasn't
-        yet is where the first person is."""
+        yet is where the first person is, if that screen is for them too. One
+        that isn't anymore is left."""
         self._seen[who] = self._clock()
-        if who not in self._picked:
-            i = self.places.last_on(config.CFG.get("targets", []), self._indexes, who)
-            self._picked[who] = self.on(i) or self._start(i)
-            self._picked[who].places.picked(who)
-        return self._picked[who]
+        engine = self._picked.get(who)
+        if engine is None:
+            i = self._last_on(self._open_to(who) or self._indexes, who)
+            engine = self._picked[who] = self.on(i) or self._start(i)
+            engine.places.picked(who)
+        elif not access.may_use(engine.target_index, who) and self._open_to(who):
+            engine = self._go(engine, self._last_on(self._open_to(who), who), who)
+        return engine
+
+    def _open_to(self, who):
+        """The targets that are for ``who`` (access.py)."""
+        return [i for i in self._indexes if access.may_use(i, who)]
+
+    def _last_on(self, indexes, who):
+        return self.places.last_on(config.CFG.get("targets", []), indexes, who)
 
     def forget(self, who):
         """They were removed."""
@@ -229,9 +240,13 @@ class Screens:
     def pick(self, i, who=FIRST):
         """``who`` picked target ``i``. -> its engine (the one they have if
         there's no such target)."""
-        left, engine = self.of(who), self.on(i)
+        left = self.of(who)
         if type(i) is not int or not 0 <= i < len(config.CFG.get("targets", [])):
             return left
+        return self._go(left, i, who)
+
+    def _go(self, left, i, who):
+        engine = self.on(i)
         if engine is left:
             engine.set_target_index(i)
             return engine
@@ -265,7 +280,7 @@ class Screens:
                     engine.active.configure(targets[i])
         for who, engine in list(self._picked.items()) if managed else ():
             if engine.target_index not in managed:
-                self.pick(managed[0], who)
+                self._go(engine, (self._open_to(who) or managed)[0], who)
 
     # ── the server's timers ────────────────────────────────────────────────
 

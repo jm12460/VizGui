@@ -326,11 +326,40 @@ def test_pairing_get_and_new(admin, monkeypatch):
         config.CFG["web"]["token"] = "test-new-token"
         config.CFG["web"]["pin"] = "654321"
     controller.engine.new_pairing = rotate
+    controller.engine.pairing_for = lambda: ""
     got = source_admin.request("127.0.0.1", identity, "pairing_get")
     assert got["ok"] and got["pin"] == "123456" and got["token"] == "test-remote-token"
     assert got["host"] == "10.0.0.140" and got["port"] == 8950
     new = source_admin.request("127.0.0.1", identity, "pairing_new")
     assert new["pin"] == "654321" and new["token"] == "test-new-token"
+
+
+def test_whose_devices_and_screens_are(admin):
+    from vizgui import devices, profiles
+    identity, _, _, controller = admin
+
+    def ask(action, **more):
+        return source_admin.request("127.0.0.1", identity, action, **more)
+    bob = profiles.add("Bob", first="Ann")
+    devices.issue("A phone")
+    phone = ask("devices_list")["devices"][0]
+    assert phone["who"] == ""
+    assert ask("device_owner", id=phone["id"], who=bob)["devices"][0]["who"] == bob
+    assert not ask("device_owner", id=phone["id"], who="nobody")["ok"]
+    assert not ask("device_owner", id="gone", who=bob)["ok"]
+    index = next(i for i, t in enumerate(ask("setup_get")["targets"]))
+    assert ask("screen_people", index=index, people=["main", bob])["targets"][index]["people"] == f"main {bob}"
+    assert not ask("screen_people", index=index, people=[])["ok"]
+    assert not ask("screen_people", index=99, people="everyone")["ok"]
+    said = []
+    controller.engine.pair_for, controller.engine.pairing_for = said.append, lambda: bob
+    assert ask("pairing_for", who=bob)["whose"] == bob and said == [bob]
+    assert ask("pairing_get")["whose"] == bob
+    controller.targets_updated = Mock()
+    before = ask("setup_get")                                # Setup can still be saved after these
+    saved = ask("setup_save", revision=before["revision"], targets=before["targets"], tmdb_key="")
+    assert saved["ok"], saved
+    assert config.CFG["targets"][index]["people"] == f"main {bob}"
 
 
 def test_setup_server_vlc_option(admin):

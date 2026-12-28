@@ -12,8 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a name and a color. Every phone and computer asks "Who's watching?" once and
   remembers it; switch at the top. What plays counts for whoever started it,
   also the episodes that follow. What was watched so far stays the first
-  person's, and with one person nothing changes. There are no passwords: it's
-  for convenience, not privacy. Needs this version on the server too.
+  person's, and with one person nothing changes. Needs this version on the
+  server too.
 - **Two people can watch different things at the same time**, each on their own
   screen, when VizGui runs as a server. Everyone has their own screen picked, on
   all their devices, and the screen list says who's watching what where. Play on
@@ -23,16 +23,35 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   you'd rather not be taken over, turn on "Don't let others take over" under
   Settings → People: it counts until your video has been paused for more than
   30 minutes.
+- **Screens that are only for some people.** Your own computer isn't a TV for
+  the whole home: with more than one person, VLC on the computer VizGui runs on
+  is only for the first person, until you add others under Settings → TVs → "Who
+  can use it". Every screen has that choice; TVs start open to everyone. For
+  others a private screen isn't in the list, nor what plays on it, and they
+  can't play, pause or stop anything there. The server sees to it, not the
+  phone page.
+- **Every phone and computer is someone's.** Pairing one asks whose it is first,
+  then shows a code for that person, which works once. From then on nobody else
+  can be picked on it, and it can't change other people. "Anyone" is for a
+  shared tablet: it still asks who's watching, but doesn't get to private
+  screens. The list of paired devices shows whose each one is, and that can be
+  changed there. Removing a person signs out their devices.
 - **Episode pictures from TMDB**, when there's a TMDB key in Settings. Without
   one, or for an episode TMDB has no picture of, it stays a frame of the file.
 
 ### Changed
+- **Phones paired long ago have to pair once more** when you add a second person.
+  They share one key with the app on the computer, so VizGui can't tell whose
+  they are. The phone says so, and how. Devices with a key of their own stay
+  paired and are for anyone until you say whose they are.
 - **Linux installs and updates get the newest release**, not whatever was last
   added to the development version: the install script, its `--update`, the
   Update button and pipx. A copy installed earlier moves over with its next
   update. For the development version, set `VIZGUI_BRANCH=main`.
 
 ### Fixed
+- **Play on "VLC on this PC" right after picking it again** could start something
+  VizGui then no longer controlled, if the server was slow to answer.
 - **Covers from before the TMDB key was added** never changed: only shows and
   movies without any picture were looked up. The others now are too, when
   they're next shown. If TMDB has nothing or doesn't answer, the old one stays.

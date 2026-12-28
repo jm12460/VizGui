@@ -622,6 +622,29 @@ def test_stop_during_a_hung_start_cancels_it_and_stops_what_arrives_late():
     assert not p._timer.isActive()
 
 
+def test_play_waits_until_the_server_said_where_it_goes_on():
+    """Pressed right after this computer was picked again: nothing shows yet,
+    and what VLC still has may be about to be dropped."""
+    p, client, vlc, steps, _ = stepped()
+    p.play("/media/e01.mkv")
+    steps.drain()
+    playing(vlc, "e01.mkv", 400)
+    p.poll()
+    steps.drain()
+    p.leave()
+    steps.drain()
+    playing(vlc, "e01.mkv", 400, state="PAUSED")
+    p.enter()                                   # the server hasn't answered
+    before = list(vlc.calls)
+    p.transport("playpause")
+    p.transport("forward")
+    steps.drain()
+    assert vlc.calls == before
+    p.transport("playpause")
+    steps.drain()
+    assert vlc.calls != before
+
+
 @pytest.mark.parametrize("supersede", ["leave", "stop", "play"])
 def test_next_asked_then_superseded_doesnt_play_the_answer(supersede):
     p, client, vlc, steps, _ = stepped()

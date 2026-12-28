@@ -17,7 +17,7 @@ try:
 except ImportError:  # Windows has no local Linux peer-credential channel.
     fcntl = None
 
-from . import config, devices, library, sandbox, server_identity, smb
+from . import access, config, devices, library, sandbox, server_identity, smb
 from .source_management import keep_smb_credentials, public_sources, validate_new_source
 
 MAX_REQUEST = 65536
@@ -112,6 +112,7 @@ class SourceManager:
             reply = {"ok": not_saved is None, "pin": str(web.get("pin", "")),
                      "token": str(web.get("token", "")),
                      "port": int(web.get("port", 8950) or 8950), "host": local_ip(),
+                     "whose": self.controller.engine.pairing_for() if self.controller else "",
                      "server": identity}
             if not_saved:
                 reply["error"] = not_saved
@@ -126,6 +127,23 @@ class SourceManager:
             if not removed:
                 return {"ok": False, "error": "That device is no longer paired"}
             return {"ok": True, "devices": devices.listing(), "server": identity}
+        if action in ("pairing_for", "device_owner", "screen_people"):
+            try:
+                if action == "pairing_for" and self.controller is not None:
+                    self.controller.engine.pair_for(str(request.get("who") or ""))
+                elif action == "device_owner" and not access.set_owner(
+                        str(request.get("id", "")), str(request.get("who") or "")):
+                    return {"ok": False, "error": "That device is no longer paired"}
+                elif action == "screen_people":
+                    access.set_people(request.get("index"), request.get("people"))
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc)}
+            except (OSError, TypeError):
+                return {"ok": False, "error": "Could not save server configuration"}
+            if action == "pairing_for":
+                return self.handle({**request, "action": "pairing_get"}, local=local)
+            return {"ok": True, "devices": devices.listing(), "server": identity,
+                    "targets": copy.deepcopy(config.CFG.get("targets", []))}
         if action == "library_rename":
             try:
                 rename = library.validate_override(

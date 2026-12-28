@@ -18,7 +18,7 @@ from .server_identity import server_info, sessions_info
 from .paths import VIDEO_GLOBS
 from .sources import source_path
 from .chromecast import discover as discover_cast_devices
-from . import artwork, devices, history, profiles, securelink
+from . import access, artwork, devices, history, profiles, securelink
 from .playback import media
 from .library import LIBRARY
 
@@ -112,14 +112,26 @@ class _WebHandler(BaseHTTPRequestHandler):
     def win(self):
         return self.server.win
 
-    def _who(self):
-        """The person picked on the device that asks (profiles.py)."""
-        return profiles.resolve(self.headers.get("X-Viz-Profile"))
+    def _here(self):
+        """Whether this computer itself is asking."""
+        peer = self.client_address[0].removeprefix("::ffff:")
+        return peer in ("127.0.0.1", "::1") or peer == self.connection.getsockname()[0].removeprefix("::ffff:")
+
+    def _who(self, said=None):
+        """Whose device asks, else the person picked on it (profiles.py).
+        Call it after _authed."""
+        return self.asking["who"] or profiles.resolve(said or self.headers.get("X-Viz-Profile"))
 
     def _authed(self):
         # header only - never accept the token in the URL (keeps it out of
         # logs/bookmarks); the page sends X-Viz-Token on every request.
-        return devices.authorized(self.headers.get("X-Viz-Token", ""))
+        self.asking = access.asker(self.headers.get("X-Viz-Token", ""), self._here())
+        return self.asking is not None
+
+    def _unauthorized(self):
+        again = access.pair_again(self.headers.get("X-Viz-Token", ""))
+        return self._json({"ok": False, "error": "unauthorized",
+                           **({"reason": "pair_again"} if again else {})}, 401)
 
     def _body(self):
         """The JSON request body. Raises ValueError for a missing, negative or
@@ -170,13 +182,15 @@ class _WebHandler(BaseHTTPRequestHandler):
         if u.path.startswith("/media/"):
             return self._media(u.path[7:])
         if not self._authed():
-            return self._json({"ok": False, "error": "unauthorized"}, 401)
+            return self._unauthorized()
         if u.path == "/api/server":
             return self._json(server_info())
         if u.path == "/api/sessions":
             return self._json(sessions_info())
         if u.path in ("/api/status", "/api/sessions/default/status"):
-            return self._json({**self.win.web_status(self._who()), "server": server_info()})
+            who = self._who()
+            return self._json({**access.shown(self.win.web_status(who), who, self.asking),
+                               "server": server_info()})
         if u.path == "/api/browse":
             q = urllib.parse.parse_qs(u.query)
             return self._json(web_browse(int(q.get("src", ["0"])[0]), q.get("sub", [""])[0]))
@@ -232,7 +246,7 @@ class _WebHandler(BaseHTTPRequestHandler):
                 pin, devices.describe(self.headers.get("User-Agent"))))
         if u.path == "/api/media":
             if not self._authed():
-                return self._json({"ok": False, "error": "unauthorized"}, 401)
+                return self._unauthorized()
             try:
                 body = self._body()
                 path = body.get("path") if isinstance(body, dict) else None
@@ -263,7 +277,7 @@ class _WebHandler(BaseHTTPRequestHandler):
         if u.path not in ("/api/cmd", "/api/sessions/default/cmd"):
             return self._send(404, "not found", "text/plain")
         if not self._authed():
-            return self._json({"ok": False, "error": "unauthorized"}, 401)
+            return self._unauthorized()
         expected_id = self.headers.get("X-Viz-Server-Id")
         expected_instance = self.headers.get("X-Viz-Instance-Id")
         if expected_id is not None or expected_instance is not None:
@@ -282,16 +296,21 @@ class _WebHandler(BaseHTTPRequestHandler):
         if str(body.get("kind", "")).startswith("source_"):
             return self._json({"ok": False, "error": "Source management requires local administration"}, 403)
         # A computer's report says who pressed Play there: someone else may have
-        # been picked on it since.
-        who = body.get("who") or self.headers.get("X-Viz-Profile")
-        if who:
-            body["who"] = profiles.resolve(who)
+        # been picked on it since. What's known of the device itself comes last,
+        # whatever the request says.
+        if self.asking["who"] or body.get("who") or self.headers.get("X-Viz-Profile"):
+            body["who"] = self._who(body.get("who"))
+        body.update(sure=self.asking["sure"], locked=bool(self.asking["who"]))
         dispatch = getattr(self.win, "web_dispatch", None)
         if dispatch is not None:
             result = dispatch(body.get("kind", ""), body)
             if isinstance(result, dict):
                 return self._json(result, 200 if result.get("ok") else 409)
         else:
+            refused = getattr(self.win, "web_refused", None)
+            refused = refused and refused(body.get("kind", ""), body)
+            if refused:
+                return self._json(refused, 409)
             self.win.web_bridge.do.emit(body.get("kind", ""), body)
         return self._json({"ok": True})
 
@@ -319,6 +338,9 @@ class _WebHandler(BaseHTTPRequestHandler):
             # Read before the code: a rotation in between makes the exchange
             # stale (refused), never the other way round.
             generation = devices.generation(kind)
+            whose = getattr(self.win, "pairing_refused", None)
+            if callable(whose) and whose(kind):
+                return self._json({"ok": False, "error": whose(kind)})
             found = pairing(kind)
             if found is None:
                 return self._json({"ok": False, "error": (
@@ -428,8 +450,7 @@ class _WebHandler(BaseHTTPRequestHandler):
         computer, so New PIN & QR doesn't stop what it's playing."""
         token = self.headers.get("X-Viz-Token", "")
         shared = (config.CFG.get("web") or {}).get("token", "")
-        here = self.client_address[0] in ("127.0.0.1", "::1")
-        return "" if here and shared and securelink.same_secret(token, shared) else token
+        return "" if self._here() and shared and securelink.same_secret(token, shared) else token
 
     @staticmethod
     def _link_good(entry):

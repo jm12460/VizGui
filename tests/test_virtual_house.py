@@ -136,10 +136,12 @@ def test_an_evening(houses, seed, on_windows):
         pytest.fail(report(houses, seed, actions, house.broken[0][0]), pytrace=False)
 
 
+@pytest.mark.parametrize("private", [False, True], ids=["open", "private"])
 @pytest.mark.parametrize("seed", range(FIRST, FIRST + EVENINGS))
-def test_an_evening_with_two_people(houses, seed):
-    """Each with a history of their own, changing places at the same computers."""
-    houses = functools.partial(houses, people=2)
+def test_an_evening_with_two_people(houses, seed, private):
+    """Each with a history of their own, changing places at the same computers.
+    ``private``: the VLC on the server is only for one of them."""
+    houses = functools.partial(houses, people=2, private=private)
     house = houses(seed)
     actions = evening(house, seed)
     if house.broken:

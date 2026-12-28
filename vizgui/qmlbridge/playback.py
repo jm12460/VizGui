@@ -105,7 +105,7 @@ def describe(status, me=FIRST):
         "statusText": text,
         "tvsAt": status.get("tvs_at") or "",
         "targets": [{"name": t.get("name", "?"), "selectable": bool(t.get("selectable", True)),
-                     "note": t.get("note") or "",
+                     "note": t.get("note") or "", "hidden": t.get("hidden") is True,
                      "watching": watching.line(status, there, me) if there else ""}
                     for i, t in enumerate(targets) for there in [watching.on(status, i)]],
         # What other people watch on other screens.

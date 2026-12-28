@@ -66,4 +66,5 @@ def device_row(entry, ago=None):
         parts.append(f"used {ago(entry['last_seen'])}")
     kind = "desktop" if entry.get("kind") == "desktop" else "phone"
     return {"id": str(entry.get("id", "")), "name": str(entry.get("name") or "Device"),
+            "who": str(entry.get("who") or ""),
             "kind": kind, "detail": " · ".join(parts) or ("Computer" if kind == "desktop" else "Phone")}

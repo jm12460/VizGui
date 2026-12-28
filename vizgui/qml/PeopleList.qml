@@ -28,7 +28,8 @@ ColumnLayout {
     }
 
     Label_ {
-        text: people.several ? "Everyone has their own history and Continue watching. What plays counts for whoever started it. There are no passwords: anyone can pick anyone."
+        text: people.locked ? "This computer was paired for " + people.current.name + ". Everyone else is changed on the computer VizGui runs on."
+            : people.several ? "Everyone has their own history and Continue watching. What plays counts for whoever started it. A phone or computer that was paired for someone is always theirs; on the others, anyone can pick anyone."
                              : "Add someone to give each of you your own history and Continue watching. What was watched so far stays yours."
     }
 
@@ -40,6 +41,7 @@ ColumnLayout {
             property string doing: ""            // "", "edit" or "remove"
             property string color: modelData.color
             property bool keep: modelData.noTakeover
+            visible: !people.locked || modelData.mine
             Layout.fillWidth: true
             spacing: 10
             RowLayout {
@@ -63,7 +65,7 @@ ColumnLayout {
                              onClicked: { nameField.text = person.modelData.name; person.doing = "edit"
                                           nameField.forceActiveFocus(); nameField.selectAll() } }
                 // (Nothing to press for the first person, but the buttons stay in line.)
-                IconButton { visible: person.doing === ""; enabled: person.modelData.id !== "main"; opacity: enabled ? 1 : 0
+                IconButton { visible: person.doing === "" && !people.locked; enabled: person.modelData.id !== "main"; opacity: enabled ? 1 : 0
                              glyph: "close"; flat: true
                              tip: "Remove " + person.modelData.name; onClicked: person.doing = "remove" }
                 PillButton { visible: person.doing === "edit"; text: "Save"; primary: true; pillHeight: 40
@@ -110,7 +112,7 @@ ColumnLayout {
                 visible: person.doing === "remove"
                 Layout.leftMargin: 52
                 spacing: 10
-                Label_ { color: Theme.textSoft; text: "Remove " + person.modelData.name + " and everything they've watched? This can't be undone." }
+                Label_ { color: Theme.textSoft; text: "Remove " + person.modelData.name + " and everything they've watched? Phones and computers paired for them are signed out. This can't be undone." }
                 PillButton { text: "Keep"; outlined: true; pillHeight: 40; onClicked: person.doing = "" }
                 PillButton { text: "Remove"; primary: true; pillHeight: 40; onClicked: people.remove(person.modelData.id) }
             }
@@ -118,6 +120,7 @@ ColumnLayout {
     }
 
     RowLayout {
+        visible: !people.locked
         Layout.topMargin: people.several ? 4 : 0
         spacing: 10
         Field { id: first; objectName: "personFirst"; visible: !people.several; placeholderText: "Your name"; onAccepted: next.forceActiveFocus() }

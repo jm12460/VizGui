@@ -7,7 +7,7 @@ import time
 from copy import deepcopy
 from dataclasses import asdict
 
-from . import chromecast, config, devices, history, places, profiles
+from . import access, chromecast, config, devices, history, places, profiles
 from .config import save_config
 from .helpers import display as _display, same_file as _same_file
 from .paths import VIDEO_GLOBS, log
@@ -42,6 +42,34 @@ class PhoneCommands:
             finally:
                 config.CFG = updated
 
+    def pairing_for(self):
+        """Whose the next phone or computer that pairs will be: an id, "" for
+        anyone's, or None when nobody has said yet."""
+        if not profiles.listing():
+            return ""
+        pin, who = self._pin_for
+        said = bool(pin) and pin == (config.CFG.get("web") or {}).get("pin")
+        return who if said and (who == "" or profiles.known(who)) else None
+
+    def pair_for(self, who):
+        """Whose the next one will be. It gets a PIN of its own: a code that
+        was shown for someone else doesn't count for them."""
+        if who and not (isinstance(who, str) and profiles.known(who)):
+            raise ValueError("That person isn't here anymore")
+        if who == self.pairing_for():
+            return
+        devices.revoke("pin")
+        with devices.locked():
+            updated = deepcopy(config.CFG)
+            web = updated.setdefault("web", {})
+            old = web.get("pin")
+            while web.get("pin") == old:
+                web["pin"] = f"{secrets.randbelow(1000000):06d}"
+            save_config(updated)
+            config.CFG = updated
+            self._pin_for = (web["pin"], who)
+        self._changed()
+
     def web_pair(self, pin, name="Phone"):
         """Validate a pairing PIN and give this device its own token.
         Repeated wrong PINs make the next try wait (see attempts.py)."""
@@ -56,6 +84,9 @@ class PhoneCommands:
             lambda: bool(pin and want and same_secret(pin, want)))
         if refused:
             return refused
+        owner = self.pairing_for()
+        if owner is None:
+            return {"ok": False, "whose": True, "error": devices.WHOSE}
         # The phone sent the PIN over plain HTTP, so someone watching the
         # Wi-Fi may have seen it: once used it pairs nothing else. Revoke
         # first so encrypted pairings in progress with it can't finish.
@@ -66,7 +97,7 @@ class PhoneCommands:
             new = f"{secrets.randbelow(1000000):06d}"
         try:
             # One save holds the new device AND the new PIN (devices.issue).
-            token = devices.issue(name, pin=new)
+            token = devices.issue(name, pin=new, who=owner)
         except (OSError, ValueError, TypeError) as exc:
             # No token without a durable PIN rotation. The PIN was still
             # exposed, so stop accepting it in this process (fail closed).
@@ -380,6 +411,10 @@ class PhoneCommands:
 
     def _people(self, kind, p):
         """Add, rename or remove someone who watches (profiles.py)."""
+        if p.get("locked") and (kind != "profile_edit" or p.get("id") != p.get("who")):
+            return {"ok": False, "error": "This phone or computer is "
+                    f"{profiles.person(p.get('who'))['name']}'s. Others are changed in VizGui's "
+                    "Settings, on the computer it runs on."}
         if self.playback_role == "observer":
             return {"ok": False, "error": "Change this in the VizGui that keeps the history"}
         try:
@@ -400,8 +435,44 @@ class PhoneCommands:
             return {"ok": False, "error": "Couldn't save this. Diagnostics has the log"}
         return {"ok": True}
 
+    # What isn't about the screen that's picked.
+    ANY_SCREEN = ("progress", "neighbor", "arrive", "forget", "clear", "addcast", "autonext",
+                  "taken_ok")
+
+    def kept_from(self, kind, p):
+        """A refusal when the screen isn't for whoever asks (access.py)."""
+        who, sure = profiles.resolve(p.get("who")), p.get("sure") is not False
+        if kind in self.ANY_SCREEN or kind.startswith("profile_"):
+            return None
+        if kind == "target":
+            try:
+                index = int(p["index"])          # (read as web_do does)
+            except (KeyError, TypeError, ValueError):
+                return {"ok": False, "error": "Unknown screen"}
+            if not access.may_use(index, who, sure):
+                return {"ok": False, "error": access.PRIVATE}
+        if kind == "take" and not access.may_use(p.get("index"), who, sure):
+            return {"ok": False, "error": access.PRIVATE}
+        if access.may_use(self.target_index, who, sure):
+            return None
+        if kind != "target":
+            return {"ok": False, "error": "Pick a screen first"}
+        if self._now_path or self._is_starting():        # picking another would pause it
+            return {"ok": False, "error": "Something is playing on a screen that's only for some "
+                                          "people. Stop it there first"}
+        return None
+
     def web_do(self, kind, p):
-        """Apply a remote action on the GUI thread or headless owner queue."""
+        """Apply a remote action on the GUI thread or headless owner queue.
+        ``who`` asks; ``sure``: that's known, not just what the device says;
+        ``locked``: it can't be anyone else (webremote.py sets both)."""
+        kept = self.kept_from(kind, p)
+        if kept:
+            log.info("%s refused: %s", kind, kept["error"])
+            return kept
+        if not access.may_use(p.get("move_from"), profiles.resolve(p.get("who")),
+                              p.get("sure") is not False):
+            p = {**p, "move_from": None}
         if kind == "resume_interrupted":
             return self.resume_interrupted(p.get("id"), p.get("target_index"))
         if kind == "dismiss_interrupted":
