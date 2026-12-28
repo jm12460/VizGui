@@ -184,8 +184,9 @@ class RemoteController(QObject):
     def select_target(self, index):
         self.command("target", index=index)
 
-    def cast(self, path, resume=0):
-        self.command("cast", path=path, resume=resume)
+    def cast(self, path, resume=0, saved=False):
+        """``saved``: from the place the server has by now, not ``resume``."""
+        self.command("cast", path=path, resume=resume, **({"saved": True} if saved else {}))
 
     def resume_interrupted(self, checkpoint_id, target_index):
         self.command("resume_interrupted", id=checkpoint_id, target_index=target_index)

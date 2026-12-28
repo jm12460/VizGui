@@ -249,6 +249,56 @@ def test_plays_a_server_file_through_the_relay_and_reports_progress():
     assert client.commands[-1][1]["pos"] == 160
 
 
+class Remembers(FakeClient):
+    """A server that keeps the place it's told, and says it when asked."""
+    def __init__(self, knows=True):
+        super().__init__()
+        self.place, self.knows = 0, knows
+
+    def request_media(self, path, player="vlc", saved=False):
+        return {**super().request_media(path), **({"pos": self.place} if saved and self.knows else {})}
+
+    def command(self, kind, **payload):
+        if kind == "progress":
+            self.place = payload["pos"]
+        return super().command(kind, **payload)
+
+
+def test_resume_goes_on_from_the_newest_place_not_the_one_the_page_loaded():
+    """Reported: played from 25 s, closed at 122 s, and Resume on the page
+    that was still open started at 25 s again."""
+    p, _, vlc, now = player()
+    p._client = client = Remembers()
+    p.play("/media/e01.mkv", 25, saved=True)
+    client.place = 25
+    vlc.state = {"idle": False, "state": "PLAYING", "pos": 122, "dur": 1312}
+    p.poll()
+    vlc.state = {"idle": True, "busy": False}
+    p.poll()                                                 # the window was closed
+    assert client.place == 122
+    p.play("/media/e01.mkv", 25, saved=True)
+    assert vlc.started[-1][1] == 122
+    # While it plays: the server is told the place first, then asked.
+    vlc.state = {"idle": False, "state": "PLAYING", "pos": 130, "dur": 1312}
+    p.poll()
+    vlc.state["pos"] = 140
+    now[0] += 3                                              # (not time for a report yet)
+    p.poll()
+    assert client.place == 130
+    p.play("/media/e01.mkv", 25, saved=True)
+    assert vlc.started[-1][1] == 140
+    client.place = 0                                         # watched to the end elsewhere
+    vlc.state = {"idle": True, "busy": False}
+    p.now = {}
+    p.play("/media/e01.mkv", 25, saved=True)
+    assert vlc.started[-1][1] == 0 and not p._want
+    p.play("/media/e01.mkv", 40)                             # an exact place stays exact
+    assert vlc.started[-1][1] == 40
+    p._client = Remembers(knows=False)                       # a server from before this
+    p.play("/media/e02.mkv", 25, saved=True)
+    assert vlc.started[-1][1] == 25
+
+
 def test_a_finished_episode_is_recorded_and_the_next_one_plays():
     p, client, vlc, now = player()
     p.auto_next = True

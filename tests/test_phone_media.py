@@ -2,6 +2,7 @@
 import json
 import urllib.error
 import urllib.request
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -46,6 +47,19 @@ def test_ticket_requires_auth_and_confined_file(media_server, tmp_path):
     with pytest.raises(urllib.error.HTTPError) as err:
         fetch(base + '/media/not-a-ticket')
     assert err.value.code == 404
+
+
+def test_a_stream_to_resume_comes_with_the_place_of_whoever_asks(media_server):
+    base, movie, server = media_server
+    asked = []
+    server.win = SimpleNamespace(web_place=lambda path, who: asked.append((path, who)) or 122)
+
+    def ask(**body):
+        with fetch(base + '/api/media', data=json.dumps({'path': str(movie), **body}).encode(),
+                   headers={'X-Viz-Token': 'secret', 'Content-Type': 'application/json'}) as response:
+            return json.load(response)
+    assert ask(saved=True)['pos'] == 122 and asked == [(str(movie), 'main')]
+    assert 'pos' not in ask() and 'pos' not in ask(saved='yes') and len(asked) == 1
 
 
 def test_media_range_head_and_expiry(media_server):

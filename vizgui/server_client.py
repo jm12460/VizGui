@@ -267,12 +267,15 @@ class ServerClient:
         """The audio tracks and subtitles of one file: {"ok", "audio", "subs"}."""
         return self._request("/api/tracks?" + urllib.parse.urlencode({"path": path}))
 
-    def request_media(self, path, player="vlc", subtitle=None):
+    def request_media(self, path, player="vlc", subtitle=None, saved=False):
         """A link to stream one file from the server's library, valid for
         hours: {"ok": True, "url": "/media/<ticket>"}. ``player`` "vlc": any
         video type (phones' browsers get MP4/M4V/MOV only). ``subtitle``: the
-        subtitle file next to it with this name, instead of the video."""
+        subtitle file next to it with this name, instead of the video.
+        ``saved``: also "pos", the place to go on from (not on older servers)."""
         body = {"path": path, "player": player}
+        if saved:
+            body["saved"] = True
         if subtitle is not None:
             body["subtitle"] = subtitle
         return self._request("/api/media", body)

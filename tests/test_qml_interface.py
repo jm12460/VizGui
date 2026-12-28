@@ -157,6 +157,50 @@ def test_the_admin_code_loads_everything_that_waited_for_it(interface):
         ui.setup.load = before
 
 
+def test_an_open_page_is_brought_up_to_date_once_something_stopped(interface, monkeypatch):
+    """Reported: closing VLC at 122 s left the show's page at 25 s."""
+    from PySide6.QtCore import QMetaObject, QObject
+    ui, root, warnings = interface
+    ui.library._watched.setInterval(20)
+    provider, at = ui.library._provider, {"pos": 25, "next": EP[2]}
+
+    def show(key):
+        now = dict(at["next"], pos=at["pos"])
+        first = dict(SHOW["seasons"][0], season=1, label="Season 1")
+        return dict(SHOW, next=now, seasons=[first, dict(first, season=5, label="Season 5", episodes=[now])])
+    monkeypatch.setattr(provider, "show", show)
+    monkeypatch.setattr(provider, "overview", lambda refresh=False: {
+        "ok": True, "shows": [], "movies": [], "sources": [], "continue": [dict(SHOW, next=dict(at["next"], pos=at["pos"]))]})
+    ui.library.openShow("k1")
+    ui.library.reload()
+    root.setProperty("page", "show")
+    settle(200)
+    page = next(o for o in _items(root) if o.metaObject().className().startswith("ShowPage"))
+    page.setProperty("seasonIndex", 0)                       # looking around in another season
+    loading, playing = [], ui.backend.status
+    ui.library.changed.connect(lambda: loading.append(ui.library.loading))
+    at["pos"] = 122
+    ui.backend._set_status(dict(playing, now=dict(playing["now"], pos=90)))
+    settle(100)
+    assert ui.library.currentShow["nextResume"] == 25        # (not at every report)
+    ui.backend._set_status(dict(playing, now={"title": "", "path": "", "state": ""}))
+    settle(200)
+    assert ui.library.currentShow["nextResume"] == 122 and ui.library.continueItems[0]["resume"] == 122
+    assert page.property("seasonIndex") == 0 and loading == [False]      # no flicker, no jump
+    ui.library.catch_up()
+    settle(100)
+    assert loading == [False]                                # nothing new: nothing redrawn
+    # Even before that, Resume asks for the place by now.
+    ui.backend.sent.clear()
+    button = next(o for o in _items(root) if str(o.property("text")).startswith("Resume ") and o.property("primary"))
+    QMetaObject.invokeMethod(button, "click")
+    assert ("cast", {"path": EP[2]["path"], "resume": 122, "saved": True}) in ui.backend.sent
+    monkeypatch.setattr(provider, "overview", lambda refresh=False: {"ok": False, "error": "gone"})
+    ui.library.catch_up()
+    settle(100)
+    assert ui.library.continueItems and not ui.library.error and warnings == []
+
+
 def test_one_source_menu_narrows_home_shows_and_movies(interface):
     from PySide6.QtCore import QObject
     ui, root, warnings = interface

@@ -76,7 +76,7 @@ Flickable {
                     implicitHeight: 64
                     hoverEnabled: true
                     Accessible.name: "Play " + modelData.title
-                    onClicked: playback.play(modelData.path, modelData.resume)
+                    onClicked: playback.goOn(modelData.path, modelData.resume)
                     background: Glass { radius: 14; border.color: row.hovered ? Qt.rgba(1, 1, 1, 0.3) : Theme.panelBorder }
                     contentItem: RowLayout {
                         spacing: 14

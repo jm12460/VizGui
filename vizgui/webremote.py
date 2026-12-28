@@ -272,7 +272,10 @@ class _WebHandler(BaseHTTPRequestHandler):
                         return self._json({"ok": False, "error": "Too many active media links"}, 429)
                     self.server.media_tickets[ticket] = (
                         os.path.realpath(path), now + 6 * 3600, self._link_owner())
-                return self._json({"ok": True, "url": "/media/" + ticket})
+                # Resume: where they are with it now (Engine.saved_place).
+                place = ({"pos": self.win.web_place(path, self._who())}
+                         if body.get("saved") is True else {})
+                return self._json({"ok": True, "url": "/media/" + ticket, **place})
             except (ValueError, OSError, TypeError):
                 return self._json({"ok": False, "error": "Could not open file"}, 400)
         if u.path not in ("/api/cmd", "/api/sessions/default/cmd"):

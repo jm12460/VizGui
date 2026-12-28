@@ -199,7 +199,9 @@ const pick={
 def test_on_the_tv_every_place_resumes_there(place):
     page(PLAY + f"""
 await pick.{place}(); await h.flush();
-assert.deepEqual(h.sent('cast'),[{{kind:'cast',path:P,resume:820}}]); assert.equal(media(),0);
+// (where it says 13:40 just before, it's 13:40; a list may be older than the server's place)
+const b={{kind:'cast',path:P,resume:820}}; if('{place}'!=='browse')b.saved=true;
+assert.deepEqual(h.sent('cast'),[b]); assert.equal(media(),0);
 assert.ok(h.shown('v-remote')); assert.equal(h.shown('detail'),false); assert.equal(h.shown('continue'),false);
 """)
 
@@ -236,6 +238,22 @@ video.onloadedmetadata(); video.onloadedmetadata(); assert.equal(asked,1);
 video.onplaying(); assert.equal(asked,2);
 video.onplaying(); video.onplaying(); assert.equal(asked,2);
 assert.match(h.$('pmsg').textContent,/couldn't go to 13:40/);
+""")
+
+
+def test_an_old_page_resumes_where_they_are_now_and_start_over_starts_over():
+    page(PLAY + """
+h.$('playmode').value='phone';
+h.server.routes['/api/media']=(o)=>({body:{ok:true,url:'/media/T',...(JSON.parse(o.body).saved?{pos:1000}:{})}});
+await pick.library(); await h.flush();
+video.currentTime=0; video.onloadedmetadata(); assert.equal(video.currentTime,1000);
+h.run("openMovie({key:'m',title:'Alien',path:'/m/A.mp4',src:0,pos:600,dur:7000})");
+button(detail(),'Start over').click(); await h.flush();
+video.currentTime=0; video.onloadedmetadata(); assert.equal(video.currentTime,0);
+h.$('playmode').value='cast';
+h.run("openMovie({key:'m',title:'Alien',path:'/m/A.mp4',src:0,pos:600,dur:7000})");
+button(detail(),'Start over').click(); await h.flush();
+assert.deepEqual(h.sent('cast'),[{kind:'cast',path:'/m/A.mp4',resume:0}]);
 """)
 
 

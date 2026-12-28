@@ -211,6 +211,29 @@ def test_the_status_says_what_plays_on_every_screen(episodes):
     assert status["screens"][0]["pos"] == 300 and status["screens"][0]["dur"] == 1300
 
 
+def test_resume_goes_on_from_where_they_are_with_it_by_now(episodes):
+    """The page may have been open since before (``resume`` is what it shows)."""
+    s = Server()
+    history.record(episodes[0], 122, 1312)
+    history.record(episodes[0], 700, 1312, who="b0b")
+    engine, asked = s.screens.of(), []
+    engine._play = lambda who, p: asked.append(p["resume"]) or {"ok": True}
+    engine.web_do("cast", {"path": episodes[0], "resume": 25, "saved": True})
+    engine.web_do("cast", {"path": episodes[0], "resume": 25, "saved": True, "who": "b0b"})
+    engine.web_do("cast", {"path": episodes[0], "resume": 0})        # Start over
+    engine.web_do("cast", {"path": episodes[0], "resume": 25})       # an exact place
+    history.record(episodes[0], 1312, 1312)
+    engine.web_do("cast", {"path": episodes[0], "resume": 25, "saved": True})
+    engine.web_do("cast", {"path": episodes[1], "resume": 25, "saved": True})     # forgotten since
+    assert asked == [122, 700, 0, 25, 0, 0]
+    del engine._play
+    s.play(1, episodes[2])                           # playing on another of their screens
+    s.tv(1).plays(episodes[2], 306)
+    s.poll()
+    assert s.screens.of().saved_place(episodes[2]) == 306
+    assert s.screens.of("b0b").saved_place(episodes[2], "b0b") == 0
+
+
 def test_the_history_has_the_place_by_now_of_every_screen_of_ones_own(episodes):
     s = Server()
     for i, path, who in ((0, episodes[0], "main"), (1, episodes[2], "main"), (2, episodes[1], "b0b")):

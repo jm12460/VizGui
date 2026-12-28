@@ -16,8 +16,12 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
 
-    // Open on the season holding the next episode.
+    // Open on the season holding the next episode. (The same show, brought
+    // up to date after playing, stays where they were looking.)
+    property int opened: -1
     onShowChanged: {
+        if (show.opened === opened && season.episodes.length) return
+        opened = show.opened === undefined ? -1 : show.opened
         seasonIndex = 0
         const seasons = show.seasons || []
         for (let i = 0; i < seasons.length; i++)
@@ -96,7 +100,7 @@ Flickable {
                         visible: !!page.show.nextPath
                         primary: true; glyph: "play"; pillHeight: 52
                         text: (page.show.nextResume ? "Resume " : "Play ") + (page.show.nextLabel || "")
-                        onClicked: { playback.play(page.show.nextPath, page.show.nextResume); page.openNowPlaying() }
+                        onClicked: { playback.goOn(page.show.nextPath, page.show.nextResume); page.openNowPlaying() }
                     }
                     PillButton { visible: (page.show.nextResume || 0) > 0; text: "Start over"; pillHeight: 52
                                  onClicked: { playback.play(page.show.nextPath, 0); page.openNowPlaying() } }
@@ -233,7 +237,7 @@ Flickable {
                         IconButton {
                             glyph: "play"; iconSize: 16
                             tip: ((ep.modelData.resume || 0) > 0 ? "Resume " : "Play ") + ep.modelData.title
-                            onClicked: { playback.play(ep.modelData.path, ep.modelData.resume); page.openNowPlaying() }
+                            onClicked: { playback.goOn(ep.modelData.path, ep.modelData.resume); page.openNowPlaying() }
                         }
                     }
                 }

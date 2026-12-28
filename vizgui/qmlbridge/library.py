@@ -239,6 +239,11 @@ class LibraryModel(QObject):
         self._rescan_poll.setSingleShot(True)
         self._rescan_poll.setInterval(1500)
         self._rescan_poll.timeout.connect(self.reload)
+        self._followed = None            # what plays for them, everywhere (see follow)
+        self._watched = QTimer(self)
+        self._watched.setSingleShot(True)
+        self._watched.setInterval(2000)              # its last place is saved by then
+        self._watched.timeout.connect(self.catch_up)
         self._loading = False
         self._load_seq = 0
         self._data = {"continue": [], "shows": [], "movies": [], "sources": []}
@@ -308,17 +313,55 @@ class LibraryModel(QObject):
     def reload(self):
         self.load(refresh=False)
 
-    def load(self, refresh=False):
-        self._loading = True
-        self.changed.emit()
+    # ── after playing ──────────────────────────────────────────────────────
+
+    def follow(self, status):
+        """Something of theirs started, stopped or went on to the next, here
+        or on another screen: the pages show where they are with it now."""
+        now, status = (status or {}).get("now") or {}, status or {}
+        plays = [now.get("path") if now.get("state") else None,
+                 *((s.get("i"), s.get("who"), s.get("title")) for s in status.get("screens") or []),
+                 (status.get("remote_playing") or {}).get("title")]
+        if plays != self._followed:
+            if self._followed is not None:
+                self._watched.start()
+            self._followed = plays
+
+    def catch_up(self):
+        """Read the lists and the open show or movie again, without a sign of
+        loading, and without touching a page where nothing changed."""
+        self.load(quiet=not self._loading)
+        for name, seq_name, ask, shaped, changed in (
+                ("_show", "_show_seq", self._provider.show, show_page, self.showChanged),
+                ("_movie", "_movie_seq", self._provider.movie, movie_page, self.movieChanged)):
+            page, seq = getattr(self, name), getattr(self, seq_name)
+            if not page.get("key") or page.get("loading"):
+                continue
+
+            def done(result, name=name, seq_name=seq_name, seq=seq, shaped=shaped, changed=changed):
+                if seq != getattr(self, seq_name) or not isinstance(result, dict) or not result.get("ok"):
+                    return
+                page = getattr(self, name)
+                new = dict(page, **shaped(result))
+                if new != page:
+                    setattr(self, name, new)
+                    changed.emit()
+            self._run(lambda ask=ask, key=page["key"]: ask(key), done)
+
+    def load(self, refresh=False, quiet=False):
+        if not quiet:
+            self._loading = True
+            self.changed.emit()
         self._load_seq += 1
         provider, seq = self._provider, self._load_seq
         # An older load (from before a rename, say) must not undo a newer one.
         self._run(lambda: provider.overview(refresh),
-                  lambda result: self._loaded(result) if seq == self._load_seq else None)
+                  lambda result: self._loaded(result, quiet) if seq == self._load_seq else None)
 
-    def _loaded(self, result):
-        self._loading = False
+    def _loaded(self, result, quiet=False):
+        if quiet and (not isinstance(result, dict) or result.get("ok") is False):
+            return                     # (what's shown stays; the status card says it's gone)
+        self._loading, before = False, self._data
         # A scan still running (Refresh, a first scan, the 10-minute rescan):
         # ask again shortly, until it has finished, so removed folders go and
         # new ones show up without leaving the page.
@@ -340,11 +383,12 @@ class LibraryModel(QObject):
                             for n, s in enumerate(result.get("sources") or [])],
             }
             self._restore_source()
-            for err in result.get("errors") or []:
+            for err in () if quiet else result.get("errors") or []:
                 self.problem.emit(str(err))
             if not result.get("scanning"):
                 self._ask_up_next()            # new files or a rename can change the order
-        self.changed.emit()
+        if not quiet or self._data != before:
+            self.changed.emit()
 
     def _tint(self, seq, key):
         """Color the open show's page from its poster (async; the poster is
@@ -454,7 +498,7 @@ class LibraryModel(QObject):
         self._movie = {"key": key, "title": known.get("title", ""), "year": known.get("year") or 0,
                        "art": known.get("art", ""), "path": known.get("path", ""),
                        "resume": known.get("resume", 0), "progress": known.get("progress", 0.0),
-                       "chips": [], "loading": True}
+                       "chips": [], "loading": True, "opened": seq}
         self.movieChanged.emit()
         provider = self._provider
 
@@ -462,7 +506,7 @@ class LibraryModel(QObject):
             if seq != self._movie_seq:
                 return
             if isinstance(result, dict) and result.get("ok"):
-                self._movie = movie_page(result)
+                self._movie = dict(movie_page(result), opened=seq)
                 self._tint_movie(seq, key)
             else:
                 self._movie = dict(self._movie, loading=False)
@@ -500,7 +544,7 @@ class LibraryModel(QObject):
             if seq != self._show_seq:
                 return                     # a newer show was opened meanwhile
             if isinstance(result, dict) and result.get("ok"):
-                self._show = show_page(result)
+                self._show = dict(show_page(result), opened=seq)
                 self._tint(seq, result.get("key", key))
             else:
                 self._show = {}

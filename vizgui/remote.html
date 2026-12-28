@@ -918,11 +918,15 @@ function onPhone(){return $('playmode').value==='phone';}
 function targetName(){return TARGET||'the current VizGui target';}
 function screenNote(){const m=document.createElement('div');m.className='dmeta';
  m.textContent='Plays on '+(onPhone()?'this phone (change it under Browse)':targetName());return m;}
-function playItem(path,resume,name){closeDetail();closeContinue();
- if(onPhone()){if(!$('v-browse').classList.contains('on'))tab('browse');return playHere(path,resume||0,name);}
- tab('remote');return castTo(path,resume||0,name);}
-function castTo(path,resume,name){playSeq++;$('pmsg').replaceChildren();
- setTimeout(poll,400);return cmd({kind:'cast',path:path,resume:resume});}
+function playItem(path,resume,name,saved){closeDetail();closeContinue();
+ if(onPhone()){if(!$('v-browse').classList.contains('on'))tab('browse');return playHere(path,resume||0,name,saved);}
+ tab('remote');return castTo(path,resume||0,name,saved);}
+/* Resume, or play a new one: from where they are with it by now, which the server
+   knows (saved). The page may have been open since before they watched on. */
+function goOn(path,shown,name){return playItem(path,shown,name,true);}
+function castTo(path,resume,name,saved){playSeq++;$('pmsg').replaceChildren();
+ const b={kind:'cast',path:path,resume:resume};if(saved)b.saved=true;
+ setTimeout(poll,400);return cmd(b);}
 /* A file from a folder or search: like the desktop, offer its saved place first. */
 async function playFile(path,name){const seq=++playSeq,d=await api('/api/history');if(seq!==playSeq)return;
  const it=(d.items||[]).concat(d.playing||[]).find(x=>x.path===path&&!x.finished&&x.pos>30);
@@ -937,14 +941,15 @@ function offerResume(path,pos,name){detailSeq++;const d=$('dbody'),t=document.cr
 const PHONE_FILES=['mp4','m4v','mov'];
 function extOf(path){return (/\.([^./\\]+)$/.exec(path)||[])[1]||'';}
 /* It can't play on the phone: say why, and offer the other screen by name. */
-function notHere(why,path,resume,name){const m=$('pmsg');m.replaceChildren(document.createTextNode(why+' '));
- m.appendChild(actBtn((resume?'Resume':'Play')+' on '+targetName()+' instead','',()=>{tab('remote');castTo(path,resume,name);}));}
-async function playHere(path,resume,name){const seq=++playSeq,m=$('pmsg'),ext=extOf(path).toLowerCase();
- if(!PHONE_FILES.includes(ext)){notHere('Phones can play MP4, M4V and MOV files, and '+name+' is '+(ext?ext.toUpperCase():'another kind')+'.',path,resume,name);return;}
+function notHere(why,path,resume,name,saved){const m=$('pmsg');m.replaceChildren(document.createTextNode(why+' '));
+ m.appendChild(actBtn((resume?'Resume':'Play')+' on '+targetName()+' instead','',()=>{tab('remote');castTo(path,resume,name,saved);}));}
+async function playHere(path,resume,name,saved){const seq=++playSeq,m=$('pmsg'),ext=extOf(path).toLowerCase();
+ if(!PHONE_FILES.includes(ext)){notHere('Phones can play MP4, M4V and MOV files, and '+name+' is '+(ext?ext.toUpperCase():'another kind')+'.',path,resume,name,saved);return;}
  m.textContent='Opening '+name+'…';
- const d=await api('/api/media',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path})});
+ const d=await api('/api/media',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(saved?{path,saved}:{path})});
  if(seq!==playSeq)return;                           // something else was picked meanwhile
  if(!d.ok){m.textContent=d.error||'Could not open video.';return;}
+ if(saved&&Number.isInteger(d.pos))resume=d.pos;
  const v=$('phonevideo');let tries=0,settled=!resume;
  /* Go to the saved place once the video is ready, and check it got there: some
     phones ignore that until playback starts, so it's tried once more then. */
@@ -956,7 +961,7 @@ async function playHere(path,resume,name){const seq=++playSeq,m=$('pmsg'),ext=ex
   if(there()){settled=true;return;}
   if(tries<2){go();return;}
   settled=true;m.textContent="This phone couldn't go to "+fmt(resume)+'. Drag the time bar there instead.';};
- v.onerror=()=>{if(seq===playSeq)notHere("This phone can't play "+name+'.',path,resume,name);};
+ v.onerror=()=>{if(seq===playSeq)notHere("This phone can't play "+name+'.',path,resume,name,saved);};
  v.src=d.url;v.load();$('phoneplayer').hidden=false;
  m.textContent=(resume?'Going to '+fmt(resume)+' in '+name+'. ':name+' is ready. ')+'Press play above, then choose AirPlay.';}
 function closeDetail(){detailSeq++;$('detail').classList.remove('on');}
@@ -969,8 +974,8 @@ function detailHead(it,meta,overview){const h=document.createElement('div');h.cl
 function actBtn(label,cls,fn){const b=document.createElement('button');b.textContent=label;if(cls)b.className=cls;b.addEventListener('click',fn);return b;}
 function openMovie(m){detailSeq++;const d=$('dbody');d.replaceChildren(detailHead(m,[m.year,srcName(m.src),m.finished?'Watched':(m.pos?'Stopped at '+fmt(m.pos):'')].filter(Boolean).join(' · '),''));
  const a=document.createElement('div');a.className='dact';
- if(m.pos&&!m.finished){a.appendChild(actBtn('Resume '+fmt(m.pos),'ac',()=>playItem(m.path,m.pos,m.title)));a.appendChild(actBtn('Start over','',()=>playItem(m.path,0,m.title)));}
- else a.appendChild(actBtn('Play','ac',()=>playItem(m.path,0,m.title)));
+ if(m.pos&&!m.finished){a.appendChild(actBtn('Resume '+fmt(m.pos),'ac',()=>goOn(m.path,m.pos,m.title)));a.appendChild(actBtn('Start over','',()=>playItem(m.path,0,m.title)));}
+ else a.appendChild(actBtn('Play','ac',()=>goOn(m.path,0,m.title)));
  d.appendChild(screenNote());d.appendChild(a);$('detail').classList.add('on');$('detail').scrollTop=0;}
 let SHOW=null;
 async function openShow(key){const seq=++detailSeq;const d=$('dbody');d.replaceChildren(msgDiv('Loading…'));$('detail').classList.add('on');$('detail').scrollTop=0;
@@ -981,7 +986,7 @@ async function openShow(key){const seq=++detailSeq;const d=$('dbody');d.replaceC
  d.replaceChildren(detailHead({key:s.key,title:s.title},meta,s.overview));
  const a=document.createElement('div');a.className='dact';const n=s.next;
  if(n){const label=n.pos&&!n.finished?'Resume '+n.label+' · '+fmt(n.pos):(s.state==='new'?'Start '+n.label:'Play '+n.label);
-  a.appendChild(actBtn(label,'ac',()=>playItem(n.path,n.finished?0:n.pos,epLabel(n))));}
+  a.appendChild(actBtn(label,'ac',()=>goOn(n.path,n.finished?0:n.pos,epLabel(n))));}
  else a.appendChild(actBtn('All watched','',()=>{}));
  d.appendChild(screenNote());d.appendChild(a);
  const chips=document.createElement('div');chips.id='seasons';d.appendChild(chips);
@@ -1000,7 +1005,7 @@ function showSeason(i){const s=SHOW;if(!s)return;const chips=$('seasons').childr
   if(e.pos&&!e.finished&&e.dur){const bar=document.createElement('div');bar.className='cbar';const fill=document.createElement('i');fill.style.width=(100*e.pos/e.dur)+'%';bar.appendChild(fill);body.appendChild(bar);}
   b.appendChild(body);
   if(e.finished){const c=document.createElement('span');c.className='es';c.textContent='✓';b.appendChild(c);}
-  b.addEventListener('click',()=>playItem(e.path,e.finished?0:e.pos,epLabel(e)));list.appendChild(b);}}
+  b.addEventListener('click',()=>goOn(e.path,e.finished?0:e.pos,epLabel(e)));list.appendChild(b);}}
 async function resetCompatibility(){const request=compatRequest;if(!request||!request.id)return;
  const b=$('compatbtn');b.disabled=true;
  const result=await cmd({kind:'compatibility_reset',request_id:request.id},true);
@@ -1069,7 +1074,7 @@ async function loadContinue(){const seq=++recentSeq,d=await api('/api/history');
  list.appendChild(screenNote());
  for(const it of items)list.appendChild(contRow(it));
 }
-function resumeItem(it){return playItem(it.path,it.finished?0:(it.pos||0),it.title||'this video');}
+function resumeItem(it){return goOn(it.path,it.finished?0:(it.pos||0),it.title||'this video');}
 async function forgetItem(path){await cmd({kind:'forget',path:path});loadContinue();}
 async function clearContinue(){await cmd({kind:'clear'});loadContinue();}
 /* Already paired? Then a re-scanned QR doesn't pair again. Unreachable: poll

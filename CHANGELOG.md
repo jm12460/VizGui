@@ -59,6 +59,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   went on to the next episode by itself.
 - **Continue watching** could show an old place when the same video also played
   on another TV.
+- **Resume starts where you stopped.** A page that was still open from before
+  you watched started at its old place again; it's looked up when you press it
+  now (also on the phone), and the pages update once something stops.
 - **On a computer without the server's admin code**, Settings said it couldn't
   reach the server, and that the TV's remote wasn't paired. It says what's
   missing now, and entering the code fills in everything at once.

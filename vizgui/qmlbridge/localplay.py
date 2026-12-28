@@ -114,14 +114,18 @@ class LocalPlayer(QObject):
 
     # ── playing ───────────────────────────────────────────────────────────
 
-    def play(self, path, resume=0, take=None, audio=None, sub=None, who=None):
+    def play(self, path, resume=0, take=None, audio=None, sub=None, who=None, saved=False):
         """``take``: the server's TV it was left playing on. The server stops
         it there, and it goes on from where that had got to. ``audio``,
         ``sub``: the tracks picked (see select_audio). ``who``: whose playback
-        goes on; else it's for the person picked on this computer now."""
+        goes on; else it's for the person picked on this computer now.
+        ``saved``: from the place the server has by now; ``resume`` is what a
+        page showed, and stands only if the server doesn't say."""
         if not isinstance(path, str) or not path:
             return
-        self._report()                       # the place in what we're leaving
+        first = []                           # the server needs this place before it says where
+        self._report(run=(lambda work, done: first.append((work, done)))
+                     if saved and path == self.path else None)      # the place in what we're leaving
         if self.path and self._ended is None and not self._hidden and not self._away:
             self._before[self._item] = {name: getattr(self, name) for name in FOLLOWED}
         gen = self._supersede()
@@ -144,13 +148,20 @@ class LocalPlayer(QObject):
         client, relay, vlc = self._client, self._relay, self._vlc
 
         def fetch():
+            for work, done in first:
+                try:
+                    done(work())
+                except Exception as exc:     # noqa: BLE001 - then from its last report
+                    log.warning("VLC on this PC: couldn't report the place (%s)", exc)
             at = int(resume or 0)
             if take is not None:
                 try:
                     at = int(client.take(path, take).get("pos") or at)
                 except Exception as exc:     # noqa: BLE001 - then from where it was last seen
                     log.warning("VLC on this PC: the server couldn't take it over (%s)", exc)
-            media = client.request_media(path)
+            media = client.request_media(path, **({"saved": True} if saved else {}))
+            if saved and isinstance(media, dict) and type(media.get("pos")) is int:
+                at = media["pos"]
             try:
                 return media, at, self._files.option(path, tracks, sub)
             except (OSError, ValueError) as exc:
@@ -164,7 +175,8 @@ class LocalPlayer(QObject):
             media, at, subtitles = (answer if isinstance(answer, tuple)
                                     else (answer, int(resume or 0), None))
             if at != int(resume or 0):
-                resume, self._want = at, [at, None, False]
+                resume, self._want = at, [at, None, False] if at else None
+                log.info("VLC on this PC: %s goes on from %ss", self.title, at)
             if not isinstance(media, dict) or not media.get("ok") or not media.get("url"):
                 error = media.get("error") if isinstance(media, dict) else None
                 return self._failed(error or "The server didn't give a stream")
@@ -382,9 +394,10 @@ class LocalPlayer(QObject):
             log.warning("VLC on this PC: %s not playing %ss after opening", self.title, START_S)
             self.changed.emit()
 
-    def _report(self, pos=None, dur=None, force=False, playing=None):
+    def _report(self, pos=None, dur=None, force=False, playing=None, run=None):
         """Tell the server where this item is (its history), and whether it's
-        still playing (so the server doesn't restart under it)."""
+        still playing (so the server doesn't restart under it). ``run``: how,
+        when it can't just be sent on its own."""
         if not self.path or (not self.now and not force):
             return
         pos = int(self.now.get("pos") or 0) if pos is None else int(pos)
@@ -410,7 +423,7 @@ class LocalPlayer(QObject):
             log.info("VLC on this PC: reported %s at %ss of %ss%s", title, pos, dur,
                      "" if ok else f" - the server didn't take it: {(result or {}).get('error')}"
                      if isinstance(result, dict) else " - no answer")
-        self._run(work, done)
+        (run or self._run)(work, done)
 
     # ── controls ──────────────────────────────────────────────────────────
 

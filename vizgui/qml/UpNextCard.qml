@@ -34,7 +34,7 @@ Glass {
                 implicitHeight: 44
                 hoverEnabled: true
                 Accessible.name: "Play " + modelData.title
-                onClicked: playback.play(modelData.path, modelData.resume)
+                onClicked: playback.goOn(modelData.path, modelData.resume)
                 background: Rectangle { radius: 12; color: row.hovered ? Theme.hover : "transparent" }
                 contentItem: RowLayout {
                     spacing: 10

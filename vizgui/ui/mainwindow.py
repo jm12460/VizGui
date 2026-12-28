@@ -1051,9 +1051,10 @@ class MainWindow(QMainWindow):
     def _library_play(self, path, resume):
         """Library already shows progress, so play without a resume prompt."""
         if self.connected_mode:
-            self.remote_controller.cast(path, resume)
+            self.remote_controller.cast(path, resume, saved=resume > 0)
         else:
-            self.engine.cast(path, resume, who=profiles.mine())
+            who = profiles.mine()
+            self.engine.cast(path, self.engine.saved_place(path, who) if resume else 0, who=who)
         QTimer.singleShot(4000, self._refresh_library_progress)
 
     def _play(self, path):
@@ -1603,6 +1604,9 @@ class MainWindow(QMainWindow):
 
     def web_history(self, who=history.FIRST):
         return self.engine.web_history(who)
+
+    def web_place(self, path, who=history.FIRST):
+        return self.engine.saved_place(path, who)
 
     def web_status(self, who=history.FIRST):
         return self.engine.web_status(who)

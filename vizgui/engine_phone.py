@@ -153,6 +153,15 @@ class PhoneCommands:
             return dict(it, playing=True) if path and path == here else it
         return [by_now(it) for it in history.watch_recent(who=who)]
 
+    def saved_place(self, path, who=history.FIRST):
+        """Where ``who`` goes on with ``path`` now. A page may have been open
+        since before they watched on, here or on another computer."""
+        playing = self._playing_for(who).get(path)
+        if playing:
+            return int(playing)
+        place = history.place(path, who)
+        return 0 if place is None or place["finished"] else place["pos"]
+
     def _playing_for(self, who):
         """{file: its place by now} of what plays for ``who``, unless they got
         further with it on another screen or computer since."""
@@ -260,7 +269,10 @@ class PhoneCommands:
         """Play, asked for by ``who``. Where someone else is watching it's
         refused, with what they watch, until it's asked for as a take-over:
         then their place is saved, and they're told (``taken`` in the status),
-        unless they had left it there for another screen."""
+        unless they had left it there for another screen. ``saved``: Resume on
+        a page, so from where they are with it now, not what the page said."""
+        if p.get("saved") is True:
+            p = dict(p, resume=self.saved_place(p.get("path", ""), who))
         found, taken = self._in_the_way(who), self._common.taken
         screen = self.active_target_name()
         if found and (found["protected"] or p.get("take_over") is not True):

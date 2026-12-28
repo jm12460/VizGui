@@ -105,6 +105,7 @@ class QmlInterface(QObject):
         self.notices.restartRequested.connect(lambda: self.restart())
         self.notices.connectRequested.connect(lambda: self.restart(connect=True))
         self.setup.saved.connect(self.library.reload)
+        backend.statusChanged.connect(self.library.follow)
         self.setup.saved.connect(self.files.reload)
         self.settings.restartRequested.connect(lambda: self.restart())
         for entered in (self.setup.codeEntered, self.server.codeEntered):

@@ -202,6 +202,9 @@ class HeadlessController:
     def web_history(self, who=history.FIRST):
         return self.call(lambda: self.screens.of(who).web_history(who))
 
+    def web_place(self, path, who=history.FIRST):
+        return self.call(lambda: self.screens.of(who).saved_place(path, who))
+
     def web_pair(self, pin, name="Phone"):
         return self.call(self.engine.web_pair, pin, name)
 

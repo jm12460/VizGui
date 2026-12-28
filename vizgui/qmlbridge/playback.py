@@ -324,3 +324,10 @@ class PlaybackModel(QObject):
     def play(self, path, resume):
         self._asked += 1
         self._backend.command("cast", path=path, resume=int(resume))
+
+    @Slot(str, int)
+    def goOn(self, path, shown):
+        """Resume (or play a new one): from where they are with it now.
+        ``shown``, the page's own number, is for servers too old to look it up."""
+        self._asked += 1
+        self._backend.command("cast", path=path, resume=int(shown), saved=True)

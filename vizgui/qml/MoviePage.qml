@@ -16,7 +16,8 @@ Flickable {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
-    onMovieChanged: if (!movie.loading) contentY = 0
+    property int opened: -1
+    onMovieChanged: if (!movie.loading && movie.opened !== opened) { opened = movie.opened === undefined ? -1 : movie.opened; contentY = 0 }
 
     function play(from) {
         playback.play(page.movie.path, from)
@@ -108,7 +109,7 @@ Flickable {
                         primary: true; glyph: "play"; pillHeight: 52
                         enabled: !!page.movie.path
                         text: page.movie.resume ? "Resume" : "Play"
-                        onClicked: page.play(page.movie.resume || 0)
+                        onClicked: { playback.goOn(page.movie.path, page.movie.resume || 0); page.openNowPlaying() }
                     }
                     PillButton {
                         visible: !!page.movie.resume

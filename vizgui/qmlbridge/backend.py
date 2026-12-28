@@ -224,7 +224,8 @@ class RemoteBackend(Backend):
         if not self._local_on:
             return False
         if kind == "cast":
-            self.local.play(payload.get("path"), *self._take_over(payload))
+            self.local.play(payload.get("path"), *self._take_over(payload),
+                            saved=payload.get("saved") is True)
         elif kind == "transport":
             self.local.transport(payload.get("action"))
         elif kind == "jump":
@@ -354,6 +355,9 @@ class EngineBackend(Backend):
 
     def web_history(self, who=history.FIRST):
         return self.engine.web_history(who)
+
+    def web_place(self, path, who=history.FIRST):
+        return self.engine.saved_place(path, who)
 
     def history(self, done):
         done(history.watch_recent(who=profiles.mine()))

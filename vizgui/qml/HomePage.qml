@@ -51,7 +51,7 @@ Flickable {
                 Layout.topMargin: 8
                 spacing: 12
                 PillButton { text: "Resume"; glyph: "play"; primary: true; pillHeight: 52
-                             onClicked: { playback.play(page.hero.path, page.hero.resume); page.openNowPlaying() } }
+                             onClicked: { playback.goOn(page.hero.path, page.hero.resume); page.openNowPlaying() } }
                 PillButton { visible: !!page.hero; pillHeight: 52
                              text: page.hero && page.hero.kind === "show" ? "All episodes" : "Details"
                              onClicked: page.hero.kind === "show" ? page.openShow(page.hero.key) : page.openMovie(page.hero.key) }
