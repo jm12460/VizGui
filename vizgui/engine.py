@@ -33,6 +33,7 @@ from urllib.parse import urlsplit
 
 from . import access, config
 from . import cast_compatibility
+from .chromecast import one_tv
 from . import history
 from . import probe
 from . import profiles
@@ -1055,6 +1056,9 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._launch_generation += 1
         generation = self._launch_generation
         ok, msg = self.active.available()
+        if ok and callable(getattr(type(self.active), "refuses", None)):
+            msg = self.active.refuses(path, resume, audio, sub)      # (before anything is stopped for it)
+            ok = not msg
         if ok or not self._now_path:         # (else what it had until now stays)
             self._switch_to(path, resume, audio, sub, _picked_up, _stuck, who)
         if not ok:
@@ -1095,7 +1099,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
                          force_original=_force_original, stuck=_stuck, request_id=request_id,
                          generation=generation, active=self.active, kind=self.target,
                          where=self.where(), target=target)
-        self._run(lambda: self._launch(launch), lambda res: self._launched(launch, res))
+        first = self._make_room(target or {})
+        self._run(lambda: self._launch(launch, first), lambda res: self._launched(launch, res))
         if getattr(launch.active, "supports_compatibility_learning", False) is not True:
             self._run(lambda: probe.probe(path),
                       lambda r: self._probe_done(path, r)
@@ -1174,8 +1179,25 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
                 and self._playback_request["state"] == "starting"
                 and self.active is launch.active and self.where() == launch.where)
 
-    def _launch(self, launch):
-        """Start it on the TV or in VLC. Blocking: runs on a worker thread."""
+    def _make_room(self, target):
+        """The same TV may be playing something by another way (Cast, and now
+        AirPlay). -> what stops that, to be done before this starts."""
+        left = self._left
+        if left is None or not one_tv(left["target"], target):
+            return []
+        self._left, stop_left = None, self.targets["cast"].stop_left
+        log.info("%s plays something else by another way: stopping that first", target.get("name"))
+        return [lambda: stop_left(left["target"], left["content_id"], left["handle"])]
+
+    def _launch(self, launch, first=()):
+        """Start it on the TV or in VLC. Blocking: runs on a worker thread.
+        ``first``: see _make_room. Done also when this isn't wanted anymore:
+        nobody would stop that otherwise."""
+        for job in first:
+            try:
+                job()
+            except Exception as exc:         # noqa: BLE001 - the TV may still take this one
+                log.warning("couldn't stop what the TV had by another way: %s", exc)
         if not self._is_current(launch):
             return {"error": "Playback request superseded"}
         if callable(getattr(type(launch.active), "start_guarded", None)):

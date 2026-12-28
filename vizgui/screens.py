@@ -137,6 +137,32 @@ class ScreenEngine(Engine):
         self.screens.targets_updated(previous)
 
     def _in_the_way(self, who):
+        """What someone else has here, or on this same TV by another way."""
+        found = self._here_for(who)
+        for engine in [] if found else self.screens.by_another_way(self):
+            theirs = engine._here_for(who)
+            found = found or theirs and {**theirs, "i": self.target_index, "also": self._other_ways()}
+        return found
+
+    def _make_room(self, target):
+        found = [engine.give_way() for engine in self.screens.by_another_way(self)]
+        return [job for job in found if callable(job)]
+
+    def give_way(self):
+        """Something starts on this TV by another way (Cast, and now AirPlay):
+        it replaces what plays here. -> what stops this, off-thread."""
+        self._moving = None
+        if not self._now_path and not self._is_starting():
+            return None
+        log.info("%s gets something else by another way: stopping this first", self.active_target_name())
+        if self._casting:                        # not even there yet: ended once it is
+            self._left_at, self._left_by = self._launch_generation, None
+        job = self._stopping()
+        self._let_go()
+        self._changed()
+        return job
+
+    def _here_for(self, who):
         """Just after a restart it isn't known yet what a TV plays, but it is
         what it played before, and for whom."""
         found, moving = super()._in_the_way(who), self._moving
@@ -153,7 +179,7 @@ class ScreenEngine(Engine):
 
     def _theirs(self, who, path, title, state, pos, dur):
         title = title or os.path.basename(path)
-        return {"i": self.target_index, "who": who, "path": path, "title": title,
+        return {"i": self.target_index, "also": self._other_ways(), "who": who, "path": path, "title": title,
                 "name": display(title), "state": state, "pos": pos, "dur": dur, "paused_s": 0,
                 "protected": profiles.person(who)["no_takeover"]}
 
@@ -325,6 +351,10 @@ class Screens:
         if type(i) is not int or not 0 <= i < len(targets):
             return None
         return self._engines.get(screen_key(screen_of(targets[i])))
+
+    def by_another_way(self, engine):
+        """The engines of the same TV as ``engine``'s (AirPlay beside Cast)."""
+        return [e for e in map(self.on, engine._other_ways()) if e is not None]
 
     def _start(self, i):
         engine = self._new(self)

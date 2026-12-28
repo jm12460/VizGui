@@ -15,7 +15,7 @@ from copy import deepcopy
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from .. import access, tvremote
-from ..chromecast import moved_to, same_tv
+from ..chromecast import moved_to, one_tv, same_tv
 from ..helpers import discovery_plan
 from ..qtasync import run_async
 from ..setupflows import airplay as airplay_flow
@@ -28,8 +28,9 @@ log = logging.getLogger(__name__)
 KIND_LABELS = {"cast": "Cast", "vlc": "VLC", "dlna": "DLNA/UPnP", "airplay": "AirPlay"}
 
 
-def target_row(target, everybody=()):
-    """``everybody``: the ids of the people there are, with more than one."""
+def target_row(target, everybody=(), targets=()):
+    """``everybody``: the ids of the people there are, with more than one.
+    ``targets``: the list it's from."""
     kind = target.get("type", "?")
     remote = tvremote.paired_label(target)
     parts = [KIND_LABELS.get(kind, kind.upper())]
@@ -37,9 +38,11 @@ def target_row(target, everybody=()):
         parts.append(str(target["addr"]))
     parts.append(f"remote keys: {remote}" if remote else
                  "remote keys not paired" if kind == "cast" and not target.get("only_listed") else "")
+    parts += [f"the same TV as {t.get('name') or 'another one'} ({KIND_LABELS.get(t.get('type'), '?')})"
+              for t in targets if one_tv(t, target)]
     return {"name": target.get("name") or KIND_LABELS.get(kind, kind), "kind": kind,
             "hidden": target.get("hidden") is True,
-            "people": access.people(target, list(everybody)) or [],      # [] is everyone
+            "people": access.people(target, list(everybody), targets) or [],      # [] is everyone
             "addr": target.get("addr", ""), "detail": " · ".join(p for p in parts if p),
             "paired": bool(remote), "canPair": kind == "cast" and bool(target.get("addr"))}
 
@@ -100,7 +103,7 @@ class SetupModel(QObject):
     readOnly = Property(bool, lambda self: self._backend.mode == "connected" and not self._loaded,
                         notify=changed)
     needsAdmin = Property(bool, lambda self: self._admin_needed, notify=changed)
-    targets = Property("QVariantList", lambda self: [target_row(t, self._everybody) for t in self._targets],
+    targets = Property("QVariantList", lambda self: [target_row(t, self._everybody, self._targets) for t in self._targets],
                        notify=changed)
     sources = Property("QVariantList", lambda self: [source_row(s) for s in self._sources],
                        notify=changed)
@@ -264,7 +267,7 @@ class SetupModel(QObject):
         taken off when it's for them already (the last one stays)."""
         if not 0 <= index < len(self._targets):
             return
-        now = access.people(self._targets[index], self._everybody) or []
+        now = access.people(self._targets[index], self._everybody, self._targets) or []
         said = ([p for p in now if p != who] if who in now else now + [who]) if who else access.EVERYONE
         if not said:
             self._say("Choose someone else first, or everyone")
@@ -468,7 +471,14 @@ class SetupModel(QObject):
                        if t.get("type") == "cast" and t.get("addr") == addr), -1)
             if at >= 0:
                 self.pairRemote(at)          # offered: the window asks what kind of TV it is
-        self._commit(self._targets + [target], f"Added {target['name']}", then=added)
+        self._commit(self._targets + [target], self._added(target), then=added)
+
+    def _added(self, target):
+        """"Added Den TV", and whether that's a TV that was there already."""
+        twin = next((t for t in self._targets if one_tv(t, target)), None)
+        return f"Added {target['name']}" + ("" if twin is None else (
+            f". It's the same TV as {twin.get('name') or 'the one'} "
+            f"({KIND_LABELS.get(twin.get('type', 'cast'), '?')}), so they count as one screen"))
 
     @Slot(str)
     def addByAddress(self, text):
@@ -573,7 +583,7 @@ class SetupModel(QObject):
             return
 
         def added(target):
-            self._commit(airplay_flow.with_target(self._targets, target), f"Added {target['name']}")
+            self._commit(airplay_flow.with_target(self._targets, target), self._added(target))
         self._flows.start(f"Add an {airplay_flow.MODES[mode]} TV",
                           airplay_flow.add_airplay(mode, calls=self._airplay_calls), added)
 

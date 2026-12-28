@@ -13,7 +13,7 @@ With one person there's nothing to keep apart, and all of this is off.
 import copy
 
 from . import config, devices, profiles
-from .chromecast import same_tv
+from .chromecast import one_tv, other_ways, same_tv
 from .history import FIRST
 
 EVERYONE = "everyone"
@@ -53,14 +53,25 @@ def set_owner(device_id, who):
 
 # ── which screens they get to ──────────────────────────────────────────────
 
-def people(target, everybody=None):
+def people(target, everybody=None, targets=None):
     """The ids of whom this target is for, or None: everyone. VLC on this
-    computer is the first person's until it's said otherwise. ``everybody``:
-    the ids there are (another server's, for its settings)."""
+    computer is the first person's until it's said otherwise. A TV that's in
+    the list as Cast and as AirPlay is for those who get to both. ``everybody``,
+    ``targets``: the ids and screens there are (another server's, for its
+    settings)."""
     if everybody is None:
         everybody = [p["id"] for p in profiles.listing()]
     if not everybody:
         return None
+    allowed = _said(target, everybody)
+    for other in config.CFG.get("targets", []) if targets is None else targets:
+        theirs = _said(other, everybody) if one_tv(other, target) else None
+        if theirs is not None:
+            allowed = theirs if allowed is None else [who for who in allowed if who in theirs] or [FIRST]
+    return allowed
+
+
+def _said(target, everybody):
     said = target.get("people")
     if said == EVERYONE or said is None and target.get("type") != "vlc":
         return None
@@ -96,14 +107,14 @@ def may_use(index, who, sure=True):
 
 def hides(tv, who, sure=True):
     """Whether this Cast device, found on the network, is a screen that isn't
-    for them: the one at its address, or the same TV at a new address."""
-    return any(t.get("type") == "cast" and not open_to(t, who, sure)
-               and (t.get("addr") == tv.get("addr") or same_tv(t, tv))
+    for them: what's at its address, or the same TV at a new address."""
+    return any(not open_to(t, who, sure)
+               and (bool(t.get("addr")) and t["addr"] == tv.get("addr") or same_tv(t, tv))
                for t in config.CFG.get("targets", []))
 
 
 def set_people(index, who):
-    """``who``: "everyone", or a list of ids."""
+    """``who``: "everyone", or a list of ids. Also for the same TV by AirPlay."""
     if who != EVERYONE:
         if not isinstance(who, list) or not who or not all(
                 isinstance(w, str) and profiles.known(w) for w in who):
@@ -114,7 +125,8 @@ def set_people(index, who):
         targets = updated.get("targets", [])
         if type(index) is not int or not 0 <= index < len(targets):
             raise ValueError("That screen isn't there anymore")
-        targets[index]["people"] = who
+        for i in (index, *other_ways(targets, index)):
+            targets[i]["people"] = who
         config.save_config(updated)
         config.CFG = updated
 

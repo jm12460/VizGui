@@ -19,7 +19,12 @@ def screens(status):
 
 
 def on(status, index):
-    return next((s for s in screens(status) if s.get("i") == index), None)
+    return next((s for s in screens(status) if is_there(s, index)), None)
+
+
+def is_there(s, index):
+    """Whether ``s`` plays on that screen, or on the same TV by another way."""
+    return s.get("i") == index or index in (s.get("also") or [])
 
 
 def name_of(status, who):
@@ -103,7 +108,7 @@ class InUseModel(QObject):
         me = self._backend.picked() or FIRST
         found = []
         for i, target in enumerate(self._status.get("targets") or []):
-            if i == self._asked["screen"].get("i") or not target.get("selectable", True) or target.get("note"):
+            if is_there(self._asked["screen"], i) or not target.get("selectable", True) or target.get("note"):
                 continue
             there = on(self._status, i)
             found.append({"index": i, "screen": screen_id(self._status, i), "name": str(target.get("name", "?")), "free": there is None,

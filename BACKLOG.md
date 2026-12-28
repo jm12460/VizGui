@@ -29,9 +29,10 @@ deferred if they are not worth pursuing.
     or the connection had just gone, but the rules expect it: 90932, 91074;
   - not looked into: 66050, 67047, 84019, 84094, 88526, 89034, 90398, 90704,
     90937, 91008.
-- **The same TV as Cast and as AirPlay counts as two screens** — Open
-  (2026-12-28). Two people can each start something on it, and the second one
-  replaces the first without being asked.
+- **The same TV as Cast and as AirPlay counted as two screens** — Fixed for
+  0.11.1 (2026-12-28), with simulated TVs; to be tried on a real one that has
+  both (the Vizio). They're told apart by address only, so a TV with another
+  address for each still counts as two.
 - **A TV that someone left** — As meant (2026-12-28). It plays on, and VizGui
   keeps saving their place there. If someone uses the TV's own remote to go on
   with it, that counts for whoever started it.

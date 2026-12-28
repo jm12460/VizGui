@@ -31,6 +31,20 @@ def same_tv(a, b):
     return bool(number(a)) and number(a) == number(b)
 
 
+def one_tv(a, b):
+    """Whether two entries of the list are the same TV, by two ways to send to
+    it (Cast and AirPlay). The address is all that those have in common."""
+    return (a is not b and bool(a.get("addr")) and a.get("addr") == b.get("addr")
+            and a.get("type", "cast") != b.get("type", "cast"))
+
+
+def other_ways(targets, i):
+    """The numbers of the other entries that are the same TV as number ``i``."""
+    if type(i) is not int or not 0 <= i < len(targets):
+        return []
+    return [n for n, t in enumerate(targets) if one_tv(t, targets[i])]
+
+
 def moved_to(target, device):
     """``target`` as it is at the address ``device`` was found at: its own
     settings stay (whom it's for, its paired remote)."""

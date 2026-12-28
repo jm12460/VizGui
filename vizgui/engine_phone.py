@@ -263,15 +263,19 @@ class PhoneCommands:
 
     def _on_screen(self):
         """What plays here, for whom, and how long it's been paused.
-        ``protected``: they don't want others to take over."""
+        ``protected``: they don't want others to take over. ``also``: the
+        numbers of the same TV by another way (AirPlay)."""
         paused_s = (0 if self._paused_at is None or self._np_state != "PAUSED"
                     else int(time.monotonic() - self._paused_at))
-        return {"i": self.target_index, "who": self.places.who, "path": self._now_path,
+        return {"i": self.target_index, "also": self._other_ways(), "who": self.places.who, "path": self._now_path,
                 "title": self.now_title or "", "name": _display(self.now_title),
                 "state": "LOADING" if self._is_starting() else self._np_state, "pos": self.playback_position(),
                 "dur": self.source_duration() or (0 if self.now_live else self._np_dur),
                 "paused_s": paused_s, "protected": (
                     paused_s <= self.KEEP_S and profiles.person(self.places.who)["no_takeover"])}
+
+    def _other_ways(self):
+        return chromecast.other_ways(config.CFG.get("targets", []), self.target_index)
 
     # ── someone else is watching here ──────────────────────────────────────
 
@@ -292,7 +296,7 @@ class PhoneCommands:
                 or self.places.owner(path, them) not in (None, writer)):     # watched on elsewhere
             return None
         paused_s = parked["shown"]["paused_s"] + int(time.monotonic() - parked["since"])
-        return {**parked["shown"], "i": self.target_index, "pos": parked["pos"], "state": "PAUSED",
+        return {**parked["shown"], "i": self.target_index, "also": [], "pos": parked["pos"], "state": "PAUSED",
                 "paused_s": paused_s, "protected": False, "left": True}
 
     def _play_for(self, who, p):

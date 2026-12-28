@@ -617,7 +617,7 @@ function syncScreens(d){LAST=d;const many=(PEOPLE||[]).length>1,on=(d.screens||[
 function takenHere(){const t=LAST.taken;if(!t)return;takenSeen=t.id;$('taken').classList.remove('on');
  setTimeout(poll,400);cmd({kind:'cast',path:t.path,resume:t.pos|0,saved:true});}
 function takenOk(){takenSeen=(LAST.taken||{}).id;$('taken').classList.remove('on');cmd({kind:'taken_ok'});}
-function showInUse(d){const s=d.screen||{};inUse={i:s.i,id:screenId(s.i),play:{kind:'cast',path:d.path,resume:d.resume|0}};
+function showInUse(d){const s=d.screen||{};inUse={i:s.i,also:s.also,id:screenId(s.i),play:{kind:'cast',path:d.path,resume:d.resume|0}};
  if(d.saved===true)inUse.play.saved=true;
  if(d.move_from!==undefined&&d.move_from!==null)inUse.play.move_from=d.move_from;
  $('inuse-head').textContent=personName(s.who)+(s.left?' left something paused on ':' is watching on ')+screenName(s.i);
@@ -631,8 +631,10 @@ function askWhere(d){inUse={play:{kind:'cast',path:d.path,resume:d.resume|0}};if
  if(!d.path||!otherScreens().length){inUse=null;return false;}
  $('inuse-head').textContent='Where should it play?';$('inuse-text').textContent='No screen is picked yet.';
  $('inuse-over').style.display='none';listScreens();$('inuse').classList.add('on');return true;}
-function otherScreens(){const on=i=>(LAST.screens||[]).find(s=>s.i===i&&s.path);
- return (LAST.targets||[]).filter(t=>t.i!==inUse.i&&t.selectable!==false&&!t.note).map(t=>({t,s:on(t.i)})).sort((a,b)=>!!a.s-!!b.s);}
+/* On that screen, or on the same TV by another way (AirPlay beside Cast). */
+const isThere=(s,i)=>s.i===i||(s.also||[]).includes(i);
+function otherScreens(){const on=i=>(LAST.screens||[]).find(s=>s.path&&isThere(s,i));
+ return (LAST.targets||[]).filter(t=>t.i!==inUse.i&&!(inUse.also||[]).includes(t.i)&&t.selectable!==false&&!t.note).map(t=>({t,s:on(t.i)})).sort((a,b)=>!!a.s-!!b.s);}
 function listScreens(){$('inuse-other').style.display='none';
  $('inuse-list').replaceChildren(...otherScreens().map(({t,s})=>{const b=document.createElement('button');b.appendChild(document.createTextNode(t.name));
   if(s){const n=document.createElement('small');n.textContent=watchingText(s);b.appendChild(n);}
@@ -668,7 +670,7 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  fails=0;if(lost){setLost(false);toast('Reconnected to VizGui.');}
  syncRecovery(d);if(!d.ok)return;
  ownDevice(d);syncPeople(d);syncScreens(d);follow(d);
- const who=t=>{const s=(d.screens||[]).find(s=>s.i===t.i&&s.path);return s&&(PEOPLE||[]).length>1&&s.who!==WHO?' \u00b7 '+personName(s.who)+' is watching':'';};
+ const who=t=>{const s=(d.screens||[]).find(s=>s.path&&isThere(s,t.i));return s&&(PEOPLE||[]).length>1&&s.who!==WHO?' \u00b7 '+personName(s.who)+' is watching':'';};
  const tsel=$('target'),open=d.targets.filter(t=>!t.hidden),none=d.target_index<0,names=open.map(t=>t.name+(t.selectable===false&&t.note?' ('+t.note+')':who(t))),ts=JSON.stringify([open,names,none]);
  if(ts!==lastTargets){lastTargets=ts;tsel.replaceChildren(...(none?[opt(-1,open.length?'Pick a screen':'No screens for you yet',true)]:[]),...open.map((t,n)=>opt(t.i,names[n],t.selectable===false)));}
  tsel.value=d.target_index;

@@ -6,6 +6,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **A TV that's in the list both as Cast and as AirPlay is one screen now.** Play
+  asks first when someone is watching there by the other way, "Don't let others
+  take over" counts for both, and what plays is stopped and its place saved
+  before something else starts. "Who can use it" is one setting for the TV: if
+  the two said different things, the stricter one counts.
+- **AirPlay says right away** that it can't play a file or start halfway, before
+  anything else is stopped for it.
+
 ## [0.11.0] - 2026-12-28
 
 A history for each person, two people watching different things at the same

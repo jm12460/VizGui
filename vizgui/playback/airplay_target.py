@@ -40,12 +40,19 @@ class AirPlayTarget(PlaybackTarget):
             return False, 'Select an AirPlay TV in Setup.'
         return True, ''
 
-    def start_guarded(self, path, items, auto_next, resume=0, audio=None, sub=None, *, current):
-        extension = os.path.splitext(path)[1].lower()
-        if extension not in ('.mp4', '.m4v', '.mov', '.mkv'):
+    def refuses(self, path, resume=0, audio=None, sub=None):
+        """Why this can't be sent by AirPlay, or ""."""
+        if os.path.splitext(path)[1].lower() not in ('.mp4', '.m4v', '.mov', '.mkv'):
             return 'AirPlay supports MP4, M4V, MOV and H.264 MKV files.'
         if audio is not None or sub is not None or resume:
             return 'AirPlay track selection, subtitles and resume are not yet supported.'
+        return ''
+
+    def start_guarded(self, path, items, auto_next, resume=0, audio=None, sub=None, *, current):
+        extension = os.path.splitext(path)[1].lower()
+        refused = self.refuses(path, resume, audio, sub)
+        if refused:
+            return refused
         ready = None
         if not current():
             return {'error': 'Playback request superseded'}
