@@ -182,13 +182,12 @@ deferred if they are not worth pursuing.
   Receiver capability APIs are not available to this controller. Next: compare
   same-file startup before/after learning on the Vizio; keep default behavior
   unchanged until measured gains and failure attribution justify enabling it.
-- **Separate playback state from command failures** — Investigate. A failed
-  request may compete with the now-playing display even if another item remains
-  active. Next: reproduce with a fake receiver, then consider a separate result
-  notification if both facts can occur together.
 
 ## Resolved
 
+- **A failed request hid what was still playing** — Fixed for 0.11.1
+  (2026-12-28), with automated tests. What can't be started is said once, and
+  what plays stays shown. Only with nothing playing does the failure stay.
 - **Beta installs weren't offered updates** — Fixed, covered by automated tests;
   not yet seen on a real beta install. A pre-release install (e.g. `0.10.0b1`
   or `0.9.1.dev16`) is now offered any newer final release, including the final

@@ -382,8 +382,12 @@ def test_controls_and_a_refused_file():
     assert vlc.calls == ["pause", ("seek", -30), ("seek", 30), ("seek_to", 300), ("volume", "up")]
     p.transport("next")
     assert p.path == "/media/e02.mkv"
+    said = []
+    p.message.connect(lambda tone, text: said.append((tone, text)))
     p.play("/elsewhere/x.mkv")
-    assert p.request["state"] == "failed" and "not available" in p.request["error"]
+    assert p.path == "/media/e02.mkv" and p.request is None      # that plays on
+    assert [tone for tone, _ in said] == ["error"]
+    assert "x.mkv" in said[0][1] and "not available" in said[0][1]
 
 
 # ── the target menu ───────────────────────────────────────────────────────
@@ -897,13 +901,16 @@ def test_what_plays_is_followed_again_when_the_next_choice_cant_start():
     p.poll()
     steps.drain()
     away(client)
+    said = []
+    p.message.connect(lambda tone, text: said.append((tone, text)))
     p.play("/media/b.mkv")
     steps.drain()
     playing(vlc, "a.mkv", 160)
     p.poll()
     steps.drain()
     assert p.now["path"] == "/media/a.mkv" and p.now["pos"] == 160 and p._timer.isActive()
-    assert p.request["state"] == "failed" and p.request["title"] == "b.mkv"
+    assert p.request is None and [tone for tone, _ in said] == ["error"]     # said once
+    assert said[0][1].startswith("Couldn't start b.mkv: ")
     p.stop()
     steps.drain()
     assert reports(client)[-1] == ("/media/a.mkv", 160) and vlc.calls == ["stop"]
@@ -925,6 +932,7 @@ def test_a_start_that_reaches_vlc_after_the_next_choice_failed_is_followed():
     start.deliver()
     steps.drain()
     assert p.now["path"] == "/media/a.mkv" and p._timer.isActive()
+    assert p.request is None                    # b's failure doesn't stand over it
 
 
 def test_stop_while_the_next_one_loads_stops_what_still_plays():

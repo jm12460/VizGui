@@ -218,9 +218,10 @@ class Rules(logging.Handler):
 
     def picked(self, computer, target):
         asked = self.now
+        own = [c.vlc for c in self.house.computers]      # (what's asked of those is never meant for a TV)
         for ask in self.asks:
             by = ask["who"] and self._slot(ask["who"])
-            if self.now - ask["when"] < 5 and by in (None, self._slot(computer.person)) and not self._did(ask):
+            if ask["screen"] not in own and self.now - ask["when"] < 5 and by in (None, self._slot(computer.person)) and not self._did(ask):
                 ask["screen"] = None                     # may well be meant for this one
         was = computer.vlc if computer.on_own_vlc else None
         touched = self.touched                           # by hand, just before: VizGui can't know yet

@@ -1046,6 +1046,22 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             return False
         if not sub:                          # (only VLC tells "off" from "whatever it shows")
             sub = False if sub is False and self.target == "vlc" else None
+        ok, msg = self.active.available()
+        if ok and callable(getattr(type(self.active), "refuses", None)):
+            msg = self.active.refuses(path, resume, audio, sub)
+            ok = not msg
+        if not ok:
+            msg = msg or f"{self.active_target_name()} can't be used right now"
+            log.warning("cast refused (%s): %s", msg, path)
+            self._message = msg
+        if not ok and self._now_path:
+            # Said once: what it had until now plays (or starts) on, untouched.
+            # (Unless that's what can't be sent again.)
+            if (_request_id or _picked_up) and self._playback_request:
+                self._playback_request.update(state="failed", error=str(msg))
+            self._status(msg)
+            self._changed()
+            return False
         self._forget_receiver()
         targets = config.CFG.get("targets", [])
         target = targets[self.target_index] if 0 <= self.target_index < len(targets) else None
@@ -1059,17 +1075,9 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._note_request(request_id, path, resume, _compatibility, _compatibility_origin, _stuck)
         self._launch_generation += 1
         generation = self._launch_generation
-        ok, msg = self.active.available()
-        if ok and callable(getattr(type(self.active), "refuses", None)):
-            msg = self.active.refuses(path, resume, audio, sub)      # (before anything is stopped for it)
-            ok = not msg
-        if ok or not self._now_path:         # (else what it had until now stays)
-            self._switch_to(path, resume, audio, sub, _picked_up, _stuck, who)
+        self._switch_to(path, resume, audio, sub, _picked_up, _stuck, who)
         if not ok:
-            msg = msg or f"{self.active_target_name()} can't be used right now"
-            log.warning("cast refused (%s): %s", msg, path)
             self._playback_request.update(state="failed", error=str(msg))
-            self._message = msg
             self._changed()
             self._status(msg)
             return False
@@ -1401,7 +1409,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
                 secs = min(secs, max(0, int(length) - 5))    # the TV waits on an empty stream
             log.info("seek %s from %ss to %ss: restarting the converted stream there",
                      "back" if secs < at else "ahead", at, secs)
-            self.cast(self._now_path, secs, audio=self._audio, sub=self._sub)
+            if self.cast(self._now_path, secs, audio=self._audio, sub=self._sub) is False:
+                self._awaiting = None        # it stays where it is
         else:
             self._seeks.asked(self.active_target_name(), f"seek to {secs}s",
                               self.playback_position())
@@ -1655,7 +1664,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         """Current item finished. Auto-advance if the target needs us to, else clear."""
         if self._cast_observer():
             return
-        old_path = self._now_path
+        old_path, refused = self._now_path, None
         # (What a TV says is the length of a stream is only what it has of it.)
         unknown_duration_live_end = (finished and self.now_live and not self.source_duration()
                                      and not self._user_stopped)
@@ -1666,10 +1675,11 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
                and self._now_path and self.active.needs_advance_on_end() else None)
         if nxt:
             log.info("auto-next -> %s", os.path.basename(nxt))
-            self.cast(nxt)
-            if unknown_duration_live_end:
-                history.mark_finished(old_path, self.places.who)
-            return
+            if self.cast(nxt) is not False:
+                if unknown_duration_live_end:
+                    history.mark_finished(old_path, self.places.who)
+                return
+            refused = f"Couldn't go on with {os.path.basename(nxt)}: {self._message}"
         if finished and old_path and not self._user_stopped:
             log.info("finished %s; %s", os.path.basename(old_path),
                      "auto-next is off" if not self.auto_next else
@@ -1694,7 +1704,9 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._media = {"audio": [], "subs": [], "chapters": []}
         self._audio = None
         self._sub = None
-        self._message = None
+        self._message = refused
+        if refused and self._playback_request:           # (it stays to be read: nothing plays now)
+            self._playback_request.update(state="interrupted", error=refused)
         self._changed()
 
     def shutdown(self):

@@ -69,9 +69,13 @@ def _private_runtime_dir(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _private_config_dir(monkeypatch, tmp_path_factory):
-    """config.save_config never writes the real config.json from a test."""
-    from vizgui import config
+    """config.save_config never writes the real config.json from a test, and
+    no test starts with the places, or the screen, that another one saved."""
+    from vizgui import cast_compatibility, config, history
     directory = tmp_path_factory.mktemp("config")
+    monkeypatch.setattr(history, "HISTORY_PATH", str(directory / "history.json"))
+    monkeypatch.setattr(history, "CURRENT_PATH", str(directory / "current_playback.json"))
+    monkeypatch.setattr(cast_compatibility, "COMPATIBILITY_PATH", str(directory / "cast_compatibility.json"))
     monkeypatch.setattr(config, "CONFIG_DIR", str(directory))
     monkeypatch.setattr(config, "CONFIG_PATH", str(directory / "config.json"))
 

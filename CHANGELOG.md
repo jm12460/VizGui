@@ -18,6 +18,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   wait until it plays; until now the TV ignored them, and VizGui could show a
   time the TV wasn't at. A converted video starts again from there at once.
 - **Play pressed twice** starts it once, not over again.
+- **When the next episode can't be played** (the file is empty or still
+  downloading, say), the one that ended is over, and VizGui says which file it
+  was. Until now it stayed on screen as playing, with the same error over and
+  over.
+- **When something can't be started while something else plays**, that's said
+  once, and what plays stays on screen instead of "Playback stopped".
 - **After a restart**, a TV that was behind no longer takes the place of an
   episode that was watched further, or finished, on another screen.
 - **VLC on this PC, when you use VLC itself**: "Continue here" on another screen

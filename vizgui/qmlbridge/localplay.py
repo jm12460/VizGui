@@ -290,16 +290,19 @@ class LocalPlayer(QObject):
 
     def _go_back(self):
         """What was picked never got to VLC (the server was restarting, say),
-        so VLC plays on what it had: that's followed again."""
+        so VLC plays on what it had: that's followed again, and what went wrong
+        is said once instead of standing over what plays."""
         before = self._before.get(self._issued)
         if before is None or self._issued == self._item:
             return
-        self._before = {}
+        failed, self.request, self._before = self.request, None, {}
         for name, value in before.items():
             setattr(self, name, value)
         log.info("VLC on this PC: still on %s", self.title)
         self._timer.start()
         self.poll()
+        if failed and failed.get("state") == "failed":
+            self.message.emit("error", f"Couldn't start {failed['title']}: {failed['error']}")
 
     def _command(self, fn, done=None):
         """Send a command to VLC after those already given, never alongside."""
