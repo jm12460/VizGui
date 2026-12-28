@@ -188,8 +188,8 @@ Appearance), or `viz-gui --ui=classic` for one start.
   the desktop and on the phone page. A TV that's left plays on until you do;
   VLC pauses.
 - **TV remote:** power, input, volume, D-pad, menu/back/home and playback
-  keys, always beside the library (it collapses; click it, and the arrow keys
-  control the TV too). Settings → TVs → **Pair remote** asks what kind of TV it is and
+  keys, always beside the library (it collapses). On the keyboard, Ctrl with
+  the arrows, Enter or Backspace goes through the TV's menus. Settings → TVs → **Pair remote** asks what kind of TV it is and
   walks through pairing: Vizio SmartCast and Google TV / Android TV show a
   code to type (Google TV needs the optional `androidtvremote2` package,
   `python-androidtvremote2` on the AUR); Samsung and LG ask you to choose

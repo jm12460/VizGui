@@ -387,7 +387,7 @@ def test_22_the_tab_key_goes_through_the_remotes_buttons(window):  # noqa: F811
     remote = next(o for o in _items(root) if o.objectName() == "remotePanel" and o.property("visible"))
     up = next(o for o in _items(remote) if o.property("tip") == "Up")
     up.forceActiveFocus(Qt.TabFocusReason); settle()
-    assert root.property("tabbed") and not root.property("remoteHasKeys")
+    assert root.property("tabbed")
     assert hit(Qt.Key_Return) == [("key", {"cmd": "up"})] and hit(Qt.Key_Space) == [("key", {"cmd": "up"})]
     assert hit(Qt.Key_Down) == []
     hit(Qt.Key_Tab)

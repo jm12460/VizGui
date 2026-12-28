@@ -12,23 +12,7 @@ Glass {
     implicitWidth: 300
     implicitHeight: column.implicitHeight + 40
     objectName: "remotePanel"
-    property bool hasKeys: false          // the arrow keys control the TV now (Main.qml says)
-    border.color: hasKeys ? Theme.accentSoft : Theme.panelBorder
     Accessible.name: "TV remote"
-    TapHandler { onTapped: panel.forceActiveFocus() }
-
-    // Arrow keys, Enter and Backspace drive the TV once the panel was clicked.
-    Keys.onPressed: event => {
-        const at = panel.Window.activeFocusItem
-        if (at && at !== panel && at.visualFocus) {       // the Tab key went to one of its buttons
-            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { at.click(); event.accepted = true }
-            return
-        }
-        const map = { [Qt.Key_Up]: "up", [Qt.Key_Down]: "down", [Qt.Key_Left]: "left",
-                      [Qt.Key_Right]: "right", [Qt.Key_Return]: "ok", [Qt.Key_Enter]: "ok",
-                      [Qt.Key_Backspace]: "back" }
-        if (map[event.key] && playback.tvKeys) { playback.sendKey(map[event.key]); event.accepted = true }
-    }
 
     component Key: IconButton {
         property string key
@@ -184,12 +168,11 @@ Glass {
         }
 
         Text { textFormat: Text.PlainText;
-            visible: panel.open
+            visible: panel.open && playback.tvKeys && text !== ""
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            text: panel.hasKeys ? "The arrow keys, Enter and Backspace control the TV now. Esc to stop"
-                                : "Click here, and the arrow keys, Enter and Backspace control the TV"
+            text: keys.remoteHint
             color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12
         }
     }

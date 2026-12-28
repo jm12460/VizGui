@@ -52,9 +52,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   one, or for an episode TMDB has no picture of, it stays a frame of the file.
 
 ### Changed
-- **The arrow keys control the TV's menus only after you click the remote** in
-  the window. Until then they're for the video. Esc, or a click beside it, gives
-  them back.
+- **The TV's menus have keys of their own** in the window: Ctrl with the arrows,
+  Ctrl+Enter for OK and Ctrl+Backspace for back. The arrows alone are always for
+  the video and the volume now, also after a click on the remote.
 - **Phones paired long ago have to pair once more** when you add a second person.
   They share one key with the app on the computer, so VizGui can't tell whose
   they are. The phone says so, and how. Devices with a key of their own stay

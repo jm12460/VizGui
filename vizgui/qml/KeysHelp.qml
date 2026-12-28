@@ -32,40 +32,45 @@ Popup {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
-            GridLayout {
+            RowLayout {
                 id: groups
                 width: parent.width
-                columns: dialog.width >= 560 ? 2 : 1
-                columnSpacing: 32; rowSpacing: 18
+                spacing: 32
                 Repeater {
-                    model: ["Playback", "Volume", "Window"]
+                    model: dialog.width >= 560 ? [["Playback", "Volume"], ["TV menus", "Window"]]
+                                               : [["Playback", "Volume", "TV menus", "Window"]]
                     delegate: ColumnLayout {
-                        id: group
-                        required property string modelData
-                        required property int index
+                        id: side
+                        required property var modelData
                         Layout.alignment: Qt.AlignTop
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
-                        Layout.rowSpan: index === 0 && groups.columns === 2 ? 2 : 1
-                        spacing: 8
-                        Text { textFormat: Text.PlainText; text: group.modelData.toUpperCase(); color: Theme.textDim; font.family: Theme.font
-                               font.pixelSize: 12; font.weight: Font.Bold; font.letterSpacing: 1 }
+                        spacing: 18
                         Repeater {
-                            model: keys.rows.filter(r => r.group === group.modelData && r.key !== "")
-                            delegate: RowLayout {
-                                required property var modelData
+                            model: side.modelData
+                            delegate: ColumnLayout {
+                                id: group
+                                required property string modelData
                                 Layout.fillWidth: true
-                                spacing: 12
-                                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: modelData.title; color: Theme.text; wrapMode: Text.WordWrap
-                                       font.family: Theme.font; font.pixelSize: 14 }
-                                KeyCap { text: modelData.key }
+                                spacing: 8
+                                Text { textFormat: Text.PlainText; text: group.modelData.toUpperCase(); color: Theme.textDim; font.family: Theme.font
+                                       font.pixelSize: 12; font.weight: Font.Bold; font.letterSpacing: 1 }
+                                Repeater {
+                                    model: keys.rows.filter(r => r.group === group.modelData && r.key !== "")
+                                    delegate: RowLayout {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        spacing: 12
+                                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: modelData.title; color: Theme.text; wrapMode: Text.WordWrap
+                                               font.family: Theme.font; font.pixelSize: 14 }
+                                        KeyCap { text: modelData.key }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13
-               text: "Click the remote first, and the arrow keys, Enter and Backspace control the TV instead." }
     }
 }

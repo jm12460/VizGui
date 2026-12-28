@@ -209,23 +209,48 @@ def test_space_presses_the_button_the_tab_key_went_to(window):
     button.forceActiveFocus(Qt.TabFocusReason)
     settle()
     assert root.property("tabbed") and hit(Qt.Key_Space) == [("transport", {"action": "next"})]
+    assert hit(Qt.Key_Return) == hit(Qt.Key_Enter) == [("transport", {"action": "next"})]
     stop = next(o for o in _items(root) if o.property("tip") == "Stop" and o.property("visible"))
     click(root, stop); ui.backend.sent.clear()             # with the mouse: it doesn't get the keys
     assert hit(Qt.Key_Space) == [("transport", {"action": "playpause"})]
 
 
-def test_the_remote_has_the_arrow_keys_once_its_clicked(window):
+def test_the_arrows_are_the_videos_also_after_a_click_on_the_remote(window):
     ui, root, hit = window
     remote = next(o for o in _items(root) if o.objectName() == "remotePanel" and o.property("visible"))
-    assert not root.property("remoteHasKeys")
-    click(root, next(o for o in _items(remote) if o.property("tip") == "Up")); ui.backend.sent.clear()
-    assert root.property("remoteHasKeys") and remote.property("hasKeys")
-    assert hit(Qt.Key_Left) == [("key", {"cmd": "left"})] and hit(Qt.Key_Return) == [("key", {"cmd": "ok"})]
-    assert hit(Qt.Key_Backspace) == [("key", {"cmd": "back"})]
-    assert hit(Qt.Key_N) == [("transport", {"action": "next"})]
-    hit(Qt.Key_Escape)
-    assert not root.property("remoteHasKeys") and root.property("page") == "home"
-    assert hit(Qt.Key_Left)[0][0] == "jump"
+    for what in (next(o for o in _items(remote) if o.property("tip") == "Up"), remote):
+        click(root, what); ui.backend.sent.clear()
+        assert hit(Qt.Key_Left)[0][0] == "jump" and hit(Qt.Key_Down) == [("key", {"cmd": "voldown"})]
+        assert hit(Qt.Key_Space) == [("transport", {"action": "playpause"})]
+
+
+@pytest.mark.parametrize("key,cmd", [
+    (Qt.Key_Up, "up"), (Qt.Key_Down, "down"), (Qt.Key_Left, "left"), (Qt.Key_Right, "right"),
+    (Qt.Key_Return, "ok"), (Qt.Key_Enter, "ok"), (Qt.Key_Backspace, "back")])
+def test_the_tvs_menus_have_keys_of_their_own(window, key, cmd):
+    ui, root, hit = window
+    assert hit(key, Qt.ControlModifier) == [("key", {"cmd": cmd})]
+    hit(Qt.Key_F, Qt.ControlModifier)
+    field = next(o for o in _items(root) if o.property("cursorPosition") is not None and o.property("visible"))
+    field.forceActiveFocus(); settle()
+    assert root.property("typing") and hit(key, Qt.ControlModifier) == []      # there it's the text field's
+
+
+def test_without_a_paired_remote_those_keys_say_so(window):
+    ui, root, hit = window
+    said = []
+    ui.status.toast.connect(lambda tone, text: said.append(text))
+    ui.backend._set_status(dict(ui.backend.status, tv="", tv_keys=False))
+    assert hit(Qt.Key_Up, Qt.ControlModifier) == [] and len(said) == 1 and "paired" in said[0]
+
+
+def test_the_remote_says_which_keys_unless_theyre_changed(model):
+    assert "Ctrl" in model.remoteHint
+    press(model, "tv_ok", Qt.Key_J, Qt.ControlModifier)
+    assert model.remoteHint == ""
+    press(model, "tv_ok", Qt.Key_Return, Qt.ControlModifier)     # with Ctrl it can be chosen
+    assert model.remoteHint and not model.anyChanged
+    assert next(r["key"] for r in model.rows if r["id"] == "tv_ok") == "Ctrl+Enter"
 
 
 def test_escape_goes_back_and_leaves_full_screen(window):

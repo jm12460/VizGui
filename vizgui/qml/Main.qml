@@ -42,7 +42,7 @@ ApplicationWindow {
     HoverHandler { cursorShape: Qt.ArrowCursor }
 
     // The keys (qmlbridge/keybinds.py). One that writes or moves isn't ours
-    // while someone types, a menu is open or the TV remote has the arrow keys.
+    // while someone types or a menu is open.
     readonly property bool typing: activeFocusItem !== null && activeFocusItem.cursorPosition !== undefined
     // (Every popup but the remote's takes the focus; a tooltip doesn't.)
     readonly property bool menuOpen: {
@@ -50,17 +50,12 @@ ApplicationWindow {
         return false
     }
     readonly property bool tabbed: activeFocusItem !== null && activeFocusItem.visualFocus === true
-    // Once it was clicked. With the Tab key each of its buttons is a button.
-    readonly property bool remoteHasKeys: {
-        for (let i = tabbed ? null : activeFocusItem; i; i = i.parent) if (i.objectName === "remotePanel") return playback.tvKeys
-        return false
-    }
     function listens(key) {
         if (keys.capturing || appState.firstRun) return false
-        if (key.id === "leave" && !typing && !remoteHasKeys && page === "home" && visibility !== Window.FullScreen) return false
+        if (key.id === "leave" && !typing && page === "home" && visibility !== Window.FullScreen) return false
         if (key.sequence === "Esc") return !menuOpen
         if (key.bare && typing) return false
-        return !(key.moving && (menuOpen || tabbed || remoteHasKeys))
+        return !(key.moving && (menuOpen || tabbed))
     }
     property int sizeBefore: Window.AutomaticVisibility
     function fullScreen(on) {
@@ -83,13 +78,17 @@ ApplicationWindow {
         case "back_far": playback.nudge(-60); break
         case "forward_far": playback.nudge(60); break
         case "volup": case "voldown": case "mute": if (playback.volumeKeys) playback.sendKey(action); break
+        case "tv_up": case "tv_down": case "tv_left": case "tv_right": case "tv_ok": case "tv_back":
+            if (playback.tvKeys) playback.sendKey(action.slice(3))
+            else statusFeed.toast("info", "These keys need a paired TV remote (Settings → TVs)")
+            break
         case "subtitles": choose(playback.subtitleTracks, action, "No subtitles to choose here"); break
         case "audio": choose(playback.audioTracks, action, "There's only one audio track"); break
         case "screen": topBar.chooseScreen(); break
         case "search": case "files": case "settings": go(action); break
         case "fullscreen": fullScreen(visibility !== Window.FullScreen); break
         case "leave":
-            if (typing || remoteHasKeys) backdrop.forceActiveFocus()
+            if (typing) backdrop.forceActiveFocus()
             else if (visibility === Window.FullScreen) fullScreen(false)
             else back()
             break
@@ -106,10 +105,17 @@ ApplicationWindow {
             onActivated: window.press(modelData.id)
         }
     }
-    // With another key for Back, Esc still gives the keys back from a text field or the remote.
+    // Enter presses the button the Tab key went to. Qt does that itself on some
+    // desktops, but not on Windows.
+    Shortcut {
+        sequences: ["Return", "Enter"]
+        enabled: window.tabbed && !keys.capturing && !window.menuOpen && window.activeFocusItem instanceof AbstractButton
+        onActivated: window.activeFocusItem.click()
+    }
+    // With another key for Back, Esc still leaves a text field.
     Shortcut {
         sequence: "Esc"
-        enabled: keys.backMoved && !keys.capturing && !window.menuOpen && (window.typing || window.remoteHasKeys)
+        enabled: keys.backMoved && !keys.capturing && !window.menuOpen && window.typing
         onActivated: backdrop.forceActiveFocus()
     }
     KeysHelp { id: keysHelp; onChange: { window.go("settings"); settingsPage.showKeys() } }
@@ -211,7 +217,7 @@ ApplicationWindow {
                     id: rail
                     width: parent.width
                     spacing: 16
-                    RemotePanel { Layout.fillWidth: true; hasKeys: window.remoteHasKeys }
+                    RemotePanel { Layout.fillWidth: true }
                     StatusCard { Layout.fillWidth: true; onOpenHistory: historyPopup.open() }
                     UpNextCard { Layout.fillWidth: true; items: window.page === "nowplaying" ? [] : window.upNext }
                 }
@@ -247,7 +253,7 @@ ApplicationWindow {
         y: window.height - height - (window.page === "nowplaying" ? 310 : 160)
         padding: 0
         background: Item {}
-        RemotePanel { width: 300; hasKeys: window.remoteHasKeys }
+        RemotePanel { width: 300 }
     }
 
     ResumeDialog {}

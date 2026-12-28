@@ -18,7 +18,7 @@ class Action:
     also: tuple = ()          # keys that do it too, and stay as they are
 
 
-PLAYBACK, VOLUME, WINDOW = "Playback", "Volume", "Window"
+PLAYBACK, VOLUME, TV, WINDOW = "Playback", "Volume", "TV menus", "Window"
 ACTIONS = (
     Action("play", "Play or pause", PLAYBACK, "Space",
            also=("Media Play", "Media Pause", "Toggle Media Play/Pause")),
@@ -34,6 +34,14 @@ ACTIONS = (
     Action("volup", "Volume up", VOLUME, "Up", repeat=True),
     Action("voldown", "Volume down", VOLUME, "Down", repeat=True),
     Action("mute", "Mute", VOLUME, "M"),
+    # The TV's own menus, as with its remote. Never the plain arrows: those are
+    # always the video's, whatever was clicked last.
+    Action("tv_up", "Up on the TV", TV, "Ctrl+Up", repeat=True),
+    Action("tv_down", "Down on the TV", TV, "Ctrl+Down", repeat=True),
+    Action("tv_left", "Left on the TV", TV, "Ctrl+Left", repeat=True),
+    Action("tv_right", "Right on the TV", TV, "Ctrl+Right", repeat=True),
+    Action("tv_ok", "OK on the TV", TV, "Ctrl+Return", also=("Ctrl+Enter",)),
+    Action("tv_back", "Back on the TV", TV, "Ctrl+Backspace"),
     Action("screen", "Choose where to play", WINDOW, "T"),
     Action("search", "Search", WINDOW, "Ctrl+F"),
     Action("files", "Files", WINDOW, "Ctrl+O"),
@@ -50,7 +58,9 @@ NEEDED = {Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Return, Qt.Key_Enter}
 # What a button, a menu or a list in the window uses itself.
 MOVING = {Qt.Key_Space, Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Escape, Qt.Key_Home,
           Qt.Key_End, Qt.Key_PageUp, Qt.Key_PageDown, Qt.Key_Backspace}
-ARROWS = {"Left": "←", "Right": "→", "Up": "↑", "Down": "↓"}
+# These move or delete by the word in a text field when Ctrl is held.
+EDITING = MOVING | {Qt.Key_Delete, Qt.Key_Return, Qt.Key_Enter}
+NAMES = {"Left": "←", "Right": "→", "Up": "↑", "Down": "↓", "Return": "Enter"}
 
 
 def _combination(sequence):
@@ -65,7 +75,8 @@ def _with_ctrl(sequence):
 def is_bare(sequence):
     """One that writes or moves in a text field: not while someone types there."""
     key = _combination(sequence).key()
-    return not _with_ctrl(sequence) and not (Qt.Key_F1 <= key <= Qt.Key_F35) and "Media" not in sequence
+    return key in EDITING or (not _with_ctrl(sequence) and not Qt.Key_F1 <= key <= Qt.Key_F35
+                              and "Media" not in sequence)
 
 
 def is_moving(sequence):
@@ -78,7 +89,7 @@ def shown(sequence):
         return ""
     text = QKeySequence(sequence, QKeySequence.PortableText).toString(QKeySequence.NativeText)
     before, plus, last = text.rpartition("+") if not text.endswith("+") else ("", "", text)
-    return before + plus + ARROWS.get(last, last)
+    return before + plus + NAMES.get(last, last)
 
 
 def pressed(key, modifiers, text=""):
@@ -153,6 +164,13 @@ class KeybindsModel(QObject):
     anyChanged = Property(bool, lambda self: bool(self._own), notify=changed)
     said = Property(str, lambda self: self._said, notify=changed)
 
+    def _remote_hint(self):
+        keys = self.keys()
+        if any(keys[a.id] != a.key for a in ACTIONS if a.group == TV):
+            return ""                            # (the list has them)
+        return "On the keyboard: Ctrl with the arrows, Enter or Backspace"
+    remoteHint = Property(str, _remote_hint, notify=changed)
+
     @Slot(str)
     def capture(self, action):
         """The next key is for this one."""
@@ -182,7 +200,7 @@ class KeybindsModel(QObject):
             return                               # Ctrl or Shift: the key itself is still to come
         if sequence is None:
             return self._say("VizGui can't use that key")
-        if key in NEEDED:
+        if key in NEEDED and not _with_ctrl(sequence):
             return self._say("Tab and Enter are for moving around the window")
         self._own = self._stored()
         others = [a for a in ACTIONS if a.id != action.id and self.keys()[a.id] == sequence]
