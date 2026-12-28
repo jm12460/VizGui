@@ -102,8 +102,9 @@ class InUseModel(QObject):
         return sorted(found, key=lambda t: not t["free"])
 
     asking = Property(bool, lambda self: self._asked is not None, notify=changed)
-    title = Property(str, lambda self: "" if self._asked is None else "{} is watching on {}".format(
+    title = Property(str, lambda self: "" if self._asked is None else "{} {} on {}".format(
         name_of(self._status, self._asked["screen"].get("who")),
+        "left something paused" if self._asked["screen"].get("left") else "is watching",
         screen_name(self._status, self._asked["screen"].get("i", -1))), notify=changed)
     text = Property(str, _text, notify=changed)
     others = Property("QVariantList", _others, notify=changed)

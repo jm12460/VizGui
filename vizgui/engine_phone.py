@@ -175,26 +175,42 @@ class PhoneCommands:
     KEEP_S = 30 * 60         # "Don't let others take over" counts until it's been paused this long
 
     def _in_the_way(self, who):
-        """What someone else is watching here, or None."""
-        theirs = self._now_path and self.places.who != who and profiles.known(self.places.who)
-        return self._on_screen() if theirs else None
+        """What someone else is watching here, or has left paused in VLC when
+        they went to another screen (``left``), or None."""
+        if self._now_path:
+            theirs = self.places.who != who and profiles.known(self.places.who)
+            return self._on_screen() if theirs else None
+        parked = self._parked if self.target == "vlc" else None
+        if parked is None or not parked["there"]:
+            return None
+        writer, path = parked["writer"], parked["path"]
+        them = places.whose(writer)
+        if (them == who or not profiles.known(them)
+                or self.places.owner(path, them) not in (None, writer)):     # watched on elsewhere
+            return None
+        paused_s = parked["shown"]["paused_s"] + int(time.monotonic() - parked["since"])
+        return {**parked["shown"], "i": self.target_index, "pos": parked["pos"], "state": "PAUSED",
+                "paused_s": paused_s, "protected": False, "left": True}
 
     def _play_for(self, who, p):
         """Play, asked for by ``who``. Where someone else is watching it's
         refused, with what they watch, until it's asked for as a take-over:
-        then their place is saved, and they're told (``taken`` in the status)."""
+        then their place is saved, and they're told (``taken`` in the status),
+        unless they had left it there for another screen."""
         found, taken = self._in_the_way(who), self._common.taken
         screen = self.active_target_name()
         if found and (found["protected"] or p.get("take_over") is not True):
             log.info("play refused: someone else is watching on %s", screen)
             return {"ok": False, "reason": "in_use", "screen": found,
                     **{k: p.get(k) for k in ("path", "resume", "move_from")},
-                    "error": f"{profiles.person(found['who'])['name']} is watching {found['name']} "
-                             f"on {screen}. Pick another screen."}
+                    "error": f"{profiles.person(found['who'])['name']} "
+                             + (f"left {found['name']} paused on" if found.get("left")
+                                else f"is watching {found['name']} on")
+                             + f" {screen}. Pick another screen."}
         answer = self._play(who, p)
         if answer.get("ok"):
             taken.pop(who, None)
-            if found:
+            if found and not found.get("left"):
                 log.info("taken over at %ss: %s", found["pos"], screen)
                 taken[found["who"]] = {"id": secrets.token_hex(8), "by": who, "on": screen,
                                        **{k: found[k] for k in ("i", "path", "title", "name", "pos")}}

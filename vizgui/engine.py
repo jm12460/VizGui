@@ -483,7 +483,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             self._parked = dict(self._ended_at(self.playback_position()),
                                 by=self._started_by, turn=self._played_since(self.places.writer),
                                 hidden=False,
-                                opening=self._awaiting is not None)
+                                opening=self._awaiting is not None,
+                                there=True, shown=self._on_screen(), since=time.monotonic())
 
     def _played_since(self, writer):
         """A number that's another one once something else has played (for an
@@ -1004,8 +1005,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         items = media.folder_queue(path) if (self.auto_next and os.sep in path) else [path]
         log.info("Cast playback request started request=%s attempt=%s monotonic=%.6f",
                  request_id, self._attempt_number, self._request_started_at or time.monotonic())
-        log.info("CAST requested request=%s attempt=%s: %s -> %s",
-                 request_id, self._attempt_number, path, self.active.name)
+        log.info("CAST requested request=%s attempt=%s from %ss: %s -> %s",
+                 request_id, self._attempt_number, int(resume or 0), path, self.active.name)
         launch = _Launch(path, items, resume, audio, sub, compatibility=_compatibility,
                          force_original=_force_original, stuck=_stuck, request_id=request_id,
                          generation=generation, active=self.active, kind=self.target,
@@ -1543,6 +1544,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         if self._cast_observer():
             self._observed(st)
             return
+        if self._parked is not None and self.target == "vlc" and not st.get("busy"):
+            self._parked["there"] = not st.get("idle")       # or stopped or closed by hand
         if st.get("idle"):
             self._went_idle(st, gone)
             return
@@ -1801,6 +1804,9 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             # apart yet. Taken for ours, the old one made the new one look like
             # another sender's (a desktop polls while a start is under way).
             return True
+        if (self.target == "vlc" and self._casting and st.get("path")
+                and not _same_file(st["path"], self._now_path)):
+            return True                  # what VLC had until this start: it didn't move on to it
         if self.target == "cast":
             theirs = self._other_sender(st)
             if theirs:

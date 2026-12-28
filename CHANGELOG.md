@@ -18,7 +18,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   screen, when VizGui runs as a server. Everyone has their own screen picked, on
   all their devices, and the screen list says who's watching what where. Play on
   a screen someone else is using asks first: pick another screen, or take over.
-  Taking over saves their place, and they're told and can go on elsewhere. If
+  Taking over saves their place, and they're told and can go on elsewhere. It
+  also asks before replacing what someone left paused in the server's VLC. If
   you'd rather not be taken over, turn on "Don't let others take over" under
   Settings → People: it counts until your video has been paused for more than
   30 minutes.
@@ -37,6 +38,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   they're next shown. If TMDB has nothing or doesn't answer, the old one stays.
 - **Play after Stop started from the beginning** in the server's VLC, and saved
   that over your place, if the server had restarted while VLC was paused.
+- **Playing something in VLC** could save an old place over a newer one, in the
+  video VLC had until then.
 - **When the server refuses something**, a connected app now says why, instead
   of "HTTP Error 409".
 - **A TV that was still starting** something when you picked another screen had

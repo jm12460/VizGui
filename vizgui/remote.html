@@ -611,7 +611,7 @@ function takenHere(){const t=LAST.taken;if(!t)return;takenSeen=t.id;$('taken').c
 function takenOk(){takenSeen=(LAST.taken||{}).id;$('taken').classList.remove('on');cmd({kind:'taken_ok'});}
 function showInUse(d){const s=d.screen||{};inUse={i:s.i,play:{kind:'cast',path:d.path,resume:d.resume|0}};
  if(d.move_from!==undefined&&d.move_from!==null)inUse.play.move_from=d.move_from;
- $('inuse-head').textContent=personName(s.who)+' is watching on '+screenName(s.i);
+ $('inuse-head').textContent=personName(s.who)+(s.left?' left something paused on ':' is watching on ')+screenName(s.i);
  $('inuse-text').textContent=[s.name||s.title||'',progressText(s)].filter(Boolean).join(' \u00b7 ')+'. '+
   (s.protected?personName(s.who)+" doesn't want others to take over.":'If you take over, their place is saved.');
  $('inuse-over').style.display=s.protected?'none':'';$('inuse-list').replaceChildren();

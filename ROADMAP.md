@@ -101,7 +101,13 @@ can change with what testers find. The phases further down keep the detail.
   screen, done (`screens.py`): a TV that isn't picked is still followed, with
   its place, next episode and recovery after a restart; (3) everyone picks a screen of their own, the same one on
   all their devices, and a screen that's in use asks first, done: on the server,
-  the phone page and the app; (4) two people on two real screens.
+  the phone page and the app; (4) two people on two real screens: tried
+  2026-12-28 with a Vizio TV and the server's VLC, and all of it worked, but
+  what someone had left paused in VLC was replaced without asking. It asks too
+  now; to be tried once more.
+  Asked for 2026-12-28, before others at home use it: someone's own computer
+  isn't a screen for everyone, as a TV is. Who can play on each screen, and
+  whose each paired phone and computer is; to be agreed on.
   Then playing on another computer's VLC, picked by its name (rules in
   BACKLOG.md).
 - **0.12, first use and keyboard.** First-run setup, every main action

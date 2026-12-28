@@ -411,9 +411,69 @@ def test_a_look_at_someones_vlc_doesnt_pause_it(episodes):
     assert not s.told("pause")
     s.do("target", index=1, who="main")
     assert s.told("pause")
-    s.do("target", index=2, who="b0b")                       # she left it: it's free
+    s.do("target", index=2, who="b0b")                       # she left it: it's not shown
     s.poll()
     assert s.status("b0b")["now"]["path"] == "" and not s.status("b0b")["screens"]
+
+
+@pytest.fixture
+def ann_left_vlc(episodes):
+    """Ann was at 5:00 in the server's VLC, and picked the Den TV; Bob picks VLC."""
+    s = Server()
+    s.play(2, episodes[0], who="main")
+    s.server_vlc.plays(episodes[0], 300)
+    s.poll()
+    s.do("target", index=0, who="main")
+    s.server_vlc.plays(episodes[0], 300, "PAUSED")
+    s.poll()
+    s.do("target", index=2, who="b0b")
+    s.poll()
+    s.said.clear()
+    return s
+
+
+def test_what_someone_left_paused_in_vlc_asks_too(ann_left_vlc, episodes):
+    s = ann_left_vlc
+    answer = s.do("cast", path=episodes[2], who="b0b")
+    found = answer["screen"]
+    assert (answer["ok"], answer["reason"], found["left"], found["protected"]) == (False, "in_use", True, False)
+    assert (found["i"], found["who"], found["path"], found["pos"], found["dur"], found["state"]) == (
+        2, "main", episodes[0], 300, 1300, "PAUSED")
+    assert "Ann left" in answer["error"] and not s.told("start")
+    assert s.do("cast", path=episodes[2], who="b0b", take_over=True)["ok"]
+    assert ("VLC", "start", "Show S01E03.mkv", 0) in s.said and place(episodes[0]) == 300
+    assert s.status()["taken"] is None                       # she had gone elsewhere herself
+
+
+def test_what_someone_left_in_vlc_says_how_long_its_been_paused_and_is_never_kept(ann_left_vlc, episodes):
+    s = ann_left_vlc
+    s.do("profile_edit", id="main", no_takeover=True)
+    s.do("target", index=2)                                  # she looks in, and leaves again
+    s.poll()
+    s.do("target", index=0)
+    s.poll()
+    s.screens.on(2)._parked["since"] -= 720
+    found = s.do("cast", path=episodes[2], who="b0b")["screen"]
+    assert 720 <= found["paused_s"] < 730 and not found["protected"]     # one screen each
+
+
+def test_what_was_left_in_vlc_doesnt_ask_once_its_watched_elsewhere(ann_left_vlc, episodes):
+    s = ann_left_vlc
+    s.do("cast", path=episodes[0], resume=300)               # Ann goes on with it on the Den TV
+    s.tv(0).plays(episodes[0], 400)
+    s.poll()
+    assert s.do("cast", path=episodes[2], who="b0b")["ok"]
+
+
+def test_ones_own_video_left_in_vlc_or_a_closed_vlc_doesnt_ask(ann_left_vlc, episodes):
+    s = ann_left_vlc
+    s.server_vlc.says = {"idle": True, "busy": False}        # closed by hand
+    s.poll()
+    assert s.do("cast", path=episodes[3], who="b0b")["ok"]
+    s = Server()
+    s.play(2, episodes[0], who="b0b")
+    s.do("target", index=0, who="b0b")
+    s.do("target", index=2, who="b0b")
     assert s.do("cast", path=episodes[2], who="b0b")["ok"]
 
 
@@ -550,6 +610,18 @@ def test_vlc_opened_as_it_was_left_is_paused_too(episodes, monkeypatch):
     s.do("target", index=0, settle=False)
     s.do("target", index=2)                      # back before it was: it plays on
     assert opened == [s.server_vlc]
+
+
+def test_an_answer_about_what_vlc_had_until_this_start_isnt_taken_for_moving_on(episodes):
+    s = Server()
+    s.play(2, episodes[0])
+    s.server_vlc.plays(episodes[0], 250)
+    s.poll()
+    vlc = s.screens.on(2)
+    vlc.places.record(episodes[0], 688, 1300, "A", "player:x:1")     # further on another computer since
+    s.do("cast", path=episodes[2], resume=100, settle=False)
+    vlc._poll_done(dict(s.server_vlc.says))
+    assert vlc._now_path == episodes[2] and place(episodes[0]) == 688
 
 
 def test_vlc_played_on_by_hand_is_followed_again(episodes):

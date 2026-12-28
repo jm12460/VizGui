@@ -76,6 +76,14 @@ def test_the_window_asks_and_plays_on_another_screen(bobs):
     assert not dialog.property("visible")
 
 
+def test_the_window_says_that_they_left_it_paused(bobs):
+    made, _ = bobs
+    made.backend.refused.emit({**REFUSED, "screen": {**ANNS, "state": "PAUSED", "paused_s": 60, "left": True}})
+    assert made.in_use.title == "Ann left something paused on Den TV" and made.in_use.canTakeOver
+    assert made.in_use.text == ("Show A · S1 E1 · paused 1 min ago, 17 min left. "
+                                "If you take over, their place is saved.")
+
+
 def test_the_window_takes_over(bobs):
     made, root = bobs
     made.backend.refused.emit({**REFUSED, "move_from": 1})
@@ -177,6 +185,16 @@ assert.equal(h.$('inuse-text').textContent,'Show A \\u00b7 17 min left. If you t
 h.run('listScreens()'); find(h.$('inuse-list'),'Loft TV').click(); await h.advance(50);
 assert.deepEqual(cmds().slice(1),[{kind:'target',index:2},{kind:'cast',path:'/m/c.mkv',resume:90}]);
 assert.equal(h.shown('inuse'),false);
+""")
+
+
+def test_the_phone_says_that_they_left_it_paused():
+    bobs_phone("""
+await refuse({screen:Object.assign({},ANNS,{state:'PAUSED',paused_s:60,left:true})});
+assert.equal(h.$('inuse-head').textContent,'Ann left something paused on Den TV');
+assert.equal(h.$('inuse-text').textContent,'Show A \\u00b7 paused 1 min ago, 17 min left. If you take over, their place is saved.');
+h.run('takeOver()'); await h.advance(50);
+assert.deepEqual(cmds(),[{kind:'cast',path:'/m/c.mkv',resume:90,take_over:true}]);
 """)
 
 

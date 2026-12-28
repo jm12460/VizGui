@@ -34,7 +34,10 @@ deferred if they are not worth pursuing.
   the server had an engine for each screen; about 2 in 100). 60036 and 67052
   (the app on Windows: VLC plays on after Stop), 61015, 61026, 61030, 61077,
   66017 (a TV or VLC stopped by hand just before Play), 66050, 67041, 67047,
-  70057, 71027, 73049.
+  70057, 71027, 73049; 82078 and 83036 (Windows app: "Continue here" after a
+  restart goes on from the last place it knew, not where the TV has got to),
+  82141 (no next episode on a computer's own VLC), 81059, 81151, 81156 and
+  82072 (Stop right after Play misses VLC), and to look into: 84005, 84019, 84094, 85017.
 - **Subtitles "Off" doesn't stick in the server's own VLC** — Open (found
   2026-12-27 while adding the choice to "VLC on this PC"). VLC shows a video's
   default subtitles by itself, and VizGui's Off then changes nothing: it
