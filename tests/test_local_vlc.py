@@ -36,7 +36,7 @@ def sync(fn, done):
 def test_progress_is_recorded_only_for_files_in_a_source(monkeypatch):
     e = E.Engine(run_async=E.run_sync)
     recorded = []
-    monkeypatch.setattr(E.history, "record", lambda *a: recorded.append(a))
+    monkeypatch.setattr(E.history, "record", lambda *a, who: recorded.append(a))
     patch_engine(monkeypatch, "web_path_ok", lambda p: p.startswith("/media/"))
     assert e.web_do("progress", {"path": "/media/a.mkv", "pos": 600, "dur": 1300,
                                  "title": "a.mkv"}) == {"ok": True}
@@ -235,7 +235,7 @@ def test_plays_a_server_file_through_the_relay_and_reports_progress():
     p.poll()
     assert p.now["title"] == "e01.mkv" and p.now["state"] == "PLAYING" and p.request is None
     assert ("progress", {"path": "/media/e01.mkv", "pos": 130, "dur": 1300, "title": "e01.mkv",
-                         "playing": True}) in client.commands
+                         "playing": True, "who": "main"}) in client.commands
     reports = len(client.commands)
     now[0] += 5
     p.poll()
@@ -258,7 +258,7 @@ def test_a_finished_episode_is_recorded_and_the_next_one_plays():
     vlc.state = {"idle": True, "busy": False}
     p.poll()
     assert ("progress", {"path": "/media/e01.mkv", "pos": 1300, "dur": 1300, "title": "e01.mkv",
-                         "playing": False}) in client.commands
+                         "playing": False, "who": "main"}) in client.commands
     assert ("neighbor", {"path": "/media/e01.mkv", "step": 1}) in client.commands
     assert p.path == "/media/e02.mkv" and len(vlc.started) == 2
 
@@ -272,7 +272,7 @@ def test_stopped_early_keeps_the_place_and_doesnt_skip_ahead():
     vlc.state = {"idle": True, "busy": False}
     p.poll()
     assert client.commands[-1] == ("progress", {"path": "/media/e01.mkv", "pos": 400, "dur": 1300,
-                                                "title": "e01.mkv", "playing": False})
+                                                "title": "e01.mkv", "playing": False, "who": "main"})
     assert not any(k == "neighbor" for k, _ in client.commands)
 
 
@@ -384,7 +384,7 @@ def test_picking_vlc_here_plays_here_and_the_rest_still_reaches_the_server():
 
 def test_server_status_shows_a_desktop_playing_from_it(monkeypatch):
     e = E.Engine(run_async=E.run_sync)
-    monkeypatch.setattr(E.history, "record", lambda *a: None)
+    monkeypatch.setattr(E.history, "record", lambda *a, who: None)
     patch_engine(monkeypatch, "web_path_ok", lambda p: p.startswith("/media/"))
     clock = [100.0]
     monkeypatch.setattr(E.time, "monotonic", lambda: clock[0])
@@ -448,7 +448,8 @@ def test_picking_another_target_pauses_vlc_on_this_pc():
     b.command("target", index=0)                            # the TV
     assert "pause_only" in local._vlc.calls
     assert local._client.commands[-1] == ("progress", {"path": "/media/e04.mkv", "pos": 820,
-                                                       "dur": 3466, "title": "e04.mkv", "playing": False})
+                                                       "dur": 3466, "title": "e04.mkv",
+                                                       "playing": False, "who": "main"})
 
 
 def test_picking_another_target_pauses_the_servers_vlc(monkeypatch):
@@ -836,7 +837,7 @@ def test_picking_vlc_here_again_refreshes_it():
 def server(monkeypatch):
     e = E.Engine(run_async=E.run_sync)
     recorded = []
-    monkeypatch.setattr(E.history, "record", lambda *a: recorded.append(a))
+    monkeypatch.setattr(E.history, "record", lambda *a, who: recorded.append(a))
     patch_engine(monkeypatch, "web_path_ok", lambda p: p.startswith("/media/"))
     clock = [100.0]
     monkeypatch.setattr(E.time, "monotonic", lambda: clock[0])

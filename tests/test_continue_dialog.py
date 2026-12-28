@@ -8,6 +8,11 @@ from PySide6.QtWidgets import QApplication, QDialog, QMainWindow, QListWidget, Q
 from vizgui.ui import mainwindow as module
 
 
+def whose(connected):
+    """Who it's for: said here, but by the connection to a server."""
+    return {} if connected else {"who": "main"}
+
+
 @pytest.fixture
 def window(monkeypatch):
     app = QApplication.instance() or QApplication([])
@@ -20,7 +25,7 @@ def window(monkeypatch):
     win.remote_controller = Mock()
     win._status = Mock()
     entries = [{"path": "/media/movie.mp4", "title": "Movie", "pos": 42, "dur": 100}]
-    monkeypatch.setattr(module.history, "watch_recent", lambda: entries)
+    monkeypatch.setattr(module.history, "watch_recent", lambda who: entries)
     monkeypatch.setattr(module.history, "forget", Mock())
     monkeypatch.setattr(QDialog, "exec", lambda self: pytest.fail("modal dialog opened"))
     pending = []
@@ -55,7 +60,7 @@ def test_continue_is_nonmodal_reusable_and_resumes(window, connected):
     button(dialog, "Play / Resume").click()
     assert win._continue_dialog is None
     owner = win.remote_controller if connected else win.engine
-    owner.cast.assert_called_once_with("/media/movie.mp4", 42)
+    owner.cast.assert_called_once_with("/media/movie.mp4", 42, **whose(connected))
     other = win.engine if connected else win.remote_controller
     other.cast.assert_not_called()
     win.show_continue()
@@ -92,7 +97,7 @@ def test_finished_item_replays_from_start(window, connected):
     listing.setCurrentRow(0)
     button(dialog, "Play / Resume").click()
     owner = win.remote_controller if connected else win.engine
-    owner.cast.assert_called_once_with("/media/movie.mp4", 0)
+    owner.cast.assert_called_once_with("/media/movie.mp4", 0, **whose(connected))
 
 
 @pytest.mark.parametrize("connected", [False, True])
@@ -111,7 +116,7 @@ def test_forget_uses_correct_history_and_close_does_not_stop_playback(window, co
         win.remote_controller.forget.assert_called_once_with("/media/movie.mp4")
         module.history.forget.assert_not_called()
     else:
-        module.history.forget.assert_called_once_with("/media/movie.mp4")
+        module.history.forget.assert_called_once_with("/media/movie.mp4", "main")
         win.remote_controller.forget.assert_not_called()
     dialog.reject()
     assert win._continue_dialog is None
@@ -138,7 +143,7 @@ def test_resume_prompt_waits_for_explicit_choice(window, monkeypatch, connected,
     from PySide6.QtWidgets import QMessageBox
     win, _, entries, pending = window
     win.connected_mode = connected
-    monkeypatch.setattr(module.history, "resume_pos", lambda path: 42)
+    monkeypatch.setattr(module.history, "resume_pos", lambda path, who: 42)
     win._play("/media/movie.mp4")
     if connected:
         pending.pop()({"ok": True, "items": entries})
@@ -155,7 +160,8 @@ def test_resume_prompt_waits_for_explicit_choice(window, monkeypatch, connected,
     if answer in ("Cancel", "close"):
         owner.cast.assert_not_called()
     else:
-        owner.cast.assert_called_once_with("/media/movie.mp4", 42 if answer == "Resume" else 0)
+        owner.cast.assert_called_once_with("/media/movie.mp4", 42 if answer == "Resume" else 0,
+                                           **whose(connected))
 
 
 @pytest.mark.parametrize("connected", [False, True])

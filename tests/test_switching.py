@@ -290,7 +290,7 @@ def test_taking_over_from_a_tv_that_never_answers(monkeypatch):
 def test_what_plays_now_is_apart_from_the_history(monkeypatch):
     items = [{"path": "/m/a.mkv", "pos": 400, "playing": True}, {"path": "/m/b.mkv", "pos": 50}]
     monkeypatch.setattr(webremote, "web_path_ok", lambda p: True)
-    httpd = webremote.start_web_server(SimpleNamespace(web_history=lambda: items), 0)
+    httpd = webremote.start_web_server(SimpleNamespace(web_history=lambda who: items), 0)
     try:
         handler = httpd.RequestHandlerClass
         monkeypatch.setattr(handler, "_authed", lambda self, *a: True)

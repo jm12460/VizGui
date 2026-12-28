@@ -13,6 +13,7 @@ from .. import config
 from .. import platforms
 from .. import health
 from .. import history
+from .. import profiles
 from .. import server_handoff
 from ..config import load_config
 from ..paths import VIDEO_GLOBS, log
@@ -1052,7 +1053,7 @@ class MainWindow(QMainWindow):
         if self.connected_mode:
             self.remote_controller.cast(path, resume)
         else:
-            self.engine.cast(path, resume)
+            self.engine.cast(path, resume, who=profiles.mine())
         QTimer.singleShot(4000, self._refresh_library_progress)
 
     def _play(self, path):
@@ -1060,11 +1061,12 @@ class MainWindow(QMainWindow):
         if self.connected_mode:
             self._remote_play(path)
             return
-        resume = history.resume_pos(path)
+        resume = history.resume_pos(path, profiles.mine())
         if resume > 0:
-            self._offer_resume(path, resume, self.engine.cast)
+            self._offer_resume(path, resume, lambda path, at: self.engine.cast(
+                path, at, who=profiles.mine()))
         else:
-            self.engine.cast(path, 0)
+            self.engine.cast(path, 0, who=profiles.mine())
 
     def _offer_resume(self, path, position, cast):
         box = QMessageBox(self)
@@ -1347,7 +1349,7 @@ class MainWindow(QMainWindow):
             self._status("Continue Watching changes are managed by the VizGui server")
             return
         current = self.engine._now_path if self.engine._np_playing else None
-        items = [it for it in history.watch_recent() if it.get("path") != current]
+        items = [it for it in history.watch_recent(who=profiles.mine()) if it.get("path") != current]
         dlg = QDialog(self); dlg.setWindowTitle("Recent watching"); dlg.resize(460, 420)
         lay = QVBoxLayout(dlg)
         lst = QListWidget()
@@ -1369,18 +1371,19 @@ class MainWindow(QMainWindow):
             if w:
                 d = w.data(Qt.UserRole)
                 dlg.accept()
-                self.engine.cast(d["path"], 0 if d.get("finished") else int(d.get("pos", 0)))
+                self.engine.cast(d["path"], 0 if d.get("finished") else int(d.get("pos", 0)),
+                                 who=profiles.mine())
 
         def forget():
             w = lst.currentItem()
             if w:
-                history.forget(w.data(Qt.UserRole)["path"])
+                history.forget(w.data(Qt.UserRole)["path"], profiles.mine())
                 self.engine.places.forget(w.data(Qt.UserRole)["path"])
                 lst.takeItem(lst.row(w))
 
         def clear():
             def confirmed():
-                history.clear()
+                history.clear(profiles.mine())
                 self.engine.places.clear()
                 dlg.accept()
 
@@ -1598,8 +1601,8 @@ class MainWindow(QMainWindow):
     def web_pair(self, pin, name="Phone"):
         return self.engine.web_pair(pin, name)
 
-    def web_history(self):
-        return self.engine.web_history()
+    def web_history(self, who=history.FIRST):
+        return self.engine.web_history(who)
 
     def web_status(self):
         return self.engine.web_status()

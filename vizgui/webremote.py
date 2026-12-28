@@ -18,7 +18,7 @@ from .server_identity import server_info, sessions_info
 from .paths import VIDEO_GLOBS
 from .sources import source_path
 from .chromecast import discover as discover_cast_devices
-from . import artwork, devices, history, securelink
+from . import artwork, devices, history, profiles, securelink
 from .playback import media
 from .library import LIBRARY
 
@@ -112,6 +112,10 @@ class _WebHandler(BaseHTTPRequestHandler):
     def win(self):
         return self.server.win
 
+    def _who(self):
+        """The person picked on the device that asks (profiles.py)."""
+        return profiles.resolve(self.headers.get("X-Viz-Profile"))
+
     def _authed(self):
         # header only - never accept the token in the URL (keeps it out of
         # logs/bookmarks); the page sends X-Viz-Token on every request.
@@ -185,18 +189,18 @@ class _WebHandler(BaseHTTPRequestHandler):
             return self._json({"ok": True, **scan})
         if u.path == "/api/library":
             q = urllib.parse.parse_qs(u.query)
-            return self._json(web_library(q.get("refresh", ["0"])[0] == "1"))
+            return self._json(web_library(q.get("refresh", ["0"])[0] == "1", self._who()))
         if u.path == "/api/library/show":
             q = urllib.parse.parse_qs(u.query)
-            return self._json(web_library_show(q.get("key", [""])[0]))
+            return self._json(web_library_show(q.get("key", [""])[0], self._who()))
         if u.path == "/api/library/next":
             path = urllib.parse.parse_qs(u.query).get("path", [""])[0]
             if not web_path_ok(path):
                 return self._json({"ok": False, "error": "File is not available"})
-            return self._json(web_up_next(path, allowed=web_path_ok))
+            return self._json(web_up_next(path, allowed=web_path_ok, who=self._who()))
         if u.path == "/api/library/movie":
             q = urllib.parse.parse_qs(u.query)
-            return self._json(web_library_movie(q.get("key", [""])[0]))
+            return self._json(web_library_movie(q.get("key", [""])[0], self._who()))
         if u.path == "/api/tracks":
             return self._json(web_tracks(urllib.parse.parse_qs(u.query).get("path", [""])[0]))
         if u.path == "/api/art":
@@ -206,7 +210,7 @@ class _WebHandler(BaseHTTPRequestHandler):
             q = urllib.parse.parse_qs(u.query)
             return self._still(q.get("path", [""])[0])
         if u.path in ("/api/history", "/api/sessions/default/history"):
-            items = self.win.web_history()
+            items = self.win.web_history(self._who())
             return self._json({"ok": True, "items": [i for i in items if not i.get("playing")],
                                "playing": next((i for i in items if i.get("playing")), None)})
         return self._send(404, "not found", "text/plain")
@@ -277,6 +281,11 @@ class _WebHandler(BaseHTTPRequestHandler):
             return self._json({"ok": False, "error": "bad body"}, 400)
         if str(body.get("kind", "")).startswith("source_"):
             return self._json({"ok": False, "error": "Source management requires local administration"}, 403)
+        # A computer's report says who pressed Play there: someone else may have
+        # been picked on it since.
+        who = body.get("who") or self.headers.get("X-Viz-Profile")
+        if who:
+            body["who"] = profiles.resolve(who)
         dispatch = getattr(self.win, "web_dispatch", None)
         if dispatch is not None:
             result = dispatch(body.get("kind", ""), body)
@@ -622,12 +631,12 @@ def episode_picture(path):
     return artwork.episode_still(path)
 
 
-def web_library(refresh=False):
+def web_library(refresh=False, who=history.FIRST):
     """Library home: continue-watching row, shows and movies, with .nfo or
     TMDB names where known. Filesystem + local history only; artwork is fetched separately."""
     if refresh:
         artwork.forget_misses()
-    data = LIBRARY.overview(refresh=refresh)
+    data = LIBRARY.overview(refresh=refresh, who=who)
     for k in ("continue", "shows", "movies"):
         data[k] = [_titled(e) for e in data[k]]
     data["shows"].sort(key=lambda e: e["title"].lower())
@@ -642,10 +651,10 @@ def _source_names():
             for i, s in enumerate(config.CFG.get("sources", []))]
 
 
-def web_library_show(key):
+def web_library_show(key, who=history.FIRST):
     if not artwork.valid_key(key):
         return {"ok": False, "error": "Show not found"}
-    data = LIBRARY.show(key)
+    data = LIBRARY.show(key, who)
     if data.get("ok"):
         item = LIBRARY.item(key) or {}
         data["title"] = artwork.display_title(data)
@@ -659,27 +668,27 @@ def web_library_show(key):
     return data
 
 
-def web_up_next(path, count=3, allowed=None):
+def web_up_next(path, count=3, allowed=None, who=history.FIRST):
     """What Next would play after ``path``, in order: the library's rows for
     a show's episodes; other files (Next follows their folder) by name."""
     key, rows = LIBRARY.show_key(path), {}
     if key:
-        for season in web_library_show(key).get("seasons") or []:
+        for season in web_library_show(key, who).get("seasons") or []:
             for ep in season["episodes"]:
                 rows[os.path.normpath(ep["path"])] = ep
     episodes = []
     for file in media.upcoming(path, count):
         if allowed is not None and not allowed(file):
             break
-        episodes.append(rows.get(os.path.normpath(file)) or _loose_row(file))
+        episodes.append(rows.get(os.path.normpath(file)) or _loose_row(file, who))
     return {"ok": True, "path": path, "episodes": episodes}
 
 
-def _loose_row(file):
+def _loose_row(file, who):
     from .qmlbridge.names import display_name
     return {"path": file, "label": display_name(os.path.basename(file))["line"]
             or os.path.basename(file), "title": "", "season": None, "episode": None,
-            "pos": history.resume_pos(file), "dur": 0, "finished": False}
+            "pos": history.resume_pos(file, who), "dur": 0, "finished": False}
 
 
 def _overview(key, item, embedded=""):
@@ -689,13 +698,13 @@ def _overview(key, item, embedded=""):
             or embedded)
 
 
-def web_library_movie(key):
+def web_library_movie(key, who=history.FIRST):
     """A movie's page: title and description (.nfo, TMDB or the file's own
     tag, when known), progress, where it is, and what the file is (length,
     picture, audio, subtitles), read with one ffprobe of the file."""
     if not artwork.valid_key(key):
         return {"ok": False, "error": "Movie not found"}
-    data = LIBRARY.movie(key)
+    data = LIBRARY.movie(key, who)
     if not data.get("ok"):
         return data
     data["title"] = artwork.display_title(data)

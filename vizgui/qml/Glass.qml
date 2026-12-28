@@ -5,7 +5,8 @@ import "."
 // "frosted" look; with Glass effects off it's a plain solid panel.
 Rectangle {
     property bool strong: false
-    color: strong ? Theme.panelStrong : Theme.panel
+    property bool menu: false            // opens over other panels: their text mustn't show through
+    color: menu ? Theme.panelMenu : strong ? Theme.panelStrong : Theme.panel
     border.color: Theme.panelBorder
     border.width: 1
     radius: Theme.radius

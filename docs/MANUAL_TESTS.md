@@ -211,6 +211,24 @@ and one older Android version.
 - [ ] Add to Home screen opens it as its own window, still paired.
 - [ ] TalkBack names every button; the active tab is announced as current.
 
+## Two people
+
+A computer connected to the server and a phone.
+
+- [ ] With one person, nothing about people shows outside Settings.
+- [ ] Settings → People: add someone. The computer stays with the first
+      person; the phone asks "Who's watching?" once.
+- [ ] The first person's history and Continue watching are as before; the
+      second person's are empty.
+- [ ] Both play the same episode, one after the other, to different places:
+      each goes on from their own.
+- [ ] The next episode starts by itself, or someone else presses Next: it
+      still counts for whoever started watching.
+- [ ] Restart the server while something plays: it still counts for the same
+      person.
+- [ ] Remove the second person: their history is gone, the first one's isn't,
+      and the phone stops showing a person.
+
 ## Results
 
 | Date | Tester | Platform / device | Build | Passed | Failed (issues) |

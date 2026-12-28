@@ -17,7 +17,7 @@ class FakeController:
     def web_status(self):
         return {"ok": True, "now": {"title": "Test Movie"}}
 
-    def web_history(self):
+    def web_history(self, who="main"):
         return []
 
     def web_dispatch(self, kind, payload):

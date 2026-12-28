@@ -174,6 +174,12 @@ ApplicationWindow {
     }
 
     ResumeDialog {}
+    WhoDialog {}
+    // Someone else sits here now: an open show or movie would be the last one's.
+    Connections {
+        target: people
+        function onSwitched() { if (window.page === "show" || window.page === "movie") { window.trail = []; window.page = "home" } }
+    }
     FlowWindow { transientParent: window }
     DiagnosticsWindow { transientParent: window }
     Connections { target: playback; function onPlayStarted() { window.go("nowplaying") } }

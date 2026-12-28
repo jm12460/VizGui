@@ -39,7 +39,7 @@ def test_the_clock_counts_from_where_the_stream_begins(_no_current):
     assert e._awaiting is None
     e.target = "cast"
     e._stream_begins(EP, 1146, 1141.44)
-    assert _no_current.call_args.args == (EP, "ep13.mkv", 1142)     # what a restart counts from
+    assert _no_current.call_args.args == (EP, "ep13.mkv", 1142, "main")   # what a restart counts from
 
 
 @pytest.mark.parametrize("began", [None, mock.Mock()])

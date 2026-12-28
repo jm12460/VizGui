@@ -200,6 +200,9 @@ Appearance), or `viz-gui --ui=classic` for one start.
   and Continue watching. Each phone gets its own key, removable in Settings →
   Server and phone → Paired phones and computers (classic window: Setup →
   Phone Remote → Paired devices).
+- **A history for each person:** add people in Settings → People, and each has
+  their own Continue watching. Every phone and computer remembers who uses it.
+  No passwords: anyone at home can pick anyone.
 - **Media sources:** local folders, mounted drives, or SMB shares mounted on
   demand (no root, no manual mounting).
 - **Next, Previous and auto-play** follow a show's episodes in Library order
@@ -444,6 +447,7 @@ vizgui/
   library.py          Library scan; artwork.py posters; localmeta.py .nfo files
   sources.py          local folders + on-demand SMB mounts
   history.py          continue-watching + active-cast restore
+  profiles.py         who's watching: a history for each person
   config.py, paths.py settings, directories, logging
   diagnostics.py      redacted report; setupcheck.py Test connection
   service.py          systemd user service / Flatpak background portal

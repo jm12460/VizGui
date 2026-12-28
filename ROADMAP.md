@@ -78,13 +78,20 @@ can change with what testers find. The phases further down keep the detail.
   firmware does. Known and left for later: a computer that loses the network
   just as an episode ends in its own VLC doesn't tell the server afterwards,
   so that episode isn't marked watched.
-- **0.11, whose place and which screen.** First, soft local profiles: a name
-  and color, no password, email or account; each with its own history and
-  Continue watching; a device remembers its profile, and playback counts for
-  whoever started it. Nothing changes until a second one is added, and the
-  history so far becomes the first one's. For convenience, not privacy:
-  anyone at home can switch. Then playing on another computer's VLC, picked
-  by its name (rules in BACKLOG.md).
+- **0.11, whose place and which screen.** First, soft local profiles (built
+  2026-12-27, `profiles.py`): a name and color, no password, email or account;
+  each with its own history and Continue watching; a device remembers its
+  profile, and playback counts for whoever started it, with no "watching
+  together". Nothing changes until a second one is added, and the history so
+  far becomes the first one's. For convenience, not privacy: anyone at home
+  can switch.
+  Then two people watching different things at once (asked for 2026-12-27): a
+  playback of its own for each screen, where the server has one for all of
+  them today. An `Engine` per screen in use, one shared `Places`, a session per
+  screen in the API (`/api/sessions/<id>`), and each phone or window following
+  the screen it picked. Two converted videos at once need measuring.
+  Then playing on another computer's VLC, picked by its name (rules in
+  BACKLOG.md).
 - **0.12, first use and keyboard.** First-run setup, every main action
   reachable and named for keyboard and screen readers, server-side
   diagnostics (Test connection from the machine that does the work).

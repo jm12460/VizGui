@@ -9,6 +9,7 @@ import time
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from .. import config, history, profiles
 from ..qtasync import run_async
 
 _PROBLEM_WORDS = ("fail", "error", "couldn", "can't", "cannot", "unreachable",
@@ -52,6 +53,13 @@ class Backend(QObject):
         """Recent viewing ({path, title, pos, dur, ...} newest first) to ``done``;
         an empty list when it can't be read."""
         done([])
+
+    def picked(self):
+        """Who's watching on this computer (profiles.py), or None."""
+        return None
+
+    def pick(self, who):
+        """Remember that ``who`` watches here from now on."""
 
     def close(self):
         pass
@@ -262,6 +270,13 @@ class RemoteBackend(Backend):
             return (result.get("items") or []) + ([playing] if playing else [])
         run_async(work, done)
 
+    def picked(self):
+        return getattr(getattr(self.controller, "client", None), "profile", None)
+
+    def pick(self, who):
+        from ..server_client import pick_profile
+        pick_profile(self.controller.client, who)
+
     def provider(self):
         from ..ui.library import ServerProvider
         controller = self.controller
@@ -329,12 +344,11 @@ class EngineBackend(Backend):
     def web_status(self):
         return self.engine.web_status()       # cached state only: HTTP-thread safe
 
-    def web_history(self):
-        return self.engine.web_history()
+    def web_history(self, who=history.FIRST):
+        return self.engine.web_history(who)
 
     def history(self, done):
-        from .. import history
-        done(history.watch_recent())
+        done(history.watch_recent(who=profiles.mine()))
 
     def web_pair(self, pin, name="Phone"):
         return self.engine.web_pair(pin, name)
@@ -348,6 +362,7 @@ class EngineBackend(Backend):
 
     def command(self, kind, **payload):
         self._said = ""
+        payload["who"] = profiles.mine()
         result = self.engine.web_do(kind, payload)
         if isinstance(result, dict) and result.get("ok") is False and result.get("error"):
             if str(result["error"]) != self._said:
@@ -357,6 +372,13 @@ class EngineBackend(Backend):
         elif isinstance(result, dict) and result.get("message"):
             self.message.emit("info", str(result["message"]))
         self._changed()
+
+    def picked(self):
+        return config.CFG.get("profile")
+
+    def pick(self, who):
+        config.CFG["profile"] = who
+        config.save_config(config.CFG)
 
     def provider(self):
         from ..ui.library import LocalProvider

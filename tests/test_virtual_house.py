@@ -46,8 +46,9 @@ def houses(tmp_path):
 
 class Person:
     """Decides what happens next, from what the windows show."""
-    def __init__(self, seed, trouble=True):
+    def __init__(self, seed, trouble=True, people=1):
         self.r, self.who, self.trouble = random.Random(seed), 0, trouble
+        self.people = people
 
     def pause(self):
         """Mostly a moment, sometimes a while."""
@@ -69,6 +70,8 @@ class Person:
                                                  "prev", "rewind", "forward")))),
                    (2, ("jump", who, round(r.choice((r.random(), r.uniform(0.9, 0.99))), 3))),
                    (1, ("by_hand", r.randrange(5), r.choice(("pause", "stop", "close"))))]
+        if self.people > 1:
+            choices.append((1.5, ("person", who)))
         if self.trouble:
             choices += [(0.6, ("tv_drops_out", r.randrange(2), round(r.uniform(3, 60) ** 1.4))),
                         (0.3, ("offline", who, round(r.uniform(3, 90)))),
@@ -79,7 +82,7 @@ class Person:
 
 def evening(house, seed, actions=ACTIONS, trouble=True):
     """Live through one, up to the first broken rule. -> what was done"""
-    person, done = Person(seed, trouble), []
+    person, done = Person(seed, trouble, len(house.people)), []
     while len(done) < 2 * actions and not house.broken:
         for action in (person.next(house), person.pause()):
             done.append(action)
@@ -125,6 +128,16 @@ def report(new_house, seed, actions, rule):
 @pytest.mark.parametrize("seed", range(FIRST, FIRST + EVENINGS))
 def test_an_evening(houses, seed, on_windows):
     houses = functools.partial(houses, on_windows=on_windows)
+    house = houses(seed)
+    actions = evening(house, seed)
+    if house.broken:
+        pytest.fail(report(houses, seed, actions, house.broken[0][0]), pytrace=False)
+
+
+@pytest.mark.parametrize("seed", range(FIRST, FIRST + EVENINGS))
+def test_an_evening_with_two_people(houses, seed):
+    """Each with a history of their own, changing places at the same computers."""
+    houses = functools.partial(houses, people=2)
     house = houses(seed)
     actions = evening(house, seed)
     if house.broken:

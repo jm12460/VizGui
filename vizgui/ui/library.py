@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import profiles
 from ..helpers import fmt_time
 from ..library import SORTS, sort_items
 from ..qtasync import run_async
@@ -43,19 +44,19 @@ class LocalProvider:
 
     def overview(self, refresh=False):
         from ..webremote import web_library
-        return web_library(refresh)
+        return web_library(refresh, profiles.mine())
 
     def show(self, key):
         from ..webremote import web_library_show
-        return web_library_show(key)
+        return web_library_show(key, profiles.mine())
 
     def up_next(self, path):
         from ..webremote import web_up_next
-        return web_up_next(path)
+        return web_up_next(path, who=profiles.mine())
 
     def movie(self, key):
         from ..webremote import web_library_movie
-        return web_library_movie(key)
+        return web_library_movie(key, profiles.mine())
 
     def art(self, key):
         from .. import artwork

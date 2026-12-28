@@ -61,7 +61,7 @@ Item {
                 y: sourceButton.height + 8
                 width: 260
                 padding: 8
-                background: Glass { strong: true; radius: 16 }
+                background: Glass { menu: true; radius: 16 }
                 contentItem: ColumnLayout {
                     spacing: 2
                     Text { textFormat: Text.PlainText; Layout.margins: 10; text: "SHOW MEDIA FROM"; color: Theme.textDim; font.family: Theme.font
@@ -158,7 +158,7 @@ Item {
                 x: playOn.width - width
                 width: 320
                 padding: 8
-                background: Glass { strong: true; radius: 16 }
+                background: Glass { menu: true; radius: 16 }
                 contentItem: ColumnLayout {
                     spacing: 2
                     Text { textFormat: Text.PlainText; Layout.margins: 10; text: "PLAY ON"; color: Theme.textDim; font.family: Theme.font
@@ -207,6 +207,60 @@ Item {
                                   : playback.tvsAt ? "Playing from this PC. The TVs belong to " + playback.tvsAt + "."
                                   : "Playing from this PC"
                             color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12
+                        }
+                    }
+                }
+            }
+        }
+
+        // Who's watching on this computer; not there while it's only one person.
+        AbstractButton {
+            id: whoButton
+            objectName: "whoButton"
+            visible: people.several && !people.asking
+            implicitWidth: 44; implicitHeight: 44
+            hoverEnabled: true
+            ToolTip.visible: hovered && !whoPicker.opened
+            ToolTip.text: "Watching: " + (people.current.name || "")
+            ToolTip.delay: 400
+            Accessible.role: Accessible.ComboBox
+            Accessible.name: "Watching: " + (people.current.name || "")
+            onClicked: whoPicker.open()
+            background: Rectangle { radius: 22; color: whoButton.hovered ? Theme.hover : "transparent"
+                                    border.color: whoButton.visualFocus ? Theme.accentSoft : "transparent" }
+            contentItem: Item { PersonDot { anchors.centerIn: parent; size: 34; color: people.current.color || Theme.panel
+                                            initial: people.current.initial || "" } }
+            Popup {
+                id: whoPicker
+                y: whoButton.height + 8
+                x: whoButton.width - width
+                width: 260
+                padding: 8
+                background: Glass { menu: true; radius: 16 }
+                contentItem: ColumnLayout {
+                    spacing: 2
+                    Text { textFormat: Text.PlainText; Layout.margins: 10; text: "WHO'S WATCHING"; color: Theme.textDim; font.family: Theme.font
+                           font.pixelSize: 12; font.weight: Font.Bold; font.letterSpacing: 1 }
+                    Repeater {
+                        model: people.people
+                        delegate: AbstractButton {
+                            id: person
+                            required property var modelData
+                            Layout.fillWidth: true
+                            implicitHeight: 48
+                            hoverEnabled: true
+                            Accessible.name: modelData.name
+                            onClicked: { whoPicker.close(); if (!modelData.mine) people.pick(modelData.id) }
+                            background: Rectangle { radius: 10; color: person.modelData.mine ? Theme.hover
+                                                                   : person.hovered || person.visualFocus ? Theme.subtle : "transparent" }
+                            contentItem: RowLayout {
+                                spacing: 12
+                                PersonDot { Layout.leftMargin: 10; size: 28; color: person.modelData.color; initial: person.modelData.initial }
+                                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: person.modelData.name; color: Theme.text
+                                       font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold; elide: Text.ElideRight }
+                                Icon { Layout.rightMargin: 10; visible: person.modelData.mine; name: "check"
+                                       color: Theme.accentSoft; size: 16 }
+                            }
                         }
                     }
                 }

@@ -75,7 +75,8 @@ def test_web_status_shape():
     assert r["ok"] and r["target_index"] == 1
     assert [t["name"] for t in r["targets"]] == ["TV (Cast)", "VLC (this PC)"]
     assert r["sources"][0]["name"] == "Media"
-    assert set(r["now"]) == {"title", "name", "path", "pos", "dur", "state", "live", "source_dur"}
+    assert set(r["now"]) == {"title", "name", "path", "pos", "dur", "state", "live", "source_dur",
+                             "who"}
 
 
 def test_pair_lockout_after_five():
@@ -147,7 +148,7 @@ def test_native_playlist_path_change_saves_old_item_and_updates_title():
         e._poll_done(status)
 
     record.assert_called_once_with("/m/First episode.mkv", 300, 1800,
-                                   "First episode.mkv")
+                                   "First episode.mkv", who="main")
     assert e._now_path == "/m/Second episode.mkv"
     assert e.now_title == "Second episode.mkv"
     assert e._np_pos == 12
@@ -226,7 +227,7 @@ def test_receiver_error_mid_episode_is_not_treated_as_finished():
          mock.patch.object(E.media, "next_file", return_value="/m/ep14.mkv") as nxt:
         e._poll_done({"idle": True, "busy": False})
     nxt.assert_not_called(); mark.assert_not_called()
-    record.assert_called_with("/m/ep13.mkv", 948, 1352, "ep13.mkv")
+    record.assert_called_with("/m/ep13.mkv", 948, 1352, "ep13.mkv", who="main")
     assert e._now_path is None and "stopped playback at 15:48" in e._message
 
 
@@ -451,7 +452,7 @@ def test_another_sender_taking_over_releases_our_episode():
         record.assert_not_called()                      # one answer isn't enough
         assert e._now_path == "/m/ep1.mkv" and e._np_pos == 310
         e._poll_done(_st("http://other/b", 13, 6000, file="movie.mkv"))
-        record.assert_called_once_with("/m/ep1.mkv", 310, 1300, "ep1.mkv")
+        record.assert_called_once_with("/m/ep1.mkv", 310, 1300, "ep1.mkv", who="main")
         assert e._now_path is None and "place in ep1.mkv was saved" in e._message
         assert any("Another device" in s for s in statuses)
         record.reset_mock()

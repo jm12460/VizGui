@@ -32,6 +32,7 @@ from . import config
 from . import cast_compatibility
 from . import history
 from . import probe
+from . import profiles
 from .config import save_config
 from .attempts import AttemptLimiter
 from .helpers import fmt_time, display as _display, same_file as _same_file
@@ -44,7 +45,7 @@ from .playback.targets import pause_opening, seek_parked
 from .engine_formats import FormatFallback
 from .engine_phone import PhoneCommands
 from .engine_tv import TvRemote
-from .places import Places
+from .places import Places, whose
 from .seeklog import SeekLog
 
 
@@ -427,9 +428,9 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._message = None
         self._awaiting = None
 
-    def _new_turn(self, path):
+    def _new_turn(self, path, who=None):
         self._turn += 1
-        self.places.new_turn(path, self._started_by)
+        self.places.new_turn(path, self._started_by, who)
 
     # ── VLC here, paused when another screen was picked ────────────────────
 
@@ -513,9 +514,10 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             out["last"] = {"path": last, "there": ours}
         path = p.get("path")
         if isinstance(path, str) and path and web_path_ok(path):
-            newest = history.place(path)
+            who = profiles.resolve(p.get("who"))
+            newest = history.place(path, who)
             if newest is not None:
-                owner = self.places.owner(path) or ""
+                owner = self.places.owner(path, who) or ""
                 out["place"] = dict(newest, yours=owner.startswith(f"player:{player}:"))
         return out
 
@@ -527,9 +529,9 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             by.add(offer["player"])
         return tuple(sorted(by - {""}))
 
-    def _cast_for(self, by, path, resume):
+    def _cast_for(self, by, path, resume, who=None):
         before, self._started_by = self._started_by, by
-        if self.cast(path, resume):
+        if self.cast(path, resume, who=who):
             return True
         self._started_by = before
         return False
@@ -548,7 +550,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._turn += 1                          # this counts as playing since VLC was left
         self._media, self._audio, self._sub = left["media"], left["audio"], left["sub"]
         self._user_stopped, self._saw_playing = False, True
-        history.set_current(left["path"], left["title"], left["base"])
+        history.set_current(left["path"], left["title"], left["base"], self.places.who)
         log.info("back on a TV still playing %s", left["title"])
 
     def _left_playing(self, path, index):
@@ -599,7 +601,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         newest = self.places.moved_on(path, parked["pos"], parked["writer"])
         return parked["pos"] if newest is None else newest
 
-    def _move_here(self, path, resume, move_from, by=()):
+    def _move_here(self, path, resume, move_from, by=(), who=None):
         """"Continue here": stop the TV we left playing ``path`` and play on
         from the place it has reached by now. False when there is no such TV,
         or this target couldn't play it (then the TV isn't touched)."""
@@ -613,7 +615,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             if self._moving is not token:
                 return                           # Stop, or something else picked, since
             self._moving = None
-            if self._cast_for(by, path, pos) and error:
+            if self._cast_for(by, path, pos, who) and error:
                 self._may_still_play(left)
         self._stop_left(left, resume, then)
         return True
@@ -832,7 +834,9 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         if self._cast_observer():
             return
         media_file = st.get("file", "")
-        m = history.recover_match(media_file, history.current(), history.recent())
+        seen = [dict(it, who=who) for who in profiles.ids() for it in history.recent(who=who)]
+        seen.sort(key=lambda it: it.get("ts", 0), reverse=True)
+        m = history.recover_match(media_file, history.current(), seen)
         if not m:
             # Polled every few seconds: say it once per stream (reset when the
             # receiver goes idle), not on every poll.
@@ -845,8 +849,9 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self.now_title = m["title"]
         self._resume_base = m["resume_base"]
         self._recovered_cast_session = m["reattach"]
+        self.places.is_for(profiles.resolve(m["who"]))
         if media_file != "pipe_output" and (history.current() or {}).get("path") != m["path"]:
-            history.set_current(m["path"], m["title"], 0)
+            history.set_current(m["path"], m["title"], 0, self.places.who)
         self._saw_playing = st.get("state") in ("PLAYING", "PAUSED")
         log.info("recovered active Cast item: %s", self.now_title)
 
@@ -864,8 +869,9 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
 
     def cast(self, path, resume=0, audio=None, sub=None, *, _compatibility=False,
              _request_id=None, _compatibility_origin=None, _force_original=False,
-             _picked_up=False, _stuck=False):
-        """``_picked_up``: nobody asked, a stream that was lost goes on.
+             _picked_up=False, _stuck=False, who=None):
+        """``who``: the person it's for (default: whoever the last one was for).
+        ``_picked_up``: nobody asked, a stream that was lost goes on.
         ``_stuck``: the TV got stuck on this same request; it's tried again."""
         if self._observer_blocked(to_cast=True):
             log.warning("cast refused (%s): %s", self._message, path)
@@ -892,7 +898,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._note_request(request_id, path, resume, _compatibility, _compatibility_origin, _stuck)
         self._launch_generation += 1
         generation = self._launch_generation
-        self._switch_to(path, resume, audio, sub, _picked_up, _stuck)
+        self._switch_to(path, resume, audio, sub, _picked_up, _stuck, who)
         ok, msg = self.active.available()
         if not ok:
             msg = msg or f"{self.active_target_name()} can't be used right now"
@@ -913,7 +919,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._message = None
         self.now_title = os.path.basename(path.rstrip(os.sep)) or path
         if self.target == "cast":
-            history.set_current(path, self.now_title, resume)
+            history.set_current(path, self.now_title, resume, self.places.who)
         self._casting = True
         self._playback_request["state"] = "starting"
         self._receiver_idle = False
@@ -975,7 +981,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         if stuck:
             self._playback_request["restarted"] = True
 
-    def _switch_to(self, path, resume, audio, sub, picked_up, stuck):
+    def _switch_to(self, path, resume, audio, sub, picked_up, stuck, who=None):
         """Leave what plays, with its place saved, for ``path``."""
         self._start_waiting = None
         self._fallback_buffer = None
@@ -993,7 +999,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             self._parked = self.places.stopped = None    # replaced there by this
         self._awaiting = [int(resume), None] if resume else None
         if not picked_up or (self.places.owner(path) or "server:").startswith("server:"):
-            self._new_turn(path)         # (else a computer has got further since: that stays)
+            self._new_turn(path, who)    # (else a computer has got further since: that stays)
         # A new cast supersedes a session recovered at startup: don't later
         # "reattach" to it (that restarted this cast from its first seconds).
         self._recovered_cast_session = False
@@ -1118,7 +1124,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         if self._awaiting is not None:
             self._awaiting[0] = base
         if self.target == "cast":
-            history.set_current(path, self.now_title, base)
+            history.set_current(path, self.now_title, base, self.places.who)
 
     def _cancel_playback_request(self, message):
         self._poll_generation += 1
@@ -1296,7 +1302,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             return False
         pos = self.places.go_on_from(item["path"], item["pos"], item["writer"])
         log.info("playing %s again from %ss", os.path.basename(item["path"]), pos)
-        return self.cast(item["path"], pos, audio=item["audio"], sub=item["sub"])
+        return self.cast(item["path"], pos, audio=item["audio"], sub=item["sub"],
+                         who=whose(item["writer"]))
 
     def _ended_at(self, pos):
         return {"path": self._now_path, "pos": pos, "writer": self.places.writer,
@@ -1383,7 +1390,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             log.info("auto-next -> %s", os.path.basename(nxt))
             self.cast(nxt)
             if unknown_duration_live_end:
-                history.mark_finished(old_path)
+                history.mark_finished(old_path, self.places.who)
             return
         if finished and old_path and not self._user_stopped:
             log.info("finished %s; %s", os.path.basename(old_path),
@@ -1393,7 +1400,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
                      "no next file")
         history.clear_current()
         if unknown_duration_live_end:
-            history.mark_finished(old_path)
+            history.mark_finished(old_path, self.places.who)
         if self.target == "vlc" and old_path:
             over = finished and not self._user_stopped and self._reached_end()
             self.places.stopped = self._ended_at(0 if over else self.playback_position())
@@ -1640,6 +1647,10 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         if self._saw_playing:
             self._stopped_playing(st, gone)
             return
+        if self.target == "vlc" and self._now_path and self.playback_position():
+            # Only seen paused, since the server restarted: Play goes on from there.
+            self.places.stopped = self._ended_at(self.playback_position())
+            self.places.save()
         self.now_title = None
         self.now_live = False
         self._np_playing = False
@@ -1966,6 +1977,6 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         entry = self._interrupted_playback
         if not web_path_ok(entry["path"]):
             return {"ok": False, "error": "Interrupted media is missing or outside configured sources"}
-        if not self.cast(entry["path"], entry["pos"]):
+        if not self.cast(entry["path"], entry["pos"], who=profiles.resolve(history.whose(entry))):
             return {"ok": False, "error": self._message or "Could not resume playback"}
         return self._playback_accepted()

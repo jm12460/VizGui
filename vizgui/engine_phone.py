@@ -7,7 +7,7 @@ import time
 from copy import deepcopy
 from dataclasses import asdict
 
-from . import chromecast, config, devices, history
+from . import chromecast, config, devices, history, places, profiles
 from .config import save_config
 from .helpers import display as _display, same_file as _same_file
 from .paths import VIDEO_GLOBS, log
@@ -79,12 +79,12 @@ class PhoneCommands:
         self._changed()
         return {"ok": True, "token": token}
 
-    def web_history(self):
+    def web_history(self, who=history.FIRST):
         """Recent viewing. What plays right now is marked "playing", with its
         place by now: lists leave it out, but playing it again asks first."""
-        cur = self._now_path if self._np_playing else None
+        cur = self._now_path if self._np_playing and who == self.places.who else None
         return [dict(it, playing=True, pos=self.playback_position(), finished=False)
-                if cur and it.get("path") == cur else it for it in history.watch_recent()]
+                if cur and it.get("path") == cur else it for it in history.watch_recent(who=who)]
 
     REMOTE_PLAY_TTL = 60      # a desktop that stopped reporting this long ago isn't playing
     REMOTE_PLAY_KEEP = 600    # how long a player's last report is remembered (order check)
@@ -129,7 +129,8 @@ class PhoneCommands:
         # file it wasn't on before) makes it the one whose place counts.
         session = p.get("session")
         session = session if type(session) is int and session >= 0 else None
-        writer = f"player:{player}:{session or 0}" if player else key
+        writer = (places.name("player", player, session or 0, profiles.resolve(p.get("who")))
+                  if player else key)
         if self.places.new_start(key, path, session):
             self.places.played_for.pop(player, None)
             self.places.claim(path, writer)
@@ -177,6 +178,7 @@ class PhoneCommands:
             "capabilities": asdict(capabilities),
             "sources": sources,
             "sources_revision": self._sources_revision,
+            "profiles": profiles.listing(),
             "auto_next": self.auto_next,
             "playback_request": dict(self._playback_request) if self._playback_request else None,
             "receiver_unreachable": self._receiver_unreachable,
@@ -200,7 +202,8 @@ class PhoneCommands:
                     "path": self._now_path or "",
                     "pos": self.playback_position(),
                     "dur": self._np_dur, "state": self._np_state, "live": self.now_live,
-                    "source_dur": self.source_duration()},
+                    "source_dur": self.source_duration(),
+                    "who": self.places.who if self._now_path else ""},
             "chapters": self._media.get("chapters", []),
             "audio": {"tracks": self._media.get("audio", []), "current": self._audio},
             "subs": {"tracks": self._media.get("subs", []),
@@ -271,6 +274,28 @@ class PhoneCommands:
         found = media.next_file(path) if int(p.get("step") or 1) > 0 else media.prev_file(path)
         return {"ok": True, "path": found if found and web_path_ok(found) else ""}
 
+    def _people(self, kind, p):
+        """Add, rename or remove someone who watches (profiles.py)."""
+        if self.playback_role == "observer":
+            return {"ok": False, "error": "Change this in the VizGui that keeps the history"}
+        try:
+            if kind == "profile_add":
+                return {"ok": True, "id": profiles.add(p.get("name"), p.get("color"),
+                                                       p.get("first"))}
+            if kind == "profile_edit":
+                profiles.edit(p.get("id"), p.get("name"), p.get("color"))
+            elif kind == "profile_remove":
+                profiles.remove(p.get("id"))
+                self.places.clear(p.get("id"))
+            else:
+                return {"ok": False, "error": "Unknown command"}
+        except profiles.ProfileError as exc:
+            return {"ok": False, "error": str(exc)}
+        except OSError as exc:
+            log.warning("profiles: couldn't save (%s)", exc)
+            return {"ok": False, "error": "Couldn't save this. Diagnostics has the log"}
+        return {"ok": True}
+
     def web_do(self, kind, p):
         """Apply a remote action on the GUI thread or headless owner queue."""
         if kind == "resume_interrupted":
@@ -285,8 +310,11 @@ class PhoneCommands:
             return self._remote_player(kind, p)
         if kind == "arrive":
             return self._arrive(p)
+        if kind.startswith("profile_"):
+            return self._people(kind, p)
         if self.playback_role == "observer" and kind in ("forget", "clear"):
             return
+        who = profiles.resolve(p.get("who"))
         try:
             if kind == "key":
                 self.send_key(p["cmd"])
@@ -319,9 +347,9 @@ class PhoneCommands:
                         and web_path_ok(path)):
                     by, resume = self._starters(p, path), int(p.get("resume", 0) or 0)
                     resume = self._place_left(path, resume, p.get("move_from"))
-                    if self._move_here(path, resume, p.get("move_from"), by):
+                    if self._move_here(path, resume, p.get("move_from"), by, who):
                         return {"ok": True, "state": "accepted"}
-                    if not self._cast_for(by, path, resume):
+                    if not self._cast_for(by, path, resume, who):
                         answer = {"ok": False, "error": self._message or (
                             "VizGui couldn't start this, and doesn't know why. Diagnostics "
                             "has the log")}
@@ -335,17 +363,20 @@ class PhoneCommands:
                     log.warning("web cast refused (outside sources): %s", path)
                     return {"ok": False, "error": "Media is unavailable or outside configured sources"}
             elif kind == "forget":
-                history.forget(p.get("path", ""))
-                self.places.forget(p.get("path", ""))
+                history.forget(p.get("path", ""), who)
+                self.places.forget(p.get("path", ""), who)
                 if (self._interrupted_playback
+                        and history.whose(self._interrupted_playback) == who
                         and p.get("path") == self._interrupted_playback["path"]):
                     self._interrupted_playback = None
                     history.clear_interrupted()
             elif kind == "clear":
-                history.clear()
-                self.places.clear()
-                self._interrupted_playback = None
-                history.clear_interrupted()
+                history.clear(who)
+                self.places.clear(who)
+                if (self._interrupted_playback is None
+                        or history.whose(self._interrupted_playback) == who):
+                    self._interrupted_playback = None
+                    history.clear_interrupted()
             elif kind == "jump":
                 self.jump_to(int(p.get("secs", 0) or 0))
             elif kind == "audio":

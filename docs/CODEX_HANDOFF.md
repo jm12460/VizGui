@@ -175,6 +175,9 @@ first-visible-frame timing, or network behavior.
   `engine_phone.py` (phone and connected-desktop commands), `engine_formats.py`
   (going to 1080p) and `engine_tv.py` (the TV's own remote). A test that
   replaces a name the engine uses does it with `tests/engine_parts.py`.
+- `vizgui/profiles.py`: the people who watch. Each has a history file of their
+  own (`history-<id>.json`; the first person's stays `history.json`). Anything
+  that reads or saves a place takes `who`.
 - `vizgui/places.py`: whose place in a file counts, explained in
   [WHOSE_PLACE.md](WHOSE_PLACE.md).
 - `vizgui/playback/`: target adapters, media probes, seekable preparation, and

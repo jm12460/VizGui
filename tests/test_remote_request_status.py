@@ -33,7 +33,7 @@ function $(id){return nodes[id]||(nodes[id]={style:{},textContent:'',value:'',
 let lastTargets=null,lastSources=null,anState=false,CHAPTERS=[],AUDIO={},SUBS={};
 let pollSeq=0, fails=0, lost=false;          // connection state poll() reads (P1-7)
 function setLost(){} function toast(){} const LOST_AFTER=3, NET_MSG="";
-function syncRecovery(){} function syncHandoff(){}
+function syncRecovery(){} function syncHandoff(){} function syncPeople(){}
 const I_PAUSE='',I_PLAY='';
 function opt(){return {};}
 """ + "const api=async()=>(" + json.dumps(status) + ");\n" + formatting + polling + """
@@ -82,7 +82,7 @@ function $(id){return nodes[id]||(nodes[id]={style:{},textContent:'',value:'',
 let lastTargets=null,lastSources=null,anState=false,CHAPTERS=[],AUDIO={},SUBS={};
 let pollSeq=0,compatRequest=null, fails=0, lost=false;   // connection state poll() reads (P1-7)
 function setLost(){} function toast(){} const LOST_AFTER=3, NET_MSG="";
-function syncRecovery(){} function syncHandoff(){}
+function syncRecovery(){} function syncHandoff(){} function syncPeople(){}
 const I_PAUSE='',I_PLAY='';
 function opt(){return {};}
 """ + formatting + "const api=async()=>(" + json.dumps(status) + ");\n" + polling + """
@@ -141,7 +141,7 @@ function $(id){return nodes[id]||(nodes[id]={style:{},textContent:'',value:'',
 let lastTargets=null,lastSources=null,anState=false,CHAPTERS=[],AUDIO={},SUBS={};
 let pollSeq=0,compatRequest=null, fails=0, lost=false;   // connection state poll() reads (P1-7)
 function setLost(){} function toast(){} const LOST_AFTER=3, NET_MSG="";
-function syncRecovery(){} function syncHandoff(){}
+function syncRecovery(){} function syncHandoff(){} function syncPeople(){}
 const I_PAUSE='',I_PLAY='';
 function opt(){return {};}
 """ + formatting + "const api=async()=>(" + json.dumps(status) + ");\n" + polling + """
@@ -201,7 +201,7 @@ function $(id){return nodes[id]||(nodes[id]={style:{},textContent:'',value:'',
 let lastTargets=null,lastSources=null,anState=false,CHAPTERS=[],AUDIO={},SUBS={};
 let pollSeq=0, fails=0, lost=false;          // connection state poll() reads (P1-7)
 function setLost(){} function toast(){} const LOST_AFTER=3, NET_MSG="";
-function syncRecovery(){} function syncHandoff(){}
+function syncRecovery(){} function syncHandoff(){} function syncPeople(){}
 const I_PAUSE='',I_PLAY='';
 function opt(){return {};}
 """ + "const api=async()=>(" + json.dumps(status) + ");\n" + formatting + polling + """

@@ -31,6 +31,7 @@ import time
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .. import platforms
+from ..history import FIRST
 from ..paths import log
 from ..playback.targets import NO_SUBTITLES
 from ..qtasync import run_async
@@ -55,7 +56,7 @@ def offered(client):
 
 # What is known about an item, to go back to it (see LocalPlayer._go_back).
 FOLLOWED = ("path", "title", "now", "_last", "_played", "_advance", "_want", "_stopped",
-            "_item", "_session", "_started_at", "tracks", "audio", "sub")
+            "_item", "_session", "_who", "_started_at", "tracks", "audio", "sub")
 
 
 class LocalPlayer(QObject):
@@ -104,6 +105,7 @@ class LocalPlayer(QObject):
         # each run. The count lets the server drop reports that arrive late.
         self.player = secrets.token_hex(8)
         self._session = 0                    # each play() here: whose place counts
+        self._who = FIRST                    # the person who started it (profiles.py)
         self._reports = itertools.count(1)
         self._last = {}
         self._timer = QTimer(self)
@@ -112,10 +114,11 @@ class LocalPlayer(QObject):
 
     # ── playing ───────────────────────────────────────────────────────────
 
-    def play(self, path, resume=0, take=None, audio=None, sub=None):
+    def play(self, path, resume=0, take=None, audio=None, sub=None, who=None):
         """``take``: the server's TV it was left playing on. The server stops
         it there, and it goes on from where that had got to. ``audio``,
-        ``sub``: the tracks picked (see select_audio)."""
+        ``sub``: the tracks picked (see select_audio). ``who``: whose playback
+        goes on; else it's for the person picked on this computer now."""
         if not isinstance(path, str) or not path:
             return
         self._report()                       # the place in what we're leaving
@@ -132,6 +135,7 @@ class LocalPlayer(QObject):
         self._ended = None
         self._want = [int(resume), None, False] if resume else None
         self._session += 1
+        self._who = who or getattr(self._client, "profile", None) or FIRST
         self._started_at = self._clock()
         self.request = {"state": "starting", "title": self.title, "path": path,
                         "pos": int(resume or 0)}
@@ -390,11 +394,12 @@ class LocalPlayer(QObject):
         self._last_report = self._clock()
         client, path, title = self._client, self.path, self.title
         player, seq, session = self.player, next(self._reports), self._session
+        who = self._who
 
         def work():
             return client.command("progress", path=path, pos=pos, dur=dur, title=title,
                                   playing=bool(playing), player=player, seq=seq,
-                                  session=session)
+                                  session=session, who=who)
 
         def done(result):
             ok = isinstance(result, dict) and result.get("ok")
@@ -437,7 +442,8 @@ class LocalPlayer(QObject):
         a newer one. If someone used VLC itself since, that's what goes on."""
         path, at, url, vlc, client = self.path, self._ended, self._url, self._vlc, self._client
         gen, idle = self._gen, not self.now      # not idle yet: only just told to stop
-        picked = {"audio": self.audio, "sub": self.sub}
+        who = self._who
+        picked = {"audio": self.audio, "sub": self.sub, "who": who}
 
         def by_hand():
             st = vlc.status() if idle else None
@@ -454,7 +460,8 @@ class LocalPlayer(QObject):
                 self._stopped, self._ended = False, None
                 self._timer.start()
                 return self.poll()
-            self._run(lambda: client.command("arrive", player=self.player, path=path), newest)
+            self._run(lambda: client.command("arrive", player=self.player, path=path, who=who),
+                      newest)
 
         def newest(answer):
             if gen != self._gen:
@@ -516,7 +523,7 @@ class LocalPlayer(QObject):
         """Next or previous episode, as the server's library orders them."""
         if not self.path:
             return
-        client, path, gen = self._client, self.path, self._gen
+        client, path, gen, who = self._client, self.path, self._gen, self._who
 
         def work():
             return client.command("neighbor", path=path, step=1 if direction > 0 else -1)
@@ -529,7 +536,7 @@ class LocalPlayer(QObject):
                 return
             nxt = result.get("path") if isinstance(result, dict) and result.get("ok") else ""
             if nxt:
-                self.play(nxt, 0)
+                self.play(nxt, 0, who=who)
             else:
                 self.message.emit("info", "No next episode" if direction > 0
                                   else "No previous episode")
@@ -565,7 +572,7 @@ class LocalPlayer(QObject):
         server says what was played there since and where this file is by now;
         it also pauses its own VLC if that was playing for this computer."""
         self.now, self._advance, self._hidden, self._away = {}, False, False, False
-        gen, client, player = self._gen, self._client, self.player
+        gen, client, player, who = self._gen, self._client, self.player, self._who
         held = self.path if self.path and self._issued == self._item else ""
         self._entering = True                # nothing is shown or reported until then
 
@@ -575,7 +582,7 @@ class LocalPlayer(QObject):
             self._entering = False
             if held:
                 self._catch_up(answer if isinstance(answer, dict) else {})
-        self._run(lambda: client.command("arrive", player=player, path=held), done)
+        self._run(lambda: client.command("arrive", player=player, path=held, who=who), done)
         self.changed.emit()
 
     def _catch_up(self, answer):

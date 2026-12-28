@@ -205,7 +205,7 @@ def test_find_a_setting_narrows_settings_to_what_matches(interface):
     assert not page.property("anyResult")
     find.setProperty("text", "")
     settle()
-    assert all(s.property("visible") for s in by_title().values()) and warnings == []
+    assert all(s.property("visible") for title, s in by_title().items() if title != "People") and warnings == []
 
 
 def _items(root):
@@ -376,7 +376,8 @@ def test_settings_highlight_steps_through_every_section_in_order(interface, heig
     for step in range(41):
         flick.setProperty("contentY", room * step / 40)
         seen.append(page.property("current"))
-    assert seen == sorted(seen) and set(seen) == set(range(7)), seen
+    shown = {i for i in range(8) if i != 5}         # no People section: this server has none
+    assert seen == sorted(seen) and set(seen) == shown, seen
     # a clicked section stays chosen until the page is scrolled by hand
     call(page, "scrollTo", 1)
     settle(500)

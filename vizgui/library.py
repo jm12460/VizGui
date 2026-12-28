@@ -1183,7 +1183,11 @@ class Library:
                     return key, it, e
         return None, None, None
 
-    def overview(self, refresh=False, continue_limit=20):
+    def _history(self, who):
+        """One person's watch history (profiles.py)."""
+        return self._load_history() if who == history.FIRST else self._load_history(who)
+
+    def overview(self, refresh=False, continue_limit=20, who=history.FIRST):
         """Home screen: continue-watching row, shows, movies.
 
         ``scanning`` is read before the items: a rescan that ends in between
@@ -1192,7 +1196,7 @@ class Library:
         self.scan(force=refresh)
         status = self.status()
         items, errors, _ = self._snapshot()
-        hist = self._load_history()
+        hist = self._history(who)
         shows, movies, cont = [], [], []
         for it in items.values():
             if it["kind"] == "show":
@@ -1212,22 +1216,22 @@ class Library:
         return {"ok": True, "continue": cont[:continue_limit], "shows": shows,
                 "movies": movies, "errors": errors, **status}
 
-    def movie(self, key):
+    def movie(self, key, who=history.FIRST):
         """Movie detail: the summary (progress included) plus where it is."""
         it = self.item(key)
         if not it or it["kind"] != "movie":
             return {"ok": False, "error": "Movie not found"}
-        out = _movie_summary(it, self._load_history())
+        out = _movie_summary(it, self._history(who))
         out["folder"] = it.get("folder")
         out["ok"] = True
         return out
 
-    def show(self, key):
+    def show(self, key, who=history.FIRST):
         """Show detail with seasons, per-episode progress and next-up."""
         it = self.item(key)
         if not it or it["kind"] != "show":
             return {"ok": False, "error": "Show not found"}
-        eps, prog = show_progress(it, self._load_history())
+        eps, prog = show_progress(it, self._history(who))
         out = _summary(it, prog)
         out["seasons"] = _seasons(eps)
         out["ok"] = True

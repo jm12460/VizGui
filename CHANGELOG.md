@@ -7,6 +7,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **A history for each person.** Settings → People, in the app or on the phone:
+  add someone, and each of you has your own history and Continue watching, with
+  a name and a color. Every phone and computer asks "Who's watching?" once and
+  remembers it; switch at the top. What plays counts for whoever started it,
+  also the episodes that follow. What was watched so far stays the first
+  person's, and with one person nothing changes. There are no passwords: it's
+  for convenience, not privacy. Needs this version on the server too.
 - **Episode pictures from TMDB**, when there's a TMDB key in Settings. Without
   one, or for an episode TMDB has no picture of, it stays a frame of the file.
 
@@ -20,6 +27,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Covers from before the TMDB key was added** never changed: only shows and
   movies without any picture were looked up. The others now are too, when
   they're next shown. If TMDB has nothing or doesn't answer, the old one stays.
+- **Play after Stop started from the beginning** in the server's VLC, and saved
+  that over your place, if the server had restarted while VLC was paused.
+- **When the server refuses something**, a connected app now says why, instead
+  of "HTTP Error 409".
 - **A folder with several movies**, such as a trilogy, showed only the largest
   one. Each now has its own place in Movies.
 - **Your place wasn't saved** when VizGui restarted while VLC played on: it

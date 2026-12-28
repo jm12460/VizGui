@@ -116,7 +116,7 @@ class StoppingController:
     def web_status(self):
         raise webremote.ServerStopping("Server is stopping")
 
-    def web_history(self):
+    def web_history(self, who="main"):
         return []
 
     def web_dispatch(self, kind, payload):

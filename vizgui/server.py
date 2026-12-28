@@ -26,7 +26,7 @@ from .playback import TARGET_FACTORIES, TargetCapabilities, VlcTarget
 from .net import local_ip
 from .paths import log
 from .webremote import ServerStopping, start_secure_web_server, start_web_server
-from . import devices, source_admin, platforms, securelink, server_handoff
+from . import devices, history, source_admin, platforms, securelink, server_handoff
 
 
 DEV_SERVER_VLC_ENV = "VIZGUI_DEV_SERVER_VLC"   # older opt-in, still honored
@@ -164,8 +164,8 @@ class HeadlessController:
     def web_status(self):
         return self.call(self.engine.web_status)
 
-    def web_history(self):
-        return self.call(self.engine.web_history)
+    def web_history(self, who=history.FIRST):
+        return self.call(self.engine.web_history, who)
 
     def web_pair(self, pin, name="Phone"):
         return self.call(self.engine.web_pair, pin, name)

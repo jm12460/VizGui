@@ -266,3 +266,14 @@ def test_after_a_restart_vlc_is_followed_by_name(house):
     h = house
     h.go(("pick", DESK, SERVER_VLC), 3, ("play", DESK, A3, True), 60, ("restart",), 40)
     assert h.vlc.state == "PLAYING" and window_of(h, DESK) == (True, "S01E03.mkv", True)
+
+
+def test_stopped_after_only_being_seen_paused_since_a_restart(house):
+    """2026-12-27, evening 279 with two people: Play began at 0:00, and that
+    place was saved over the one it was stopped at."""
+    h = house
+    h.go(("pick", DESK, SERVER_VLC), 3, ("play", DESK, A3, True), 60, ("button", DESK, "playpause"), 5,
+         ("restart",), 7, ("button", DESK, "stop"), 40)
+    at = h.vlc.last[1]
+    h.go(("button", LAPTOP, "playpause"), 10)
+    assert h.vlc.state == "PLAYING" and h.vlc.pos == pytest.approx(at + 10, abs=5)

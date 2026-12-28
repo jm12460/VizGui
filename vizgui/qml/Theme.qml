@@ -13,6 +13,7 @@ QtObject {
     readonly property color textFaint: Qt.rgba(1, 1, 1, 0.55)
     readonly property color panel: glass ? Qt.rgba(22/255, 26/255, 38/255, 0.55) : "#151925"
     readonly property color panelStrong: glass ? Qt.rgba(22/255, 26/255, 38/255, 0.72) : "#171b27"
+    readonly property color panelMenu: glass ? Qt.rgba(23/255, 27/255, 39/255, 0.97) : "#171b27"
     readonly property color panelBorder: Qt.rgba(1, 1, 1, 0.10)
     readonly property color hover: Qt.rgba(1, 1, 1, 0.16)
     readonly property color subtle: Qt.rgba(1, 1, 1, 0.07)

@@ -44,7 +44,8 @@ Flickable {
                 RowLayout {
                     spacing: 8
                     StatusDot { tone: playback.statusTone }
-                    Text { textFormat: Text.PlainText; text: playback.statusText; color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 14 }
+                    Text { textFormat: Text.PlainText; text: playback.statusText + (people.watcher && playback.hasMedia ? " · for " + people.watcher : "")
+                           color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 14 }
                 }
             }
         }

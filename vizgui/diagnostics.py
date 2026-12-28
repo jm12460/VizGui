@@ -219,7 +219,9 @@ def _history():
     try:
         from . import history
         folder, name = os.path.split(history.HISTORY_PATH)
-        kept = sorted(f for f in os.listdir(folder) if f.startswith(name + ".damaged-"))
+        stem = os.path.splitext(name)[0]             # (and the other people's: history-<id>)
+        kept = sorted(f for f in os.listdir(folder)
+                      if f.startswith(stem) and ".json.damaged-" in f)
     except Exception:
         return []
     return [f"- damaged watch history kept as: {', '.join(kept)}"] if kept else []

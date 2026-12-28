@@ -16,6 +16,10 @@ class ServerConnectionError(RuntimeError):
     """The VizGui server could not be reached."""
 
 
+class ServerRefused(ServerConnectionError):
+    """It was reached, and didn't do it. The text says why."""
+
+
 IDENTITY_CHANGED = ("This server's identity changed (it was reinstalled, or another device "
                     "is answering at its address). Forget it in Settings → Server and phone → "
                     "Server on another computer, and connect again.")
@@ -30,6 +34,15 @@ LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 # Plain HTTP (the local server, or a first contact before pairing). Like the
 # encrypted link, it never follows a redirect: urllib would forward the token.
 _PLAIN = urllib.request.build_opener(securelink.RefuseRedirects())
+
+
+def _reason(response):
+    """Why the server refused, in its own words, or ""."""
+    try:
+        found = json.load(response)
+    except (OSError, ValueError):
+        return ""
+    return str(found.get("error") or "") if isinstance(found, dict) else ""
 
 
 class ServerClient:
@@ -51,10 +64,14 @@ class ServerClient:
         ):
             raise ValueError("Invalid session ID")
         self.session_id = session_id
+        # Who's watching on this computer (profiles.py): sent with every request.
+        self.profile = config.CFG.get("profile") if self.local else None
 
     def _request(self, path, payload=None, expected_server=None, timeout=None):
         url = self._url(path)
         headers = {"X-Viz-Token": self.token}
+        if isinstance(self.profile, str) and self.profile.isascii() and self.profile.isalnum():
+            headers["X-Viz-Profile"] = self.profile
         if expected_server:
             headers["X-Viz-Server-Id"] = expected_server["id"]
             if expected_server.get("instance_id"):
@@ -75,6 +92,10 @@ class ServerClient:
         except urllib.error.HTTPError as exc:
             if exc.code == 403:
                 raise ServerConnectionError(WRONG_NAME) from exc
+            if exc.code == 409:              # it was refused, and the answer says why
+                refused = _reason(exc)
+                if refused:
+                    raise ServerRefused(refused) from exc
             raise ServerConnectionError(
                 f"Cannot communicate with VizGui at {self.host}:{self.port}: {exc}") from exc
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
@@ -350,12 +371,14 @@ def saved_remote(timeout=1.5):
             or not isinstance(entry.get("cert"), str) or not entry.get("cert")):
         return None          # saved before the encrypted link: connect again
     try:
-        return ServerClient(host=str(entry["host"]), port=int(entry.get("port", 8950)),
-                            token=str(entry["token"]), timeout=timeout,
-                            admin_token=entry.get("admin_token") or None,
-                            cert=entry["cert"])
+        client = ServerClient(host=str(entry["host"]), port=int(entry.get("port", 8950)),
+                              token=str(entry["token"]), timeout=timeout,
+                              admin_token=entry.get("admin_token") or None,
+                              cert=entry["cert"])
     except (TypeError, ValueError):
         return None
+    client.profile = entry.get("profile")
+    return client
 
 
 def remember_remote(client):
@@ -364,7 +387,22 @@ def remember_remote(client):
              "cert": client.cert}
     if client.admin_token:
         entry["admin_token"] = client.admin_token
+    if client.profile:
+        entry["profile"] = client.profile
     config.CFG["remote_server"] = entry
+    config.save_config(config.CFG)
+
+
+def pick_profile(client, who):
+    """Someone was picked in the app here: remember it for this server."""
+    client.profile = who
+    entry = config.CFG.get("remote_server")
+    if client.local:
+        config.CFG["profile"] = who
+    elif isinstance(entry, dict) and entry.get("host") == client.host:
+        entry["profile"] = who
+    else:
+        return
     config.save_config(config.CFG)
 
 

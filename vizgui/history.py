@@ -3,6 +3,9 @@
 Stored in ``history.json`` beside the config (never leaves the machine). Keyed by
 absolute path — not by device — so resuming uses whatever target is selected now,
 not the one it was last played on. Pure logic (path-injectable) so it's testable.
+
+Everyone has a history of their own (``who``, see profiles.py). The first
+person's is ``history.json``, as before there were profiles.
 """
 import json
 import os
@@ -15,22 +18,28 @@ from .paths import CONFIG_DIR, log
 HISTORY_PATH = os.path.join(CONFIG_DIR, "history.json")
 CURRENT_PATH = os.path.join(CONFIG_DIR, "current_playback.json")
 
+FIRST = "main"     # the first person: everything watched before there were others
 _FINISHED = 0.92   # watched >= 92% -> treat as finished
 DAMAGED = []       # set aside but not yet shown to the user
 on_damaged = None  # callable(kept_path), set by the window; any thread
 _MIN_POS = 20      # ignore the first few seconds (not worth resuming)
 
 
-def _path():
-    return HISTORY_PATH
+def _path(who=FIRST):
+    if who == FIRST:
+        return HISTORY_PATH
+    if not (isinstance(who, str) and who.isascii() and who.isalnum()):
+        raise ValueError("not a profile id")         # it becomes part of a file name
+    stem, ext = os.path.splitext(HISTORY_PATH)
+    return f"{stem}-{who}{ext}"
 
 
-def _read():
+def _read(who=FIRST):
     """-> (history, writable). A damaged history file is moved aside (kept,
     never overwritten) and reading starts empty; nothing is guessed back. If
     the file exists but can't be read or moved, ``writable`` is False and
     callers must not save over it."""
-    path = _path()
+    path = _path(who)
     try:
         with open(path, "rb") as f:
             raw = f.read()
@@ -83,8 +92,8 @@ def take_damaged():
     return out
 
 
-def load():
-    return _read()[0]
+def load(who=FIRST):
+    return _read(who)[0]
 
 
 def write_json(path, data):
@@ -126,15 +135,15 @@ def _fsync_dir(directory):
         os.close(fd)
 
 
-def _save(d):
+def _save(d, who=FIRST):
     try:
-        write_json(_path(), d)
+        write_json(_path(who), d)
     except (OSError, TypeError, ValueError) as exc:
         log.warning("history: couldn't save %s (%s); the previous file is unchanged",
-                    _path(), exc)
+                    _path(who), exc)
 
 
-def record(path, pos, dur, title="", now=None):
+def record(path, pos, dur, title="", now=None, who=FIRST):
     """Remember progress, including finished files, after 20 seconds of playback."""
     if not path:
         return
@@ -142,7 +151,7 @@ def record(path, pos, dur, title="", now=None):
     pos, dur = int(pos or 0), int(dur or 0)
     if dur > 0:
         pos = min(pos, dur)      # a converted stream's clock can run a little past the end
-    d, writable = _read()
+    d, writable = _read(who)
     if not writable:
         return
     finished = dur > 0 and pos >= dur * _FINISHED
@@ -153,69 +162,81 @@ def record(path, pos, dur, title="", now=None):
                   "title": title or os.path.basename(key),
                   "ts": time.time() if now is None else now,
                   "finished": finished}
-    _save(d)
+    _save(d, who)
 
 
-def place(path):
+def place(path, who=FIRST):
     """The newest recorded {pos, dur, finished} of ``path``, or None."""
-    e = load().get(os.path.abspath(path or ""))
+    e = load(who).get(os.path.abspath(path or ""))
     if not isinstance(e, dict):
         return None
     return {"pos": int(e.get("pos") or 0), "dur": int(e.get("dur") or 0),
             "finished": bool(e.get("finished"))}
 
 
-def resume_pos(path):
+def resume_pos(path, who=FIRST):
     """Seconds to resume `path` from, or 0 if nothing worth resuming."""
-    e = load().get(os.path.abspath(path or ""))
+    e = load(who).get(os.path.abspath(path or ""))
     return int(e.get("pos", 0)) if e and not e.get("finished") else 0
 
 
-def recent(limit=24, exists=os.path.isfile):
+def recent(limit=24, exists=os.path.isfile, who=FIRST):
     """Most-recent-first list of {path,pos,dur,title,ts} for files that still
     exist. `exists` is injectable for testing."""
-    items = [dict(path=k, **v) for k, v in load().items() if not v.get("finished")]
+    items = [dict(path=k, **v) for k, v in load(who).items() if not v.get("finished")]
     items.sort(key=lambda x: x.get("ts", 0), reverse=True)
     return [x for x in items if exists(x["path"])][:limit]
 
 
-def watch_recent(limit=24, exists=os.path.isfile):
+def watch_recent(limit=24, exists=os.path.isfile, who=FIRST):
     """Recent unfinished and finished files, newest first."""
-    items = [dict(path=k, **v) for k, v in load().items()]
+    items = [dict(path=k, **v) for k, v in load(who).items()]
     items.sort(key=lambda x: x.get("ts", 0), reverse=True)
     return [x for x in items if exists(x["path"])][:limit]
 
 
-def mark_finished(path):
+def mark_finished(path, who=FIRST):
     """Keep a recorded item after a confirmed end with unknown duration."""
-    d, writable = _read()
+    d, writable = _read(who)
     if not writable:
         return
     entry = d.get(os.path.abspath(path or ""))
     if entry:
         entry["finished"] = True
-        _save(d)
+        _save(d, who)
 
 
-def forget(path):
-    d, writable = _read()
+def forget(path, who=FIRST):
+    d, writable = _read(who)
     if writable and d.pop(os.path.abspath(path or ""), None) is not None:
-        _save(d)
+        _save(d, who)
 
 
-def clear():
-    _, writable = _read()          # a damaged file is kept aside first
+def clear(who=FIRST):
+    _, writable = _read(who)       # a damaged file is kept aside first
     if writable:
-        _save({})
+        _save({}, who)
 
 
-def set_current(path, title="", resume_base=0):
+def delete(who):
+    """A person was removed: their history goes too. (Never the first one's.)"""
+    if who == FIRST:
+        return
+    try:
+        os.remove(_path(who))
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        log.warning("history: couldn't delete %s (%s)", _path(who), exc)
+
+
+def set_current(path, title="", resume_base=0, who=FIRST):
     """Persist the source identity for reconnecting the UI to an active Cast."""
     if not path:
         return
     try:
         write_json(CURRENT_PATH, {"path": os.path.abspath(path), "title": title,
-                                  "resume_base": int(resume_base or 0)})
+                                  "resume_base": int(resume_base or 0), "who": who})
     except OSError as exc:
         log.warning("history: couldn't save the current cast (%s)", exc)
 
@@ -230,6 +251,12 @@ def current():
     except Exception:
         pass
     return None
+
+
+def whose(entry):
+    """The person a saved playback is for (older versions didn't say)."""
+    who = entry.get("who")
+    return who if isinstance(who, str) and who.isascii() and who.isalnum() else FIRST
 
 
 def clear_current():
@@ -269,13 +296,14 @@ def capture_interrupted(*, replace=False):
     path = saved["path"]
     if not isinstance(path, str) or not os.path.isabs(path):
         return None
-    record = load().get(path)
+    who = whose(saved)
+    record = load(who).get(path)
     if (not isinstance(record, dict) or type(record.get("pos")) is not int
             or record["pos"] < _MIN_POS or not os.path.isfile(path)):
         return None
     entry = {"id": str(uuid.uuid4()), "path": path,
              "title": record.get("title") or saved.get("title") or os.path.basename(path),
-             "pos": record["pos"]}
+             "pos": record["pos"], "who": who}
     try:
         write_json(_interrupted_path(), entry)       # private (0600) like before
     except OSError as exc:
@@ -300,7 +328,7 @@ def recover_match(media_file, saved, recent, safe=None, exists=os.path.isfile):
     current cast — never guessed from history (that would launch the wrong
     episode). ``safe`` / ``exists`` are injectable for testing.
 
-    -> {path, title, resume_base, reattach} or None.
+    -> {path, title, resume_base, reattach, who} or None.
     """
     if safe is None:
         from .playback.media import safe_name as safe
@@ -310,11 +338,12 @@ def recover_match(media_file, saved, recent, safe=None, exists=os.path.isfile):
         from .playback.prepared import prepared_name
         if is_pipe or media_file in (os.path.basename(sp), safe(sp), prepared_name(sp)):
             return {"path": sp, "title": saved.get("title") or os.path.basename(sp),
-                    "resume_base": int(saved.get("resume_base", 0)), "reattach": True}
+                    "resume_base": int(saved.get("resume_base", 0)), "reattach": True,
+                    "who": whose(saved)}
     if not is_pipe:                      # a direct cast we can name from history
         for e in recent:
             p = e.get("path", "")
             if media_file in (os.path.basename(p), safe(p)) or e.get("title") == media_file:
                 return {"path": p, "title": e.get("title") or os.path.basename(p),
-                        "resume_base": 0, "reattach": True}
+                        "resume_base": 0, "reattach": True, "who": whose(e)}
     return None                          # live stream we didn't save -> don't guess

@@ -11,6 +11,11 @@ engine plays, "player:<id>:<n>" for another computer's VLC. A file belongs to
 the writer that last started it, or since took it further. Only that one may
 move its place back.
 
+Everyone has a place of their own in a file (profiles.py), so a writer's name
+also says who started it, unless that's the first person: "server:<run>:<n>:<who>".
+Whoever's place it is goes along wherever that name goes: into a paused VLC, a
+TV that plays on, the next episode, a restart.
+
 A player that was paused doesn't notice when the server restarts, so this is
 kept in ``playback_state.json`` beside the history, with the screen this engine
 is on. An engine that doesn't own playback keeps its own in memory only.
@@ -19,15 +24,28 @@ import json
 import os
 import secrets
 
-from . import history
+from . import history, profiles
+from .history import FIRST
 from .paths import log
 
 FILE = "playback_state.json"
 MAX = 200                  # files and players remembered
 
 
-def _key(path):
-    return os.path.normcase(os.path.normpath(path))
+def _key(path, who=FIRST):
+    key = os.path.normcase(os.path.normpath(path))
+    return key if who == FIRST else f"{who}:{key}"
+
+
+def name(kind, player, start, who=FIRST):
+    """The writer's name for one start."""
+    return f"{kind}:{player}:{start}" + ("" if who == FIRST else f":{who}")
+
+
+def whose(writer):
+    """The person a writer's place is for."""
+    parts = writer.split(":")
+    return parts[3] if len(parts) == 4 and parts[0] in ("server", "player") else FIRST
 
 
 def _set(d, key, value):
@@ -42,13 +60,14 @@ class Places:
     def __init__(self, keep=True):
         self._keep = keep
         self._run, self._turn = secrets.token_hex(4), 0
-        self.writer = f"server:{self._run}:0"    # what this engine plays now
-        self.owners = {}                 # file -> its writer
+        self.writer = name("server", self._run, 0)    # what this engine plays now
+        self.owners = {}                 # file (and whose place in it) -> its writer
         self.reached = {}                # writer -> the last place it told
         self.starts = {}                 # other players: (last start's number, file)
         self.played_for = {}             # computer -> last file played here for it
         self.screen = None               # {type, addr} of the target it's on
         self.stopped = None              # what VLC here stopped at (see Engine._play_again)
+        self.last_who = {}               # screen -> whom something was last started for there
         if keep:
             self._load()
 
@@ -79,6 +98,9 @@ class Places:
             log.warning("places: %s can't be used, starting without it (%s)", self._file(),
                         type(exc).__name__)
             return
+        people = kept.get("last_who")            # (not there before profiles)
+        self.last_who = {k: v for k, v in people.items() if isinstance(v, str)} \
+            if isinstance(people, dict) else {}
         self.owners, self.played_for = texts["owners"], texts["played_for"]
         self.reached, self.starts = reached, starts
         self.screen, self.stopped = screen if isinstance(screen, dict) else None, stopped
@@ -92,6 +114,7 @@ class Places:
             history.write_json(self._file(), {
                 "writer": self.writer, "owners": self.owners, "reached": self.reached,
                 "starts": self.starts, "played_for": self.played_for, "screen": self.screen,
+                "last_who": self.last_who,
                 "stopped": self.stopped and {
                     k: self.stopped[k] for k in ("path", "pos", "writer", "audio", "sub")}})
         except OSError as exc:
@@ -99,20 +122,35 @@ class Places:
 
     # ── whose place counts ─────────────────────────────────────────────────
 
-    def owner(self, path):
-        return self.owners.get(_key(path))
+    @property
+    def who(self):
+        """Whose playback this engine's is."""
+        return whose(self.writer)
+
+    def is_for(self, who):
+        """It turns out that what this engine found playing is ``who``'s."""
+        if who != self.who:
+            self.writer = name("server", self._run, 0, who)
+            self._note_who()
+            self.save()
+
+    def owner(self, path, who=None):
+        return self.owners.get(_key(path, self.who if who is None else who))
 
     def claim(self, path, writer):
         """``writer`` starts this file: from now on its place counts."""
-        changed = self.owner(path) != writer
-        _set(self.owners, _key(path), writer)
+        who = whose(writer)
+        changed = self.owner(path, who) != writer
+        _set(self.owners, _key(path, who), writer)
         if changed:
             self.save()
 
-    def new_turn(self, path, computers=()):
-        """This engine starts ``path``, for these computers."""
+    def new_turn(self, path, computers=(), who=None):
+        """This engine starts ``path``, for these computers and this person
+        (the one it played for until now, when it isn't said)."""
         self._turn += 1
-        self.writer = f"server:{self._run}:{self._turn}"
+        self.writer = name("server", self._run, self._turn, self.who if who is None else who)
+        self._note_who()
         for player in computers:
             _set(self.played_for, player, path)
         self.claim(path, self.writer)
@@ -138,21 +176,25 @@ class Places:
         but only by playing on: a player that's still paused where it was
         (or was moved to by hand) only repeats itself. -> saved?"""
         writer = writer or self.writer
+        who = whose(writer)
+        if not profiles.known(who):
+            return False                     # removed while it played
         before = self.reached.get(writer, -1)
         _set(self.reached, writer, int(pos))
-        if self.owner(path) not in (None, writer):
-            newest = history.place(path)
+        if self.owner(path, who) not in (None, writer):
+            newest = history.place(path, who)
             if pos <= before + 3 or (newest is not None and pos < newest["pos"]):
                 return False
         self.claim(path, writer)
-        history.record(path, pos, dur, title)
+        history.record(path, pos, dur, title, who=who)
         return True
 
     def moved_on(self, path, pos, writer=None):
         """The newest place of ``path`` if it was watched elsewhere since a
         player here was paused at ``pos``, or None."""
-        newest = history.place(path)
-        if (self.owner(path) in (None, writer or self.writer) or newest is None
+        writer = writer or self.writer
+        newest = history.place(path, whose(writer))
+        if (self.owner(path, whose(writer)) in (None, writer) or newest is None
                 or newest["finished"] or abs(newest["pos"] - pos) <= 3):
             return None
         return newest["pos"]
@@ -161,25 +203,31 @@ class Places:
         """Where a player that stopped at ``pos`` plays ``path`` again: at the
         newest place if it was watched elsewhere since, at the start if it was
         watched to its end there."""
-        newest = history.place(path)
-        if newest is None or self.owner(path) in (None, writer):
+        newest = history.place(path, whose(writer))
+        if newest is None or self.owner(path, whose(writer)) in (None, writer):
             return pos
         return 0 if newest["finished"] else newest["pos"]
 
     # ── the watch history is the user's to clear ───────────────────────────
 
-    def forget(self, path):
-        """Keep no trace of a file taken out of the history."""
+    def forget(self, path, who=FIRST):
+        """Keep no trace of a file taken out of someone's history."""
         key = _key(path)
-        self.owners.pop(key, None)
-        if self.stopped and _key(self.stopped["path"]) == key:
+        self.owners.pop(_key(path, who), None)
+        if self.stopped and self._stopped_for(who) and _key(self.stopped["path"]) == key:
             self.stopped = None
         self.starts = {k: (n, "" if _key(p) == key else p) for k, (n, p) in self.starts.items()}
         self.played_for = {k: p for k, p in self.played_for.items() if _key(p) != key}
         self.save()
 
-    def clear(self):
-        self.owners, self.played_for, self.stopped = {}, {}, None
+    def _stopped_for(self, who):
+        return whose(str(self.stopped["writer"])) == who
+
+    def clear(self, who=FIRST):
+        self.owners = {k: w for k, w in self.owners.items() if whose(w) != who}
+        self.played_for = {}
+        if self.stopped and self._stopped_for(who):
+            self.stopped = None
         self.starts = {k: (n, "") for k, (n, _) in self.starts.items()}
         self.save()
 
@@ -189,15 +237,22 @@ class Places:
     def _screen(target):
         return {"type": target.get("type", "cast"), "addr": target.get("addr") or ""}
 
+    def _note_who(self):
+        if self.screen:
+            _set(self.last_who, "{type} {addr}".format(**self.screen), self.who)
+
     def is_on(self, target):
         return self._screen(target) == self.screen
 
     def on(self, target):
         """This engine is on ``target`` now. What it finds playing on another
-        screen isn't its last start, unless it knows better (Engine._readopt)."""
+        screen isn't its last start, unless it knows better (Engine._readopt),
+        but it's for whoever something was last started for there."""
         screen = self._screen(target)
         if screen != self.screen:
-            self.screen, self.writer = screen, f"server:{self._run}:0"
+            who = self.last_who.get("{type} {addr}".format(**screen))
+            self.screen = screen
+            self.writer = name("server", self._run, 0, profiles.resolve(who))
             self.save()
 
     def last_on(self, targets, indexes):

@@ -22,7 +22,7 @@ Item {
     // Section list on the left (hidden in a narrow window): click to scroll
     // there; the highlight follows the scroll position.
     readonly property bool showNav: width >= 640
-    readonly property var sections: [tvs, sources, server, playbackSection, librarySection, appearance, about]
+    readonly property var sections: [tvs, sources, server, playbackSection, librarySection, peopleSection, appearance, about]
     // The Find box: lower-case words, every one must appear.
     readonly property string query: finder.text.trim().toLowerCase()
     function hit(text) {
@@ -49,7 +49,7 @@ Item {
         const line = flick.contentY + fraction * flick.height + (1 - fraction) * 24
         let at = 0
         for (let i = 0; i < sections.length; i++)
-            if (sections[i].y <= line) at = i
+            if (sections[i].visible && sections[i].y <= line) at = i
         return at
     }
     function scrollTo(i) {
@@ -188,7 +188,8 @@ Item {
             }
             return false
         }
-        visible: full || anyRow
+        property bool available: true
+        visible: available && (full || anyRow)
         Layout.fillWidth: true
         implicitHeight: header.implicitHeight + body.implicitHeight + 58
         RowLayout {
@@ -575,6 +576,15 @@ Item {
                 PillButton { text: library.loading ? "Scanning…" : "Rescan"; enabled: !library.loading; pillHeight: 40
                              onClicked: library.refresh() }
             }
+        }
+
+        Section {
+            id: peopleSection
+            glyph: "person"
+            title: "People"
+            keywords: "profiles users who watching family history separate name color add remove switch"
+            available: people.supported
+            PeopleList { Layout.fillWidth: true; visible: peopleSection.full }
         }
 
         Section {

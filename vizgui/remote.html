@@ -28,9 +28,31 @@ header{padding:12px 16px 6px;display:flex;align-items:center;gap:10px}
 header .t{font-weight:800;font-size:17px}
 #target{flex:1;min-width:0}
 #gear{width:44px;min-height:44px;flex:none;font-size:17px;padding:9px 0}
+/* who's watching on this phone: a color and a letter, only when there are more people */
+#who{display:none;width:44px;height:44px;min-height:44px;flex:none;padding:0;border:0;background:transparent}
+#who.on{display:block}
+.dot{display:flex;align-items:center;justify-content:center;width:34px;height:34px;margin:0 auto;border-radius:50%;color:#07080c;font-size:16px;font-weight:800;flex:none}
+#whobox{z-index:25;align-items:center;justify-content:center}
+#whobox h2{font-size:24px;font-weight:800;text-align:center}
+#wholist{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;max-width:420px}
+#wholist button{width:104px;padding:14px 6px;background:transparent;border-color:transparent;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#wholist .dot{width:68px;height:68px;font-size:30px;margin-bottom:10px}
+#whobox p{color:var(--dim);font-size:13px;line-height:1.4;text-align:center;max-width:340px}
+#people .prow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 12px;margin-bottom:8px}
+#people .prow .dot{margin:0}
+#people .prow span:last-child{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#people input{width:100%;font-size:16px;padding:12px;border-radius:14px;background:var(--card);border:1px solid var(--bd);color:var(--txt);margin-bottom:8px}
+#people .pedit{padding:12px;margin-bottom:8px;border:1px solid var(--bd);border-radius:16px}
+#people .pcols{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+#people .pcols button{width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;border:3px solid transparent}
+#people .pcols button.on{border-color:#fff}
+#people .pact{display:flex;gap:8px}
+#people .pact button{flex:1;padding:12px 6px}
+#people .pnote{color:var(--dim);font-size:13px;line-height:1.4;margin:0 2px 10px}
 #cont{flex:none;min-height:44px;padding:9px 12px;font-size:14px;white-space:nowrap}
 /* narrow phones: drop the name so the TV picker keeps room for its text */
 @media (max-width:370px){header .t{display:none}header{gap:8px}}
+@media (max-width:480px){header:has(#who.on) .t{display:none}header:has(#who.on){gap:8px}}
 #npbar{padding:2px 16px 12px}
 .np-top{display:flex;align-items:center}
 .np-title{font-size:15px;font-weight:600;word-break:break-word;flex:1}
@@ -232,6 +254,7 @@ nav .ico{display:block;width:56px;margin:0 auto 3px;padding:4px 0;border-radius:
  <header><div class="t">VizGui</div>
   <select id="target" onchange="setTarget(this.value)" aria-label="Play on"></select>
   <button id="cont" onclick="openContinue()" title="Recent watching" aria-label="Recent watching">Recent</button>
+  <button id="who" onclick="openWho()" aria-label="Who's watching"></button>
   <button id="gear" onclick="openSettings()" title="Settings" aria-label="Settings"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>
  </header>
  <div id="conn" role="status" aria-live="polite"></div>
@@ -300,6 +323,12 @@ nav .ico{display:block;width:56px;margin:0 auto 3px;padding:4px 0;border-radius:
  </div>
 </div>
 
+<div id="whobox" class="overlay" role="dialog" aria-modal="true" aria-labelledby="whohead">
+ <h2 id="whohead">Who's watching?</h2>
+ <div id="wholist"></div>
+ <p>Each person has their own Continue watching. This phone remembers who you pick; switch any time at the top.</p>
+</div>
+
 <div id="continue" class="overlay">
  <h2>Recent watching</h2>
  <div id="clist"></div>
@@ -335,6 +364,7 @@ nav .ico{display:block;width:56px;margin:0 auto 3px;padding:4px 0;border-radius:
   <div id="devs"></div></div>
  <div class="set-row"><div class="sect">MEDIA SOURCE (for Browse)</div>
   <select id="setsrc" onchange="pickSource(this.value)" aria-label="Media source for Browse"></select></div>
+ <div class="set-row" id="peoplerow"><div class="sect">PEOPLE</div><div id="people"></div></div>
  <button id="setclose" onclick="closeSettings()">Done</button>
 </div>
 
@@ -369,6 +399,8 @@ if(location.hash.indexOf('t=')>=0){try{localStorage.setItem('viztoken',decodeURI
 let QRPIN='';if(location.hash.indexOf('p=')>=0){QRPIN=decodeURIComponent(location.hash.split('p=')[1]);try{history.replaceState(null,'',location.pathname);}catch(e){}}
 let TOKEN=localStorage.getItem('viztoken')||'';
 function $(id){return document.getElementById(id);}
+/* Who's watching on this phone: sent with every request (profiles.py). */
+let WHO='', PEOPLE=null;try{WHO=localStorage.getItem('vizwho')||'';}catch(e){}
 /* ---- connection: timeouts, lost/regained, pairing expiry ----
    Polls run one at a time (setTimeout chain, never overlapping), pause while
    the page is hidden, and back off while VizGui is unreachable. */
@@ -397,7 +429,7 @@ async function request(p,o,ms){o=Object.assign({},o);const cancel=o.cancel,ac=ne
 /* Every reply is an object with ok. __net: VizGui couldn't be reached (or is
    restarting), __late: because it didn't answer in time; __401: this phone's
    pairing isn't valid. */
-async function api(p,o,ms){o=o||{};o.headers=Object.assign({'X-Viz-Token':TOKEN},o.headers||{});
+async function api(p,o,ms){o=o||{};o.headers=Object.assign({'X-Viz-Token':TOKEN},/^[A-Za-z0-9]+$/.test(WHO)?{'X-Viz-Profile':WHO}:{},o.headers||{});
  let r;try{r=await request(p,o,ms);}catch(e){return{ok:false,__net:true,__late:!!e.late,error:"Can't reach VizGui."};}
  if(r.status===401){authExpired();return{ok:false,__401:true,error:'This phone needs to be paired again.'};}
  let d=null;try{d=await r.json();}catch(e){}
@@ -555,7 +587,7 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  if(ts!==lastTargets){lastTargets=ts;tsel.replaceChildren(...d.targets.map(t=>opt(t.i,t.name+(t.selectable===false&&t.note?' ('+t.note+')':''),t.selectable===false)));}
  tsel.value=d.target_index;
  const on=d.targets.find(t=>t.i===d.target_index);TARGET=on?on.name:'';
- syncHandoff(d);
+ syncHandoff(d);syncPeople(d);
  CAPS=d.capabilities||{};
  $('rplaypause').disabled=CAPS.pause===false;$('rstop').disabled=CAPS.stop===false;
  $('rrewind').disabled=CAPS.seek===false;$('rforward').disabled=CAPS.seek===false;
@@ -615,7 +647,7 @@ function toggleAN(){anState=!anState;cmd({kind:'autonext',on:anState});const an=
 async function openSettings(){const d=await api('/api/status');if(d.__401)return;
  if(d.__net){toast("Can't reach VizGui. Settings need a connection.");return;}
  const s=$('setsrc');s.replaceChildren(...(d.sources||[]).map(x=>opt(x.i,x.name)));s.value=curSrc;
- $('devs').replaceChildren();$('settings').classList.add('on');}
+ $('devs').replaceChildren();syncPeople(d);renderPeople();$('settings').classList.add('on');}
 function closeSettings(){$('settings').classList.remove('on');endScan();}
 let scan=null;                                     // the running scan; its button cancels it
 function endScan(){if(scan)scan.abort();scan=null;$('scanbtn').textContent='Rescan for TVs';}
@@ -636,6 +668,54 @@ async function scanCast(){const box=$('devs');
 async function addCast(v){const r=await cmd({kind:'addcast',name:v.name,addr:v.addr,cast_port:v.cast_port,uuid:v.uuid},true);
  if(r&&r.ok===false){$('devs').replaceChildren(msgDiv(r.error||'Could not add this TV.'));return;}
  setTimeout(poll,300);closeSettings();}
+/* ---- who's watching ---- */
+const WHO_COLORS=['#4f8cff','#ff6b8b','#35c48d','#f5a524','#a97bff','#22b8cf','#ff8552','#8f9bb3'];
+function dot(p){const s=document.createElement('span');s.className='dot';s.style.background=WHO_COLORS.includes(p.color)?p.color:WHO_COLORS[0];
+ s.setAttribute('aria-hidden','true');s.textContent=([...String(p.name||'?').trim()][0]||'?').toUpperCase();return s;}
+function setWho(id){WHO=id;try{localStorage.setItem('vizwho',id);}catch(e){}}
+/* No list: a VizGui from before there were people. One person: an empty list. */
+function syncPeople(d){const now=Array.isArray(d.profiles)?d.profiles:null,changed=JSON.stringify(now)!==JSON.stringify(PEOPLE);
+ PEOPLE=now;$('peoplerow').style.display=now?'':'none';
+ const many=!!now&&now.length>1,me=many&&now.find(p=>p.id===WHO);
+ $('who').classList.toggle('on',!!me);
+ if(me&&(changed||!$('who').children.length)){$('who').replaceChildren(dot(me));$('who').setAttribute('aria-label',"Who's watching: "+me.name);}
+ if(many&&!me){if(changed||!$('whobox').classList.contains('on'))openWho();}
+ else if(!many)$('whobox').classList.remove('on');
+ if(changed&&$('settings').classList.contains('on'))renderPeople();}
+function openWho(){$('wholist').replaceChildren(...(PEOPLE||[]).map(p=>{const b=document.createElement('button');
+ b.appendChild(dot(p));b.appendChild(document.createTextNode(p.name));b.addEventListener('click',()=>pickWho(p.id));return b;}));
+ $('whobox').classList.add('on');}
+function pickWho(id){const other=id!==WHO;setWho(id);$('whobox').classList.remove('on');$('who').replaceChildren();syncPeople({profiles:PEOPLE});
+ if(!other)return;closeDetail();LIB=null;
+ if($('v-library').classList.contains('on'))loadLibrary(false);if($('continue').classList.contains('on'))loadContinue();}
+function field(label,value){const i=document.createElement('input');i.type='text';i.maxLength=24;i.placeholder=label;i.value=value||'';
+ i.setAttribute('aria-label',label);i.setAttribute('autocomplete','off');return i;}
+function act(label,fn,main){const b=document.createElement('button');b.textContent=label;if(main)b.className='ac';b.addEventListener('click',fn);return b;}
+function box(cls,...kids){const d=document.createElement('div');d.className=cls;kids.forEach(k=>d.appendChild(k));return d;}
+function note(text){const d=box('pnote');d.textContent=text;return d;}
+async function changePeople(b){const d=await cmd(b);if(d&&d.ok)await poll();return !!(d&&d.ok);}
+function renderPeople(editing){const list=$('people'),many=(PEOPLE||[]).length>1;
+ list.replaceChildren(note(many?'Everyone has their own history and Continue watching. What plays counts for whoever started it. There are no passwords: anyone can pick anyone.':
+  'Add someone to give each of you your own history and Continue watching. What was watched so far stays yours.'));
+ for(const p of PEOPLE||[]){if(p.id===editing){list.appendChild(editPerson(p));continue;}
+  const b=document.createElement('button');b.className='prow';b.appendChild(dot(p));
+  const s=document.createElement('span');s.textContent=p.name+(p.id===WHO?' (this phone)':'');b.appendChild(s);
+  b.setAttribute('aria-label','Change '+p.name);b.addEventListener('click',()=>renderPeople(p.id));list.appendChild(b);}
+ if(editing)return;
+ const first=field('Your name'),next=field(many?'Another name':'Their name');
+ const add=act('Add',async()=>{const name=next.value.trim(),mine=first.value.trim();if(!name||(!many&&!mine))return toast(many?'Enter a name.':'Enter both names.');
+  if(!many)setWho('main');                          // whoever had VizGui to themself
+  if(await changePeople(Object.assign({kind:'profile_add',name},many?{}:{first:mine})))renderPeople();});
+ if(!many)list.appendChild(first);list.appendChild(next);list.appendChild(box('pact',add));}
+function editPerson(p){let color=p.color;const name=field('Name',p.name);
+ const cols=box('pcols',...WHO_COLORS.map((c,i)=>{const b=act('',()=>{color=c;[...cols.children].forEach((x,n)=>x.classList.toggle('on',WHO_COLORS[n]===c));});
+  b.style.background=c;b.setAttribute('aria-label','Color '+(i+1));b.classList.toggle('on',c===color);return b;}));
+ const acts=box('pact',act('Cancel',()=>renderPeople()),act('Save',async()=>{if(await changePeople({kind:'profile_edit',id:p.id,name:name.value,color}))renderPeople();},true));
+ const all=box('pedit',name,cols,acts);
+ if(p.id!=='main'){const rm=act('Remove '+p.name,()=>{all.replaceChildren(note('Remove '+p.name+" and everything they've watched? This can't be undone."),
+   box('pact',act('Keep',()=>renderPeople()),act('Remove',async()=>{if(await changePeople({kind:'profile_remove',id:p.id}))renderPeople();},true)));});
+  rm.style.cssText='width:100%;padding:12px;margin-top:8px';all.appendChild(rm);}
+ return all;}
 function pickSource(i){curSrc=+i;curSub="";closeSettings();tab('browse');}
 /* ---- browse ---- */
 async function loadSources(){const seq=++browseSeq;clearTimeout(searchT);

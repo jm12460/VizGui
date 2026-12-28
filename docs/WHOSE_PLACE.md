@@ -10,6 +10,13 @@ Every start gets a name, its **writer**: `server:<run>:<n>` for what the server
 (or an app on its own) plays, `player:<id>:<n>` for another computer's VLC. Every
 file has one **owner**: the writer whose place counts.
 
+Everyone who watches has places of their own (`vizgui/profiles.py`), so all of
+this is per person. A writer's name says whose start it was, unless it was the
+first person's: `server:<run>:<n>:<who>`. That way it goes along into a paused
+VLC, a TV that plays on, the next episode and a restart. A device says who is
+picked on it with every request (`X-Viz-Profile`); what a computer's own VLC
+reports is for whoever was picked when it was started there.
+
 ## A player says: "I'm at 12:40 in this episode"
 
 ```mermaid
@@ -51,7 +58,7 @@ flowchart TD
 
 `playback_state.json`, beside the history, holds the owners, the last place each
 writer told, which file each computer started last, the screen it plays on and
-what VLC was stopped at. A server that restarts reads it back, since a paused
+what VLC was stopped at, and for whom something was last started on each screen. A server that restarts reads it back, since a paused
 player doesn't notice the restart. A connected app that only watches the server keeps
 its own in memory. Clearing the watch history, or taking a file out of it, clears
 its traces here too.

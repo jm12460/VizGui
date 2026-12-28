@@ -12,6 +12,7 @@ from .files import FilesModel, SearchModel
 from .flows import FlowModel
 from .library import ArtProvider, LibraryModel, NoiseProvider, StillProvider
 from .notices import NoticesModel
+from .people import PeopleModel
 from .phone import PhoneModel, QrProvider
 from .playback import PlaybackModel
 from .recent import RecentModel
@@ -94,6 +95,9 @@ class QmlInterface(QObject):
         self.notices = NoticesModel(backend, self.playback, self)
         self.recent = RecentModel(backend, self)
         self.recent.forgotten.connect(self.library.reload)
+        self.people = PeopleModel(backend, self)
+        self.people.switched.connect(self.library.reload)
+        self.people.switched.connect(self.recent.load)
         self.notices.restartRequested.connect(lambda: self.restart())
         self.notices.connectRequested.connect(lambda: self.restart(connect=True))
         self.setup.saved.connect(self.library.reload)
@@ -138,6 +142,7 @@ class QmlInterface(QObject):
         ctx.setContextProperty("phone", self.phone)
         ctx.setContextProperty("notices", self.notices)
         ctx.setContextProperty("recent", self.recent)
+        ctx.setContextProperty("people", self.people)
         ctx.setContextProperty("statusFeed", self.status)
         ctx.setContextProperty("appState", self.state)
         self.qml_dir = Path(qml_dir)

@@ -571,7 +571,7 @@ class Client:
     local = False
 
     def __init__(self, house):
-        self._house, self.online = house, True
+        self._house, self.online, self.profile = house, True, None
 
     def _server(self):
         return self._house.server if self.online else None
@@ -593,7 +593,11 @@ class Client:
         server = self._server()
         if server is None:
             return {"error": "Cannot communicate with VizGui"}
-        answer = server.engine.web_do(kind, json.loads(json.dumps(payload)))
+        payload = json.loads(json.dumps(payload))
+        who = payload.get("who") or self.profile      # as webremote does it
+        if who:
+            payload["who"] = E.profiles.resolve(who)
+        answer = server.engine.web_do(kind, payload)
         return answer if isinstance(answer, dict) else {"ok": True}
 
     def take(self, path, index):
@@ -609,7 +613,7 @@ class Client:
         server = self._server()
         if server is None:
             return {"error": "offline"}
-        items = server.engine.web_history()
+        items = server.engine.web_history(E.profiles.resolve(self.profile))
         return {"ok": True, "items": [i for i in items if not i.get("playing")],
                 "playing": next((i for i in items if i.get("playing")), None)}
 
@@ -647,6 +651,11 @@ class Computer:
         self.backend.start()
 
     @property
+    def person(self):
+        """Who's picked on it."""
+        return self.client.profile or history.FIRST
+
+    @property
     def status(self):
         return self.backend.status or {}
 
@@ -676,11 +685,12 @@ class Computer:
 
 class House(QObject):
     """Everything together. ``do(action)`` is one thing a person does.
-    ``on_windows``: the desktop app on Windows has the TVs, not a server."""
+    ``on_windows``: the desktop app on Windows has the TVs, not a server.
+    ``people``: how many live there; the second one sits at the Desk PC."""
     def __init__(self, folder, seed=0, auto_next=True, bad_starts=0.02, on_windows=False,
-                 stuck=0.1):
+                 stuck=0.1, people=1):
         super().__init__()
-        self.on_windows = on_windows
+        self.on_windows, self.people = on_windows, [history.FIRST, "b0b"][:people]
         self.clock, self.seed, self.bad_starts = Clock(), seed, bad_starts
         self.stuck = stuck               # share of casts soon after another that never start
         self._draws = collections.Counter()
@@ -710,6 +720,7 @@ class House(QObject):
         self.server = Server(self)
         self.computers = [Computer(self, "Laptop"), Computer(self, "Desk PC"),
                           Computer(self, "Phone", own_vlc=False)]
+        self.computers[1].client.profile = self.people[-1]
         self.clock.run(5)
 
     def _patch(self, monkeypatch, folder, auto_next):
@@ -730,15 +741,16 @@ class House(QObject):
         monkeypatch.setattr(history, "write_json", write_json)
         real_record = history.record
 
-        def record(path, pos, dur, title="", now=None):
-            before = history.load().get(path)
-            real_record(path, pos, dur, title, now)
-            self.rules.saved(path, before, history.load().get(path))
+        def record(path, pos, dur, title="", now=None, who=history.FIRST):
+            before = history.load(who).get(path)
+            real_record(path, pos, dur, title, now, who)
+            self.rules.saved(path, before, history.load(who).get(path), who)
         monkeypatch.setattr(history, "record", record)
         monkeypatch.setattr(E.config, "CFG", {"auto_next": auto_next, "targets": [
             {"type": "cast", "name": "Den TV", "addr": "192.0.2.1"},
             {"type": "cast", "name": "Bedroom TV", "addr": "192.0.2.2"},
-            {"type": "vlc", "name": "VLC (server)"}]})
+            {"type": "vlc", "name": "VLC (server)"}],
+            "profiles": [{"id": who, "name": who} for who in self.people]})
 
         def aim(target):
             self.cast_address = target.get("addr") or self.cast_address
@@ -863,6 +875,14 @@ class House(QObject):
         self._say(f"{c.name} picks screen {target}")
         self.rules.picked(c, target)
         c.window.selectTarget(target)
+
+    def do_person(self, who):
+        """Someone else sits down at this computer, or takes the phone."""
+        c = self.computers[who]
+        if len(self.people) < 2:
+            return False
+        c.client.profile = next(p for p in self.people if p != c.person)
+        self._say(f"{c.name} is {c.person}'s now")
 
     def do_play(self, who, episode, over=False):
         c, path = self.computers[who], self.files[episode]

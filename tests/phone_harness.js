@@ -144,6 +144,7 @@ function load(opts) {
 
   const store = new Map();
   if (opts.token) store.set('viztoken', opts.token);
+  for (const [k, v] of Object.entries(opts.store || {})) store.set(k, v);
   const docListeners = {};
   const document = {
     hidden: false, activeElement: null,
