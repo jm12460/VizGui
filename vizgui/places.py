@@ -199,10 +199,8 @@ class Places:
 
     def is_elsewhere(self, path):
         """The place that counts is what a computer, or another screen of this
-        server's, has got to."""
-        owner = self.owner(path)
-        return owner not in (None, self.writer) and (
-            not owner.startswith("server:") or owner in self._book.writers.values())
+        server's, has got to, also if that one plays something else by now."""
+        return self.owner(path) not in (None, self.writer)
 
     def claim(self, path, writer):
         """``writer`` starts this file: from now on its place counts."""

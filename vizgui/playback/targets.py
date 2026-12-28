@@ -460,13 +460,17 @@ def _same_media(has, path):
         os.path.normpath(path))
 
 
+def has_open(status, path):
+    """Whether a player with this ``status`` has ``path`` loaded."""
+    return isinstance(status, dict) and not status.get("idle") and "error" not in status \
+        and _same_media(status.get("path"), path)
+
+
 def parked(player, path):
     """Whether ``player`` still has ``path`` loaded, paused: a player left
     for another screen may since have been closed, used or played on."""
     st = player.status()
-    if not isinstance(st, dict) or st.get("idle") or st.get("state") != "PAUSED":
-        return False
-    return _same_media(st.get("path"), path)
+    return has_open(st, path) and st.get("state") == "PAUSED"
 
 
 def seek_parked(player, path, pos):

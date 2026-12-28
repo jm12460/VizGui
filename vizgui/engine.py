@@ -94,6 +94,9 @@ def unreadable_media(path):
     return None
 
 
+_LIVE = object()                # see Engine._press
+
+
 @dataclass
 class _Launch:
     """One start of an item, until the TV or VLC took it or it failed."""
@@ -228,6 +231,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._paused_at = None           # when it was paused, while it is
         self._pause_opened = None        # the start that's paused once VLC is open: see _arrive
         self._awaiting = None            # [place a start asked for, since when]: see _settled
+        self._skip_to = None             # (request, place): where to go once that plays (see _press)
         self._started_by = ()            # the computers whose session this playback is
         self._handoff = None             # what a computer's own VLC was left at, to go on here
 
@@ -1388,8 +1392,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         if not self._supports("seek"):
             return self._unsupported("seek")
         self._fallback_disallowed = True
-        self._awaiting = None
         secs = int(secs)
+        self._awaiting = [secs, None, secs < self.playback_position()] if self._skips_later() else None
         if self.now_live and self._now_path:
             at = self.playback_position()
             length = self.source_duration()
@@ -1404,7 +1408,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             if self._now_path:
                 self.places.moved_by_hand(self._now_path, secs)
             player = self.active
-            self._press(lambda: player.seek_to(secs))
+            self._press(lambda: player.seek_to(secs), secs)
 
     # Next/Previous pick the file themselves (the show's order in the library,
     # else the folder's) rather than stepping the player's playlist: that holds
@@ -1470,6 +1474,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._cancel_playback_request("Playback start cancelled by Stop")
         self._settle_playback_request("stopped")
         self._user_stopped = True
+        self._skip_to = None
         self.remember()
         player, index, launch = self.active, self.target_index, self._launch_generation
         where = self.where()
@@ -1559,8 +1564,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             at = max(at, self._began_early[2])      # pressed twice, it goes on 60 s
         if fn in (self.rewind, self.forward):
             to = max(0, at + (30 if fn == self.forward else -30))
-            if self._awaiting is not None:       # not even there yet: then it's on its way to this
-                back = len(self._awaiting) > 2 and self._awaiting[2]
+            if self._awaiting is not None or self._skips_later():    # not even there yet: it's on its way to this
+                back = bool(self._awaiting) and len(self._awaiting) > 2 and self._awaiting[2]
                 self._awaiting = [to, None, back] if to or back else None
             if self._now_path:
                 self.places.moved_by_hand(self._now_path, to)
@@ -1579,14 +1584,52 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         if fn in (self.rewind, self.forward):
             self._seeks.asked(self.active_target_name(),
                               "skip back 30s" if fn == self.rewind else "skip ahead 30s", at)
+            self._press(fn, to)
+            return
         if fn == self.playpause and self._play_parked(fn):
             return
         self._press(fn)
 
-    def _press(self, fn):
-        where = self.where()                 # not for a screen picked since
-        self._run(lambda: fn() if self.where() == where else None,
-                  lambda _: self.poll_cast())
+    def _skips_later(self):
+        """Whether a skip or a jump has to wait: a TV ignores it until it plays."""
+        return bool(self._now_path) and self._is_starting() and self._supports("seek")
+
+    def _press(self, fn, to=None):
+        """``to``: the place that ``fn``, a skip or a jump, goes to. While the
+        item is still starting that's kept until it plays; the last one
+        counts. A live stream can't skip, so it's started again from there,
+        at once: only the player knows it's one before the TV says so."""
+        where, player = self.where(), self.active      # (not for a screen picked since)
+        later = to is not None and self._skips_later()
+        if later:
+            self._skip_to = (self._playback_request["id"], int(to))
+
+        def job():
+            if self.where() != where:
+                return None
+            return fn() if not later else _LIVE if getattr(player, "live", False) is True else None
+
+        def done(result):
+            if result is _LIVE and self.where() == where and self._now_path and self._skip_to:
+                self.now_live = True
+                self._skip_now()
+            else:
+                self.poll_cast()
+        self._run(job, done)
+
+    def _skip_now(self):
+        """What was asked for while it was starting. -> True when it starts again for that."""
+        (request, to), self._skip_to = self._skip_to, None
+        if request != self._playback_request.get("id"):
+            return False                         # that was in something else
+        self._awaiting = None
+        if self.now_live:
+            self.jump_to(to)
+            return True
+        log.info("it plays now: going to %ss, as asked while it was starting", to)
+        player, self._awaiting = self.active, [to, None, to < self.playback_position()]
+        self._press(lambda: player.seek_to(to))
+        return False
 
     def _play_parked(self, fn):
         """Play, back at a VLC that was paused when left. If it was stopped or
@@ -1724,6 +1767,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         if self._np_state == "PLAYING":
             self._saw_playing = True
             self._confirm_start(st)
+            if self._skip_to and not self._is_starting() and self._skip_now():
+                return
         if self._reattach():
             return
         if self._np_state == "PAUSED" and self._saved_pos is None:

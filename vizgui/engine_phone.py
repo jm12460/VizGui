@@ -381,6 +381,9 @@ class PhoneCommands:
             return refused
         by, resume = self._starters(p, path), int(p.get("resume", 0) or 0)
         resume = self._place_left(path, resume, p.get("move_from"), who, p)
+        if self._pressed_twice(path, resume, who):
+            log.info("play pressed again while it's starting: it goes on starting")
+            return self._playback_accepted()
         if self._move_here(path, resume, p.get("move_from"), by, who, p):
             return {"ok": True, "state": "accepted"}
         if self._cast_for(by, path, resume, who):
@@ -392,6 +395,20 @@ class PhoneCommands:
         elif not self._message:
             log.error("cast refused without a reason: %s", path)
         return answer
+
+    TWICE_S = 8
+
+    def _pressed_twice(self, path, resume, who):
+        """The same Play once more, before it plays. Started over it would take
+        that much longer, a TV can get stuck on it, and a jump made meanwhile
+        would be lost."""
+        request = self._playback_request or {}
+        return (request.get("state") in ("accepted", "starting") and self.places.who == who
+                and bool(self._now_path) and _same_file(path, self._now_path)
+                and request.get("requested_position") == max(0, resume)
+                and abs(self.playback_position() - resume) <= self.TWICE_S
+                and self._request_started_at is not None
+                and time.monotonic() - self._request_started_at < self.TWICE_S)
 
     def _listed(self, targets):
         """Whether its number is that of the screen it's on in ``targets``,

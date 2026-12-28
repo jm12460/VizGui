@@ -689,16 +689,56 @@ class LocalPlayer(QObject):
         self._run(lambda: client.command("arrive", player=player, path=held, who=who), done)
         self.changed.emit()
 
+    def hand_over(self, path, resume, then):
+        """"Continue here" on another screen, from this VLC. It was paused when
+        that was picked, but someone may have pressed Play in VLC itself since:
+        then it goes on from there, and this one is paused. then(the place)"""
+        if path != self.path or not self._away or self._issued != self._item:
+            return then(resume)
+        vlc, url, want = self._vlc, self._url, self._want
+
+        def work():
+            from ..playback.targets import has_open
+            st = vlc.status()
+            if not has_open(st, url) or want is not None:
+                return None
+            if st.get("state") == "PLAYING":
+                vlc.pause_only()
+                return st.get("pos")
+            return st.get("pos") if (st.get("pos") or 0) > resume else None
+
+        def done(pos):
+            moved = type(pos) is int and abs(pos - resume) > 3
+            if moved:
+                log.info("VLC on this PC: played on to %ss by hand: going on from there", pos)
+            then(pos if moved else resume)
+        self._command(work, done)
+
     def _catch_up(self, answer):
-        from ..playback.targets import parked, seek_parked
+        from ..playback.targets import has_open, parked, seek_parked
         last, newest = answer.get("last") or {}, answer.get("place") or {}
         vlc, url = self._vlc, self._url
         elsewhere = bool(newest) and not newest.get("yours")
         if (last.get("path") not in (None, self.path)
                 or (elsewhere and newest.get("finished"))):
-            log.info("VLC on this PC: %s was left behind, dropping it", self.title)
-            self._command(lambda: vlc.stop() if parked(vlc, url) else None)
-            return self._forget()
+            gen, self._entering = self._gen, True
+
+            def drop():
+                st = vlc.status()
+                if has_open(st, url) and st.get("state") == "PLAYING":
+                    return True                  # Play was pressed in VLC itself
+                return vlc.stop() if parked(vlc, url) else None
+
+            def dropped(plays):
+                if gen != self._gen:
+                    return                       # something played here, or left again, since
+                self._entering = False
+                if plays is True:
+                    log.info("VLC on this PC: %s is being played by hand: following it", self.title)
+                    return self._caught_up(True)
+                log.info("VLC on this PC: %s was left behind, dropping it", self.title)
+                self._forget()
+            return self._command(drop, dropped)
         # Still on the screen it was continued on: that's what is offered.
         self._hidden = bool(last.get("there"))
         if elsewhere and newest.get("pos"):

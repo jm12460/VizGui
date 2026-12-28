@@ -8,27 +8,12 @@ deferred if they are not worth pursuing.
 
 ## Bugs
 
-- **Simulated evening 5039** — To look into (2026-12-27, the same on 0.10.0).
-  Hours after an episode ended, play/pause from a computer starts another one
-  in the server's VLC, and the rules count that as starting by itself. Either
-  the rule is too strict or VLC goes on with the wrong item. To see it:
-  `VIZGUI_HOUSE_FROM=5039 VIZGUI_HOUSE_EVENINGS=1 python -m pytest
-  tests/test_virtual_house.py`.
-- **More simulated evenings** — To look into (2026-12-28; about 2 in 100).
-  They were there before two people could watch at once, too. What's left:
-  - a TV that's off the network just as something starts on it, so VizGui
-    never sees it play: 61077, 88047, 90594 (its place isn't known then);
-  - an episode goes on on a second screen while the first still plays or is
-    paused at another place, and the rules expect the other one: 21091, 61026,
-    85017, 88008, 89760, 89360, 90730;
-  - Play twice, or a jump and a skip, within 2 seconds: 71027, 90771;
-  - the app on Windows, "Continue here" after a restart goes on from the last
-    place it knew, not where the TV has got to: 82078, 83036;
-  - no next episode on a computer's own VLC after Play in VLC itself: 82141;
-  - a screen that wasn't picked after all, since someone else was watching there
-    or the connection had just gone, but the rules expect it: 90932, 91074;
-  - not looked into: 66050, 67047, 84019, 84094, 88526, 89034, 90398, 90704,
-    90937, 91008.
+- **Simulated evenings that went wrong** — Fixed for 0.11.1 (2026-12-28): all 28
+  that were listed here, and 14 more found on the way. Five were bugs in VizGui
+  (see the changelog); the rest were the simulated house or its rules, which
+  are truer now and also report a jump that does nothing. The last 360 new
+  evenings had none. To see one: `VIZGUI_HOUSE_FROM=5039
+  VIZGUI_HOUSE_EVENINGS=1 python -m pytest tests/test_virtual_house.py`.
 - **The same TV as Cast and as AirPlay counted as two screens** — Fixed for
   0.11.1 (2026-12-28), with simulated TVs; to be tried on a real one that has
   both (the Vizio). They're told apart by address only, so a TV with another

@@ -203,6 +203,10 @@ class RemoteBackend(Backend):
             payload["player"] = self.local.player    # so it's paused if we go on here
         if left:
             payload["left"] = left           # so the server's other windows can go on from it
+        if self.local is not None and kind == "cast" and payload.get("move_from") == self._local_index():
+            path, resume = payload.get("path"), int(payload.get("resume") or 0)
+            return self.local.hand_over(path, resume, lambda pos: self.controller.command(
+                kind, **dict(payload, resume=pos)))
         self.controller.command(kind, **payload)
 
     def _pauses_when_left(self):

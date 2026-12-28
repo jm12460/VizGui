@@ -14,6 +14,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the two said different things, the stricter one counts.
 - **AirPlay says right away** that it can't play a file or start halfway, before
   anything else is stopped for it.
+- **Skips and jumps while something is still starting** aren't lost anymore. They
+  wait until it plays; until now the TV ignored them, and VizGui could show a
+  time the TV wasn't at. A converted video starts again from there at once.
+- **Play pressed twice** starts it once, not over again.
+- **After a restart**, a TV that was behind no longer takes the place of an
+  episode that was watched further, or finished, on another screen.
+- **VLC on this PC, when you use VLC itself**: "Continue here" on another screen
+  goes on from where VLC is by now and pauses it, and picking VLC again shows
+  what it's playing instead of dropping it.
 
 ## [0.11.0] - 2026-12-28
 

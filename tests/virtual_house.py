@@ -228,6 +228,9 @@ class Tv(Player):
                 self.house.clock.at(delay * 0.25, lambda: again == self._turn and play())
 
         def play():
+            if not self.reachable:           # nothing more comes in
+                again = self._turn
+                return self.house.clock.at(1, lambda: again == self._turn and play())
             self.set("PLAYING")
             self.house.started(self, path, resume)
         self.house.clock.at(delay * 0.75, buffer)
@@ -268,16 +271,15 @@ class Tv(Player):
         a longer one it buffers for a while before it plays on."""
         self.reachable = False
         self.house.disturb(f"{self.name}: off the network for {seconds:.0f}s")
-        turn = self._turn
 
         def dry():
-            if turn == self._turn and self.state == "PLAYING":
+            if self.state == "PLAYING":
                 self.set("BUFFERING")
 
         def back():
             self.reachable = True
             self.house.disturb(f"{self.name}: back on the network")
-            if self.state == "BUFFERING" and self.path:
+            if self.state == "BUFFERING" and self.path and not self.stuck_after:
                 again = self._turn
                 self.house.clock.at(self.house.draw("refill", 1, 25),
                                     lambda: again == self._turn and self.set("PLAYING"))
@@ -364,6 +366,8 @@ class SimCast(PlaybackTarget):
             tv.finish("stop")
         elif what == "pause":
             tv.toggle()
+        elif tv.live:
+            pass                             # a live stream can't seek
         elif what == "seek":
             tv.go_to(tv.pos + args[0])
         elif what == "seek_to":
@@ -932,6 +936,7 @@ class House(QObject):
         c = self.computers[who]
         if len(self.people) < 2:
             return False
+        self.clock.run(2)                      # (what was pressed before has been sent by then)
         c.client.profile = next(p for p in self.people if p != c.person)
         for one in (c.notices.someone_else, c.in_use.leave, c.link.refresh):     # as app.py does it
             one()
@@ -1036,7 +1041,10 @@ class House(QObject):
             return False
         self._say(f"someone else casts to {s.name}")
         self.rules.by_hand(s, "foreign")
+        s.before_foreign = (s.last, self.clock.now) if not s.path else None
         s.finish("taken over")
+        if s.before_foreign is None:
+            s.before_foreign = s.last, self.clock.now
         s.path, s.foreign, s.content = ELSEWHERE, True, f"http://192.0.2.77:1/{self.clock.now}"
         s.set("PLAYING", 5)
 
@@ -1049,6 +1057,7 @@ class House(QObject):
     def do_offline(self, who, seconds):
         c = self.computers[who]
         c.client.online = False
+        self.rules.offline(c)
         self.disturb(f"{c.name} is offline for {seconds:.0f}s")
 
         def back():
