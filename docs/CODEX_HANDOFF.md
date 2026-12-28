@@ -171,6 +171,10 @@ first-visible-frame timing, or network behavior.
 
 - `vizgui/engine.py`: Qt-independent playback lifecycle, requests, polling, and
   recovery coordination.
+  `Engine` inherits its less entangled parts:
+  `engine_phone.py` (phone and connected-desktop commands), `engine_formats.py`
+  (going to 1080p) and `engine_tv.py` (the TV's own remote). A test that
+  replaces a name the engine uses does it with `tests/engine_parts.py`.
 - `vizgui/playback/`: target adapters, media probes, seekable preparation, and
   Cast/VLC behavior.
 - `vizgui/platforms/`: Linux, Windows, and macOS operating-system backends.

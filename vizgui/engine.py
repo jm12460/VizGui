@@ -16,7 +16,9 @@ of it too, so the phone works identically with or without the desktop window.
 Its code is in several files, one for each part that barely touches the rest;
 ``Engine`` here inherits them:
 
-* ``engine_phone.py``: what phones and connected desktops ask of it.
+* ``engine_phone.py``: what phones and connected desktops ask of it;
+* ``engine_formats.py``: going to 1080p when a TV can't play a file as it is;
+* ``engine_tv.py``: the TV's own remote and what the TV says about itself.
 """
 import os
 import math
@@ -26,7 +28,6 @@ import time
 from urllib.parse import urlsplit
 
 from . import config
-from . import tvremote
 from . import cast_compatibility
 from . import history
 from . import probe
@@ -34,13 +35,14 @@ from .config import save_config
 from .attempts import AttemptLimiter
 from .helpers import fmt_time, display as _display, same_file as _same_file
 from .paths import log
-from .smartcast import sc_key, sc_status, KEYS
 from .webremote import web_path_ok
-from .playback import (TARGET_FACTORIES, CastTarget, VlcTarget, PlaybackTarget,
-                       TargetCapabilities, UnavailableTarget)
+from .playback import (TARGET_FACTORIES, CastTarget, VlcTarget, TargetCapabilities,
+                       UnavailableTarget)
 from .playback import media
 from .playback.targets import pause_opening, seek_parked
+from .engine_formats import FormatFallback
 from .engine_phone import PhoneCommands
+from .engine_tv import TvRemote
 from .places import Places
 from .seeklog import SeekLog
 
@@ -84,15 +86,13 @@ def unreadable_media(path):
     return None
 
 
-class Engine(PhoneCommands):
+class Engine(PhoneCommands, FormatFallback, TvRemote):
     PLAYBACK_CONFIRM_TIMEOUT = 45
     # A TV that got stuck starting something is given this long, stopped,
     # before it's sent the same again.
     STUCK_REST_S = 5
     TV_STUCK = ("The TV got stuck and didn't start this, twice. Turn it off and on "
                 "(or unplug it for 30 seconds), then play it again.")
-    FALLBACK_BUFFER_WAIT = 8
-    FALLBACK_BUFFER_MIN_POLLS = 3
     NETWORK_RECOVERY_WAIT = 10
     def __init__(self, run_async=run_sync, on_change=None, on_status=None,
                  playback_role="owner", target_factories=None):
@@ -1081,79 +1081,6 @@ class Engine(PhoneCommands):
         if self.target == "cast":
             history.set_current(path, self.now_title, base)
 
-    def _format_observation_context(self):
-        if (self.target != "cast" or self._cast_observer()
-                or self.playback_role != "owner"
-                or getattr(self.active, "_format_request_id", None)
-                != (self._playback_request or {}).get("id")
-                or getattr(self.active, "_format_generation", None) != self._launch_generation):
-            return None
-        targets = config.CFG.get("targets", [])
-        if not (0 <= self.target_index < len(targets)):
-            return None
-        profile = getattr(self.active, "_format_profile", None)
-        if not profile or not profile.output:
-            return None
-        key_builder = (cast_compatibility.cross_file_key
-                       if cast_compatibility.cross_file_learning_enabled()
-                       else cast_compatibility.format_key)
-        key = key_builder(targets[self.target_index], profile.output, profile.delivery,
-                          getattr(self.active, "_format_pipeline", None))
-        file_key = cast_compatibility.media_key(targets[self.target_index], self._now_path)
-        return (key, file_key) if key else None
-
-    def _record_format_observation(self, kind, *, reason=None):
-        context = self._format_observation_context()
-        if context is None:
-            return False
-        key, file_key = context
-        return cast_compatibility.record_observation(
-            key, kind, file_key=file_key, reason=reason)
-
-    def _capture_format_fallback(self, evidence):
-        """Snapshot a verified owned 4K attempt before reopening at 1080p."""
-        context = self._format_observation_context()
-        if context is None:
-            return False
-        key, file_key = context
-        if evidence == "user_requested_retry":
-            content_id = self._receiver_content_id
-            owns = getattr(type(self.active), "owns_buffering_content", None)
-            if (not content_id or not callable(owns)
-                    or not self.active.owns_buffering_content(content_id)):
-                return False
-        self._pending_format_fallback = {
-            "request_id": (self._playback_request or {}).get("id"),
-            "target_index": self.target_index,
-            "path": self._now_path,
-            "format": key,
-            "file": file_key,
-            "evidence": evidence,
-        }
-        return True
-
-    def _record_format_fallback_success(self):
-        pending = self._pending_format_fallback
-        if (not pending or pending.get("request_id") != (self._playback_request or {}).get("id")
-                or pending.get("target_index") != self.target_index
-                or pending.get("path") != self._now_path):
-            self._pending_format_fallback = None
-            return False
-        context = self._format_observation_context()
-        if context is None:
-            self._pending_format_fallback = None
-            return False
-        alternative, file_key = context
-        if not alternative or not pending.get("format"):
-            self._pending_format_fallback = None
-            return False
-        ok = cast_compatibility.record_observation(
-            pending["format"], "lower_resolution_fallback_success",
-            file_key=pending.get("file") or file_key,
-            alternative_key=alternative, evidence=pending["evidence"])
-        self._pending_format_fallback = None
-        return ok
-
     def _cancel_playback_request(self, message):
         self._poll_generation += 1
         self._confirmation_deadline = None
@@ -1401,80 +1328,6 @@ class Engine(PhoneCommands):
             self._press(fn)
         self._run(vlc.status, looked)
         return True
-
-    VOLUME_KEYS = {"volup": "up", "voldown": "down", "mute": "mute"}
-
-    def _target_has_volume(self):
-        volume = getattr(self.active, "volume", None)
-        return callable(volume) and getattr(volume, "__func__", None) is not PlaybackTarget.volume
-
-    def volume_via_target(self):
-        """Volume keys drive the playback target itself: always for VLC (it
-        plays here, not on the TV), and for a Cast device when there's no TV
-        remote to send them to."""
-        if not self._target_has_volume():
-            return False
-        return self.target != "cast" or not self.has_tv_keys()
-
-    def _tv_remote(self):
-        """The paired non-Vizio TV remote for the active cast target, or None."""
-        return tvremote.active()
-
-    def has_tv_keys(self):
-        """A TV remote is paired: Vizio SmartCast, or another brand."""
-        return bool(config.HOST) or self._tv_remote() is not None
-
-    def send_key(self, cmd):
-        """Volume keys go to the playback target when it has its own volume
-        (see volume_via_target); everything else is a TV remote key."""
-        if cmd in self.VOLUME_KEYS and self.volume_via_target():
-            target = self.active
-            self._run(lambda: target.volume(self.VOLUME_KEYS[cmd]), self._volume_done)
-            return
-        if not config.HOST:
-            remote = self._tv_remote()
-            if remote is None:
-                self._status("TV remote keys need a paired TV (Settings → TVs → Pair remote).")
-                return
-
-            def press():
-                try:
-                    remote.send(cmd)
-                    return {}
-                except tvremote.PairingNeeded as exc:
-                    log.warning("key %s: %s", cmd, exc)
-                    return {"error": f"{exc}. Pair the TV again in Settings → TVs."}
-                except (tvremote.Unreachable, tvremote.MissingLibrary, OSError) as exc:
-                    log.warning("key %s FAILED: %s", cmd, exc)
-                    return {"error": str(exc)}
-            self._run(press, self._remote_key_sent)
-            return
-        def fire():
-            try:
-                r = sc_key(*KEYS[cmd])
-                res = r.get("STATUS", {}).get("RESULT", r) if isinstance(r, dict) else r
-                log.info("key %s %s -> %s", cmd, KEYS[cmd], res)
-                return r
-            except Exception as e:
-                log.warning("key %s %s FAILED: %s", cmd, KEYS[cmd], e)
-                return {"error": str(e)}
-        self._run(fire, self._key_sent)
-
-    def _volume_done(self, res):
-        if not isinstance(res, dict):
-            self._status(f"{self.active.name} didn't respond to the volume change.")
-        elif res.get("muted"):
-            self._status("Muted")
-        elif res.get("volume") is not None:
-            self._status(f"Volume {round(res['volume'] * 100)}%")
-
-    def _remote_key_sent(self, res):
-        if isinstance(res, dict) and res.get("error"):
-            self._status(res["error"])
-
-    def _key_sent(self, res):
-        if isinstance(res, dict) and "error" in res:
-            self._status("TV didn't respond — is it on and on the same Wi-Fi?")
 
     def on_ended(self, allow_auto_next=True, finished=True):
         """Current item finished. Auto-advance if the target needs us to, else clear."""
@@ -1986,141 +1839,6 @@ class Engine(PhoneCommands):
                   _request_id=request["id"], _force_original=self._original_forced,
                   _picked_up=True, _stuck=True)
         return True
-
-    def _try_early_compatibility_fallback(self, now):
-        """Retry a 4K cast sooner only after sustained, verified sender buffering."""
-        request = self._playback_request or {}
-        candidate = self._fallback_buffer
-        if (request.get("state") != "starting" or request.get("compatibility_mode")
-                or self.target != "cast" or self._cast_observer() or self._casting
-                or self._receiver_unreachable or self._fallback_disallowed or not self._now_path
-                or getattr(self.active, "_can_fallback_1080", False) is not True
-                or self._np_state != "BUFFERING" or not isinstance(candidate, dict)
-                or candidate.get("count", 0) < self.FALLBACK_BUFFER_MIN_POLLS
-                or now - candidate.get("since", now) < self.FALLBACK_BUFFER_WAIT
-                or now - candidate.get("at", 0) > 10):
-            return False
-        log.info("Cast early 1080p retry after %.2fs; verified buffering lasted %.2fs across %d polls",
-                 now - (self._request_started_at or now), now - candidate["since"],
-                 candidate["count"])
-        log.info("Cast compatibility retry request=%s attempt=%s elapsed=%.2fs",
-                 request.get("id", "unknown"), self._attempt_number + 1,
-                 now - (self._request_started_at or now))
-        self._capture_format_fallback("automatic_verified_buffering")
-        self._status("4K stream is still buffering; trying 1080p compatibility")
-        self.cast(self._now_path, self._resume_base, audio=self._audio, sub=self._sub,
-                  _compatibility=True, _request_id=request["id"],
-                  _compatibility_origin="automatic_fallback")
-        return True
-
-    def poll_tv(self):
-        if not config.HOST:
-            remote = self._tv_remote()
-            text = remote.status_text() if remote is not None else ""
-            if text != self._tv_text:
-                self._tv_text = text
-                self._changed()
-            return
-        if self._still_out(self._tv_poll_out):
-            return
-        self._tv_poll_out = time.monotonic()
-        self._run(sc_status, self._tv_done)
-
-    TV_PROBLEMS = {"auth": "TV: remote keys need pairing again",
-                   "unreachable": "TV: not answering"}
-
-    def _tv_done(self, s):
-        self._tv_poll_out = None
-        if "error" in s:
-            text = self.TV_PROBLEMS.get(s.get("reason"), "TV: answered with an error")
-            if text != self._tv_text and s.get("reason") != "unreachable":
-                log.info("SmartCast status: %s", s["error"])   # once per change, not every poll
-            self._tv_text = text
-        else:
-            m = "  muted" if s["mute"] == "On" else ""
-            self._tv_text = f"TV {s['power']}  ·  {s['input']}  ·  vol {s['vol']}{m}"
-        self._changed()
-
-    def reset_cast_compatibility(self, request_id):
-        """Clear compatibility memory, retrying original quality for learned choices."""
-        request = self._playback_request or {}
-        if (self.playback_role != "owner" or self.target != "cast"
-                or request.get("id") != request_id or request.get("state") != "playing"
-                or request.get("compatibility_mode") != "1080p"
-                or (request.get("compatibility_saved") is not True
-                    and request.get("compatibility_learned") is not True)
-                or request.get("compatibility_reset")):
-            return {"ok": False, "error": "No current saved 1080p choice to reset"}
-        targets = config.CFG.get("targets", [])
-        if not (0 <= self.target_index < len(targets)
-                and targets[self.target_index].get("type") == "cast"):
-            return {"ok": False, "error": "Current Cast target changed"}
-        key = cast_compatibility.media_key(targets[self.target_index], self._now_path)
-        if not key or key != self._compatibility_key:
-            return {"ok": False, "error": "Current media or Cast target changed"}
-        if request.get("compatibility_learned") is True:
-            if (self._np_state != "PLAYING" or self._receiver_unreachable
-                    or self._receiver_idle or self._cast_observer()):
-                return {"ok": False, "error": "Playback is not in a safe state to retry"}
-            learned_key = request.get("compatibility_preference_key")
-            cleared = cast_compatibility.forget_cross_file_preference(learned_key)
-            if cast_compatibility.remembered(key):
-                cleared = cast_compatibility.forget(key) or cleared
-            if not cleared:
-                return {"ok": False, "error": "Could not clear the learned compatibility choice"}
-            path, position, audio, sub = (self._now_path, self.playback_position(),
-                                          self._audio, self._sub)
-            if not self.cast(path, position, audio=audio, sub=sub,
-                             _request_id=request_id, _force_original=True,
-                             _compatibility_origin="user_original_retry"):
-                return {"ok": False, "error": self._message or "Could not retry source resolution"}
-            message = "Retrying this media at its original resolution; learned preference cleared"
-            self._status(message)
-            return {"ok": True, "request_id": request_id, "state": "accepted",
-                    "message": message}
-        if not cast_compatibility.prepare_original_retry(key):
-            return {"ok": False, "error": "Could not queue the original-resolution retry"}
-        request["compatibility_saved"] = False
-        request["compatibility_reset"] = True
-        message = "1080p choice cleared; next playback of this file will try the source resolution"
-        self._status(message)
-        self._changed()
-        return {"ok": True, "message": message}
-
-    def retry_cast_compatibility(self, request_id):
-        """Reopen current high-resolution Cast media at 1080p on user request."""
-        request = self._playback_request or {}
-        receiver_ready = self._np_state == "PLAYING"
-        if self._np_state == "BUFFERING":
-            content_id = self._receiver_status_content_id
-            owns = getattr(type(self.active), "owns_buffering_content", None)
-            receiver_ready = bool(
-                content_id and self._receiver_status_file == "pipe_output"
-                and content_id == self._receiver_content_id
-                and callable(owns) and self.active.owns_buffering_content(content_id))
-        if (self.playback_role != "owner" or self.target != "cast"
-                or request.get("id") != request_id or request.get("state") != "playing"
-                or request.get("compatibility_mode")
-                or request.get("compatibility_available") is not True
-                or not self._now_path or not receiver_ready
-                or self._receiver_unreachable or self._receiver_idle
-                or self._cast_observer()
-                or getattr(self.active, "_can_fallback_1080", False) is not True):
-            return {"ok": False, "error": "Current playback cannot be retried at 1080p"}
-        path = self._now_path
-        # Replaying from the point this cast request began recovers video that
-        # may have been missed while the receiver played audio against a black screen.
-        position = request.get("requested_position", self.playback_position())
-        audio, sub = self._audio, self._sub
-        self._capture_format_fallback("user_requested_retry")
-        if not self.cast(path, position, audio=audio, sub=sub,
-                         _compatibility=True, _request_id=request_id,
-                         _compatibility_origin="user_requested_retry"):
-            return {"ok": False, "error": "Could not start the 1080p retry"}
-        message = "Retrying current playback at 1080p compatibility"
-        self._status(message)
-        return {"ok": True, "request_id": request_id, "state": "accepted",
-                "message": message}
 
     def _valid_interrupted_choice(self, checkpoint_id, target_index):
         entry = self._interrupted_playback

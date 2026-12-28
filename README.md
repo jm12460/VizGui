@@ -426,7 +426,7 @@ are started by hand from the Actions tab.
 vizgui/
   app.py              desktop entry point
   server.py           headless server entry point
-  engine.py           playback engine shared by both
+  engine*.py          playback engine shared by both
   qml/                the interface (Qt Quick): pages, Settings, windows
   qmlbridge/          Python models behind it (playback, library, settings…)
   setupflows/         step-by-step setup shared by both windows (pairing,
