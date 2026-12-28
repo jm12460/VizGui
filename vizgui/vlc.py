@@ -4,32 +4,93 @@
 * MPRIS - any running VLC incl. one opened by hand, via playerctl/D-Bus (Linux).
 
 ``vlc_any_status`` prefers HTTP and falls back to MPRIS.
+
+Each VLC we launch gets a random password for its HTTP interface. It's kept in
+a private file, because VLC stays open when VizGui closes, and because the app
+and the background server control the same VLC.
 """
 import base64
+import json
 import os
 import re
+import secrets
+import socket
 import subprocess
 import urllib.parse
 import urllib.request
 
 from . import platforms
+from .paths import LOG_DIR, log
 
-VLC_PORT = 9099
-VLC_PW = "vizgui"
-VLC_URL = f"http://127.0.0.1:{VLC_PORT}/requests/status.xml"
-VLC_PLAYLIST_URL = f"http://127.0.0.1:{VLC_PORT}/requests/playlist.xml"
-_VLC_AUTH = "Basic " + base64.b64encode(f":{VLC_PW}".encode()).decode()
+VLC_PORT = 9099                     # another free one when it's taken
+CONTROL_PATH = os.path.join(LOG_DIR, "vlc-control.json")
+_launched = None                    # (process, control) of the VLC this process launched
+# Straight to this computer, whatever proxy is set.
+_direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 # ---- HTTP interface (a VLC we launched) ----
-def _vlc_get(url):
-    r = urllib.request.Request(url, headers={"Authorization": _VLC_AUTH})
-    with urllib.request.urlopen(r, timeout=4) as resp:
+def _free_port():
+    for port in (VLC_PORT, 0):                     # 0: any free one
+        with socket.socket() as s:
+            if os.name == "posix":                 # else a VLC closed a moment ago holds it
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return s.getsockname()[1]
+    return VLC_PORT
+
+
+def new_control():
+    """Where and with what password the next VLC can be controlled."""
+    return {"port": _free_port(), "password": secrets.token_hex(24)}
+
+
+def launched(process, control):
+    """Remember how to control the VLC just started, for this process and for
+    the other one (app or server), also after a restart."""
+    global _launched
+    control = {**control, "pid": process.pid}
+    _launched = (process, control)
+    try:
+        from .securelink import _write_private
+        _write_private(CONTROL_PATH, json.dumps(control).encode())
+    except Exception as exc:
+        log.warning("couldn't save how to control VLC, so only this VizGui can: %s", exc)
+
+
+def _control():
+    """How to control the VLC that VizGui launched, or None without one."""
+    if _launched and _launched[0].poll() is None:
+        return _launched[1]
+    try:
+        with open(CONTROL_PATH, encoding="utf-8") as f:
+            control = json.load(f)
+        pid, port, password = control["pid"], control["port"], control["password"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if type(pid) is int and type(port) is int and 0 < port < 65536 and isinstance(password, str):
+        return control
+    return None
+
+
+def _vlc_get(page):
+    control = _control()
+    # Once VLC has closed, anything could be listening on its port: it must
+    # not get the password, or be sent what to play.
+    if control is None or platforms.still_listening(control["pid"], control["port"]) is False:
+        raise ConnectionError("no VLC that VizGui opened")
+    auth = base64.b64encode(f":{control['password']}".encode()).decode()
+    r = urllib.request.Request(f"http://127.0.0.1:{control['port']}/requests/{page}",
+                               headers={"Authorization": f"Basic {auth}"})
+    with _direct.open(r, timeout=4) as resp:
         return resp.read().decode("utf-8", "replace")
 
 
 def vlc_req(params=""):
-    return _vlc_get(VLC_URL + (("?" + params) if params else ""))
+    return _vlc_get("status.xml" + (("?" + params) if params else ""))
 
 
 def _xml_unescape(s):
@@ -43,7 +104,7 @@ def vlc_playlist_path():
     track which file is playing after a native skip, so Continue-watching records
     against the right file. -> path, or '' if it can't be determined."""
     try:
-        xml = _vlc_get(VLC_PLAYLIST_URL)
+        xml = _vlc_get("playlist.xml")
     except Exception:
         return ""
     leaf = re.search(r'<leaf\b[^>]*\bcurrent="current"[^>]*>', xml)

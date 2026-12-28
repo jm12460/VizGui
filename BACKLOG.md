@@ -30,14 +30,10 @@ deferred if they are not worth pursuing.
   default subtitles by itself, and VizGui's Off then changes nothing: it
   already counts as off. `VlcTarget._item_opts` can turn them off (`sub`
   False, `:no-spu`); the engine doesn't ask for it yet.
-- **Installs and updates get `main`, not the release** — Open (independent
-  review, 2026-12-27). `install.sh`, `pipx install git+...` and the update
-  button take whatever `main` has, which carries the last release's version
-  number until the next one: 39 commits called themselves 0.9.0, so a bug
-  report could name the wrong code. Follow the newest release tag instead.
-- **VLC's control password is the same everywhere** — Open (A10 in
-  docs/SECURITY_ARCHITECTURE_PLAN.md, with a design). It only answers on the
-  same computer, so another account or program there could control VLC.
+- **README's install command runs `main`'s `install.sh`** — Open (2026-12-27).
+  It installs the newest release, but the script itself is the development one:
+  the one in 0.10.2 would still install `main`. Once 0.10.3 is out, change
+  `main` to `stable` in the command (README, docs/BETA_TESTING.md).
 - **Direct 4K Cast showed a black screen** — Partially mitigated. HDR tone mapping
   now plays successfully on the tested Vizio 4K receiver, and its 1080p fallback
   works. Direct 4K H.264 and HEVC samples previously failed to show picture.

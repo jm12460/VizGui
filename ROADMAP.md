@@ -51,8 +51,9 @@ can change with what testers find. The phases further down keep the detail.
   Remote tab that fits its screen, and converted videos counted from where they
   really begin, with their sound from there too. The simulated TVs began
   exactly where asked, which real ones don't, so no test had noticed.
-- **Next:** installs and updates that follow releases instead of `main`,
-  and a random password for VLC's control interface (BACKLOG.md).
+- **Next:** installs and updates that follow releases instead of `main` (the
+  `stable` branch), and a random password for VLC's control interface. Both
+  done, for the next release.
 - **From 0.10.0 on, outside testers.** Other people's TVs, networks and
   libraries, before 1.0 rather than during it, with a short redacted
   bug-report path.

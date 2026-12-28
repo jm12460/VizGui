@@ -207,6 +207,22 @@ def process_listens_on_port(pid, port):
     return None
 
 
+def still_listening(pid, port):
+    """Whether the program we started (process ``pid``, perhaps before a
+    restart) can still be the one listening on ``port`` of this computer:
+    False when it surely isn't, None when that can't be told. Default: it
+    still runs."""
+    if os.name != "posix":
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, OverflowError):
+        return None
+    return True
+
+
 def hw_encode_args():
     """``(input_prefix, video_codec_args[, upload_filter])`` for a hardware H.264
     encoder on this platform (as ffmpeg arg strings), or None to fall back to

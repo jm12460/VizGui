@@ -10,10 +10,23 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Episode pictures from TMDB**, when there's a TMDB key in Settings. Without
   one, or for an episode TMDB has no picture of, it stays a frame of the file.
 
+### Changed
+- **Linux installs and updates get the newest release**, not whatever was last
+  added to the development version: the install script, its `--update`, the
+  Update button and pipx. A copy installed earlier moves over with its next
+  update. For the development version, set `VIZGUI_BRANCH=main`.
+
 ### Fixed
 - **Covers from before the TMDB key was added** never changed: only shows and
   movies without any picture were looked up. The others now are too, when
   they're next shown. If TMDB has nothing or doesn't answer, the old one stays.
+- **Your place wasn't saved** when VizGui restarted while VLC played on: it
+  still showed as playing, but VizGui no longer knew which file it was.
+
+### Security
+- **VLC's control password** was the same for everyone. Each VLC that VizGui
+  opens now gets a random one, and if another program already uses its port,
+  VizGui picks another instead of talking to that program.
 
 ## [0.10.2] - 2026-12-27
 

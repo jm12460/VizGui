@@ -236,10 +236,8 @@ def test_real_vlc_plays_the_tracks_that_were_picked(server, tmp_path, monkeypatc
     quiet.write_text(f'#!/bin/sh\nexec {shutil.which("vlc")} "$@" -vv --no-color --intf dummy '
                      '--vout dummy --aout dummy --no-dbus\n')
     quiet.chmod(0o700)
-    for where in (vlc, targets):
-        monkeypatch.setattr(where, "VLC_PORT", port)
-    monkeypatch.setattr(vlc, "VLC_URL", f"http://127.0.0.1:{port}/requests/status.xml")
-    monkeypatch.setattr(vlc, "VLC_PLAYLIST_URL", f"http://127.0.0.1:{port}/requests/playlist.xml")
+    monkeypatch.setattr(vlc, "VLC_PORT", port)
+    monkeypatch.setattr(vlc, "CONTROL_PATH", str(tmp_path / "vlc-control.json"))
     monkeypatch.setattr(targets, "CASTER_LOG", str(out))
     monkeypatch.setattr(targets, "mpris_running", lambda *a: False)
     monkeypatch.setattr(platforms, "vlc_exe", lambda: str(quiet))

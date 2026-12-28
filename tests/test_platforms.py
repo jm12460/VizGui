@@ -1,4 +1,5 @@
 import os
+import subprocess
 import tempfile
 import types
 from unittest import mock
@@ -337,6 +338,32 @@ def test_linux_verifies_listening_socket_ownership(tmp_path):
     assert not linux.process_listens_on_port(999, 12345, proc_root=str(proc))
     table.write_text(table.read_text().replace(' 0A ', ' 01 '))
     assert not linux.process_listens_on_port(123, 12345, proc_root=str(proc))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs os.getuid")
+def test_linux_port_belongs_to_this_account(tmp_path):
+    table, me = tmp_path / "tcp", os.getuid()
+
+    def says(*rows):
+        table.write_text("header\n" + "".join(
+            f" 0: {local} 00000000:0000 {state} 00000000:00000000 00:00000000 00000000 {uid} 0 1\n"
+            for local, state, uid in rows))
+        return linux.still_listening(1, 9099, table=str(table))
+    assert says(("0100007F:238B", "0A", me)) is True
+    assert says(("0100007F:238B", "0A", me + 1)) is False             # someone else's program
+    assert says(("0100007F:238B", "0A", me), ("00000000:238B", "0A", me + 1)) is False
+    assert says(("0100007F:238B", "01", me)) is False                 # a connection
+    assert says(("0100007F:238C", "0A", me)) is False                 # another port
+    assert says(("0200007F:238B", "0A", me + 1), ("0100007F:238B", "0A", me)) is True
+    assert linux.still_listening(1, 9099, table=str(tmp_path / "missing")) is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
+def test_base_program_still_runs():
+    ended = subprocess.Popen(["true"])
+    ended.wait()
+    assert base.still_listening(os.getpid(), 9099) is True
+    assert base.still_listening(ended.pid, 9099) is False
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the caster runs on a PTY (Linux/macOS only)")

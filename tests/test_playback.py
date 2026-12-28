@@ -225,6 +225,18 @@ def test_vlc_own_vlc_stays_http_never_mpris():
     assert st["idle"] is False and t.mode == "http"
 
 
+@pytest.mark.parametrize("plays, path", [
+    ("/media/f.mkv", "/media/f.mkv"), ("http://127.0.0.1:1/stream", ""), ("", "")])
+def test_vlc_from_before_a_restart_says_its_file(plays, path):
+    """Without it, nothing was saved while it played on."""
+    t = targets.VlcTarget()
+    with mock.patch.object(targets, "vlc_any_status", return_value={
+            "state": "PLAYING", "pos": 5, "dur": 50, "file": "f.mkv", "_mode": "http"}), \
+         mock.patch.object(targets, "vlc_playlist_path", return_value=plays):
+        st = t.status()
+    assert t.mode == "http" and st["path"] == path and st["pos"] == 5
+
+
 def test_vlc_own_http_hiccup_is_busy_not_idle():
     t = targets.VlcTarget()
     t.proc = mock.Mock(poll=lambda: None)

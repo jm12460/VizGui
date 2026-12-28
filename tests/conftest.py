@@ -31,6 +31,12 @@ def _no_library_scan_cache(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_vlc_from_another_test(monkeypatch):
+    from vizgui import vlc
+    monkeypatch.setattr(vlc, "_launched", None)
+
+
+@pytest.fixture(autouse=True)
 def _no_mdns_sockets(monkeypatch):
     """The unicast mDNS fallback never sends a real query from a test (a scan
     that finds nothing would otherwise ask the real network); tests of it

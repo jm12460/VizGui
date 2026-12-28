@@ -11,10 +11,11 @@ SECRET_WORDS = ("password", "passwd", "secret", "token", "pin")
 SPAWNERS = {"run", "Popen", "call", "check_call", "check_output", "execv", "execvp",
             "execve", "spawnv"}
 LAUNCHERS = {"launch_caster", "launch_detached"}      # platforms' process launchers
-# VLC_PW is a fixed, published constant for VLC's 127.0.0.1-only HTTP control
-# interface, not a user secret. (Noted in the security report: any local user
-# can control VizGui's VLC; out of scope for the SMB work.)
-ALLOWED = {"VLC_PW"}
+# A random password for one run of VLC's 127.0.0.1-only HTTP control interface,
+# not a user secret. VLC takes it only as an argument or from the user's own
+# settings file. (Noted in the security report: another account on the same
+# computer can read it in the process list while that VLC runs.)
+ALLOWED = {"vlc_run_password"}
 
 
 def modules():

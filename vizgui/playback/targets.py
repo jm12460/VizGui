@@ -21,7 +21,7 @@ from ..transcode import (ffmpeg_command, stream_began, prepare_subtitle, encoder
 from ..helpers import cast_plan, parse_status
 from ..vlc import (vlc_cmd, vlc_status, vlc_volume, mpris_volume, vlc_any_status,
                    vlc_playlist_path,
-                   mpris_cmd, mpris_running, path_to_uri, VLC_PORT, VLC_PW)
+                   mpris_cmd, mpris_running, path_to_uri, launched, new_control)
 from . import media, prepared
 from .base import PlaybackTarget, TargetCapabilities
 
@@ -563,15 +563,18 @@ class VlcTarget(PlaybackTarget):
                     "then try again")
         if env is not None:
             log.info("VLC: using the logged-in desktop's display")
+        control = new_control()
+        vlc_run_password = control["password"]
         self.proc = platforms.launch_detached(
             [platforms.vlc_exe(), "--extraintf", "http", "--http-host", "127.0.0.1",
-             "--http-port", str(VLC_PORT), "--http-password", VLC_PW,
+             "--http-port", str(control["port"]), "--http-password", vlc_run_password,
              # --no-one-instance: VLC's single-instance mode (on by default) would
              # otherwise forward our files to a lingering instance and exit without
              # opening a window — so casts silently stop working after a while.
              "--no-one-instance", "--no-random", "--no-loop", "--no-repeat",
              *start_arg, *playlist],
             log_path=CASTER_LOG, env=env)
+        launched(self.proc, control)
         for _ in range(20):
             time.sleep(0.5)
             if self.proc.poll() is not None:
@@ -638,6 +641,12 @@ class VlcTarget(PlaybackTarget):
             if not isinstance(s, dict) or "error" in s:
                 return {"idle": True, "busy": False, "closed": True}   # not "it ended"
             self.mode = s.get("_mode", self.mode)
+            if s.get("_mode") == "http":
+                # Opened before a restart, or by the other of app and server.
+                # Its file, so the place in it is saved; a link is a stream
+                # the app plays from a server, which keeps that place itself.
+                path = vlc_playlist_path()
+                s["path"] = "" if "://" in path else path
         if s.get("state") == "STOPPED":
             return {"idle": True, "busy": False}
         return {"idle": False, "state": s.get("state", ""), "pos": s.get("pos", 0),

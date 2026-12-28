@@ -350,6 +350,29 @@ def launch_detached(args, log_path=None, env=None, popen=None):
     return p
 
 
+def still_listening(pid, port, kernel32=None):
+    """Whether process ``pid``, which we started, still runs; None when that
+    can't be told. (os.kill with signal 0 would send it Ctrl+C here.)"""
+    try:
+        import ctypes
+        k32 = kernel32 or ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = ctypes.c_void_p
+        k32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        k32.WaitForSingleObject.restype = ctypes.c_uint32
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        handle = k32.OpenProcess(0x00100000, 0, pid)      # SYNCHRONIZE: only to see it end
+        if not handle:
+            # 87: no such process. 5: another account's, so not one we started.
+            return False if ctypes.get_last_error() in (5, 87) else None
+        try:
+            return {0: False, 0x102: True}.get(k32.WaitForSingleObject(handle, 0))
+        finally:
+            k32.CloseHandle(handle)
+    except Exception:
+        return None
+
+
 _HW_UNSET = object()
 _HW_CACHE = _HW_UNSET
 _HW_LOCK = threading.Lock()

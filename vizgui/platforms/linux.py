@@ -263,6 +263,24 @@ def process_listens_on_port(pid, port, *, proc_root="/proc"):
     return None if inaccessible else False
 
 
+def still_listening(pid, port, *, table="/proc/net/tcp"):
+    """By owner, not by process: a Flatpak's processes can't see each other's
+    ids. Another account's program on ``port`` isn't ours."""
+    owners = set()
+    try:
+        with open(table) as f:
+            next(f, None)
+            for line in f:
+                fields = line.split()
+                address, _, number = fields[1].partition(":")
+                if (fields[3] == "0A" and int(number, 16) == port
+                        and address in ("0100007F", "00000000")):
+                    owners.add(int(fields[7]))
+    except (OSError, ValueError, IndexError):
+        return None
+    return owners == {os.getuid()}
+
+
 _HW_UNSET = object()
 _HW_CACHE = _HW_UNSET
 _HW_LOCK = threading.Lock()

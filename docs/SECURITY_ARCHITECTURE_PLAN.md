@@ -17,14 +17,7 @@ Status, 2026-12-12 (revision 3, after the integration-readiness review):
   longer recommended. Token hardening:
   [PHONE_TOKEN_HARDENING.md](PHONE_TOKEN_HARDENING.md) (revised: no automatic
   PIN rotation).
-- **VLC control interface:** a fixed password, assessed in A10 below; design
-  only.
-
-§§1–3 describe the code *before* these changes and are kept as the record of
-the review. §4 describes the SMB design as implemented.
-
-Labels used throughout:
-
+- **VLC control interface:** a random password for each VLC (A10 below).
 - **Confirmed**: shown in current source and reproduced on Linux with fake
   subprocesses, synthetic credentials and loopback sockets.
 - **Documented**: stated by vendor documentation or a primary source, not
@@ -200,9 +193,20 @@ does not.
 | A7 | The pairing attempt limiter is global, so a LAN host can delay legitimate pairing | Confirmed by design | Deliberate trade-off; note only |
 | A8 | The server certificate has a 100-year validity, no SAN and no EKU | Confirmed | Fine for pinned desktops; unusable for browsers (§5) |
 | A9 | Linux `find_mount` matched `server=`/`share=` as substrings, so share `media` could resolve to a mounted `media2` (and `nas` to `mynas`) | Confirmed; **fixed in 0007** | Wrong folder, not a credential issue |
-| A10 | VLC's HTTP interface is started with the fixed password `vizgui` on `127.0.0.1:9099` | Confirmed | Design below; not implemented |
+| A10 | VLC's HTTP interface is started with the fixed password `vizgui` on `127.0.0.1:9099` | Confirmed; **fixed for 0.10.3** | See below |
 
 #### A10: the VLC control interface
+
+**Implemented (2026-12-27, for 0.10.3):** steps 1 to 3 and 5 below, in
+`vlc.py`: a random password for each VLC, kept with its port and pid in
+`vlc-control.json` (0600, in the log folder), and a free port when 9099 is
+taken. Step 4 on Linux: the port must be held by VizGui's own account, checked
+before each request; not by pid, which a Flatpak's processes can't see of each
+other. On Windows and macOS the pid must still run; the port's owner isn't
+compared. The Windows check has only been tested with a stand-in. The process
+list still shows the password to other accounts while that VLC runs. A VLC
+opened by an older version isn't taken over: on Linux it's followed as one
+opened by hand. The rest of this section describes it as it was before.
 
 **What the code does** (`vlc.py`, `playback/targets.py`): when no VLC is
 running, VizGui starts one with `--extraintf http --http-host 127.0.0.1
@@ -977,7 +981,7 @@ Phone, before any HTTPS option ships:
 | **3** Windows WNet | Implemented (0003), unverified on Windows | `WNetAddConnection2W`; fixed-text `lan_cidr` | Revert to `net use` (Finding 3 returns; Stage 1 still protects) |
 | **4** Sign-in modes and lifecycle | Implemented (0004) | `auth: "system"`, `mount_arguments`, dialog mode choice, lifecycle and leak tests | Revert. Configs stay readable; `"system"` entries then act as no-login shares |
 | Review fixes | Implemented (0006, 0007) | 0006: bounded Windows probe, global attempt cap, Windows refuses user-without-password and hides saved-login, macOS `-I -S` and wait-based reaping, mountpoints untouched. 0007: exact gvfs matching | Revert either alone (0006 needs 0002–0004; 0007 needs only 0001) |
-| VLC secret | Proposed | A10 | — |
+| VLC secret | Done (2026-12-27) | A10 | — |
 | 5 Keyring | Deferred | Optional desktop KeyringStore | — |
 | T1–T4 Phone tokens | Proposed | [PHONE_TOKEN_HARDENING.md](PHONE_TOKEN_HARDENING.md) §7 | Each one is switchable |
 | A Phone HTTPS (bring your own) | Proposed | Certificate-file listener, then proxy listener | Turn it off; HTTP is unchanged |
@@ -1000,8 +1004,8 @@ and each was tested on its own.
 - **UI thread:** adding a share in the desktop Setup dialog still mounts on
   the UI thread (as before), so an unreachable server freezes the dialog for
   up to the 30 s timeout. Pre-existing; worth moving to `run_async` later.
-- **VLC control interface** (A10): fixed public password until the proposal
-  is implemented.
+- **VLC control interface** (A10): other accounts on the same computer can read
+  the running VLC's password in the process list.
 - **SMB passwords at rest:** still plaintext in `config.json` (mode 0600).
   Removed sources may survive in backups and snapshots.
 - **Phone remote:** still plaintext HTTP by default, with non-expiring
@@ -1020,8 +1024,7 @@ and each was tested on its own.
 4. **Phone direction:** approve option A (bring-your-own certificate, then
    the proxy listener) as the next implementation candidate. Keep D open,
    to revisit after A.
-5. **VLC secret** (A10): approve the per-launch secret with reattach state
-   file, as one small stage.
+5. **VLC secret** (A10): done.
 6. **Phone token hardening:** approve T1–T3 and the specific choices in
    [PHONE_TOKEN_HARDENING.md](PHONE_TOKEN_HARDENING.md) §8 (absolute
    lifetime, retiring the shared token, limiter values, cookies on HTTPS).
