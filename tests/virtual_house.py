@@ -772,6 +772,9 @@ class House(QObject):
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(data, f)
         monkeypatch.setattr(history, "write_json", write_json)
+        # (Also outside pytest, where conftest.py doesn't keep the real settings safe.)
+        monkeypatch.setattr(E.config, "CONFIG_DIR", str(folder))
+        monkeypatch.setattr(E.config, "CONFIG_PATH", str(folder / "config.json"))
         real_record = history.record
 
         def record(path, pos, dur, title="", now=None, who=history.FIRST):
