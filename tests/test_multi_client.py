@@ -82,8 +82,6 @@ def session(tmp_path, monkeypatch, request):
         "targets": [{"type": "cast", "name": "Test TV", "addr": "test-device"}],
         "sources": [], "web": {"token": TOKEN}, "auto_next": False,
     })
-    monkeypatch.setattr(config, "HOST", None)
-    monkeypatch.setattr(config, "set_active_cast", Mock())
     patch_engine(monkeypatch, "save_config", Mock())
     monkeypatch.setattr(engine.probe, "probe", lambda _: {"chapters": []})
     monkeypatch.setattr(history, "CONFIG_DIR", str(tmp_path))

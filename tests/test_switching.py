@@ -36,8 +36,8 @@ class Caster:
 def cast(monkeypatch):
     said = []
     monkeypatch.setattr(T, "gc", lambda *a, device=None, **k: (said.append((a, device)), (True, "Idle"))[1])
-    monkeypatch.setattr(T.config, "TV_IP", "192.0.2.1")
     c = T.CastTarget()
+    c.device = {"addr": "192.0.2.1"}
     c.said = said
     return c
 
@@ -52,10 +52,10 @@ def test_a_start_is_ended_on_the_tv_it_was_for(cast):
     assert not new.running and cast.handle is None
 
 
-def test_a_tv_isnt_starting_because_another_one_still_plays(cast, monkeypatch):
+def test_a_tv_isnt_starting_because_another_one_still_plays(cast):
     cast.handle, cast._handle_tv = Caster(), "192.0.2.1"
     assert cast.status()["busy"] is True
-    monkeypatch.setattr(T.config, "TV_IP", "192.0.2.2")
+    cast.device = {"addr": "192.0.2.2"}
     assert cast.status()["busy"] is False
 
 
@@ -104,7 +104,6 @@ def slow(monkeypatch, tmp_path):
         monkeypatch.setattr(history, name, str(tmp_path / name))
     monkeypatch.setattr(E.config, "CFG", {"targets": [DEN, ATTIC, {"type": "vlc", "name": "VLC"}],
                                           "auto_next": True})
-    monkeypatch.setattr(E.config, "set_active_cast", lambda t: None)
     monkeypatch.setattr(E, "unreadable_media", lambda p: "")
     monkeypatch.setattr(E.media, "folder_queue", lambda p: [p])
     monkeypatch.setattr(E.probe, "probe", lambda p: {})

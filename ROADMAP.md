@@ -90,6 +90,16 @@ can change with what testers find. The phases further down keep the detail.
   them today. An `Engine` per screen in use, one shared `Places`, a session per
   screen in the API (`/api/sessions/<id>`), and each phone or window following
   the screen it picked. Two converted videos at once need measuring.
+  Decided 2026-12-27: anyone can pick any screen and control it. Play on a
+  screen someone else is using asks first, saying what's on and how long is
+  left, with "Pick another screen" as the main button and "Take over" as the
+  smaller one; their place is saved, they're told, and can go on elsewhere. A
+  "Don't let others take over" switch for each person. 0.11.0 waits for this.
+  Steps: (1) nothing shared between two TVs, done: address, remote, served
+  files, burned-in subtitles and log are each TV's own; (2) an engine for each
+  screen; (3) each device picks its own screen, in the API, the phone page and
+  the app; (4) two people on two screens in the simulated house, then on real
+  ones.
   Then playing on another computer's VLC, picked by its name (rules in
   BACKLOG.md).
 - **0.12, first use and keyboard.** First-run setup, every main action

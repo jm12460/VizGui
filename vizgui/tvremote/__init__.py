@@ -8,7 +8,6 @@ server's target validation): ``tv_brand`` plus that brand's ``tv_host``,
 """
 import threading
 
-from .. import config
 from .base import KEYS, MissingLibrary, PairingNeeded, TvRemote, Unreachable
 
 BRANDS = {"androidtv": "Google TV / Android TV", "samsung": "Samsung", "lg": "LG"}
@@ -44,16 +43,11 @@ def for_target(target):
     with _lock:
         remote = _cache.get(signature)
         if remote is None:
-            for old in _cache.values():
-                old.close()
-            _cache.clear()
+            # This TV was paired again, or moved: other TVs keep their connection.
+            for old in [key for key in _cache if key[-1] == signature[-1]]:
+                _cache.pop(old).close()
             remote = _cache[signature] = _factory(target["tv_brand"])(target)
         return remote
-
-
-def active():
-    """The remote for the active cast target's TV, or None."""
-    return for_target(getattr(config, "ACTIVE_CAST", None))
 
 
 def paired_label(target):
@@ -72,4 +66,4 @@ def without_tv(target):
 
 
 __all__ = ["BRANDS", "KEYS", "MissingLibrary", "PairingNeeded", "TvRemote", "Unreachable",
-           "active", "for_target", "has_smartcast", "paired_label", "without_tv"]
+           "for_target", "has_smartcast", "paired_label", "without_tv"]

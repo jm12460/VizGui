@@ -7,7 +7,7 @@ import shlex
 import subprocess
 
 from . import platforms
-from .paths import LOG_DIR, log
+from .paths import log
 
 
 def encoder_name():
@@ -20,10 +20,10 @@ def encoder_name():
     return args[args.index("-c:v") + 1] if "-c:v" in args[:-1] else "hw"
 
 
-# Text subtitles are burned from this file. ffmpeg is started in its folder and
-# given only the bare name, since a full path (C:\\…, quotes, colons) would need
-# filter-graph escaping.
-_SUB_FILE = os.path.join(LOG_DIR, "vizsub.ass")
+# Text subtitles are burned from this file, in a folder of the TV they're for.
+# ffmpeg is started in that folder and given only the bare name, since a full
+# path (C:\\…, quotes, colons) would need filter-graph escaping.
+_SUB_NAME = "vizsub.ass"
 
 _FIT_1080 = "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2"
 _SDR_TAGS = " -color_primaries bt709 -color_trc bt709 -colorspace bt709"
@@ -65,31 +65,34 @@ def _tonemap_filter(transfer):
             "zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
 
 
-def prepare_subtitle(media_path, sub):
+def prepare_subtitle(media_path, sub, folder):
     """Make a subtitle ready to burn. Image subs (PGS/VOBSUB) are composited by
     stream index and need no prep. Text subs are extracted (embedded) or converted
-    (external) to a safe-named .ass so the burn filter never has to escape a path.
+    (external) to a safe-named .ass in ``folder``, so the burn filter never has to
+    escape a path.
     -> descriptor for ffmpeg_command ({kind:'image',si} / {kind:'text',file}), or None."""
     if not sub:
         return None
     if sub.get("kind") == "image" and sub.get("si") is not None:
         return {"kind": "image", "si": int(sub["si"])}
+    out = os.path.join(folder, _SUB_NAME)
     try:
-        if os.path.exists(_SUB_FILE):
-            os.remove(_SUB_FILE)          # never reuse a stale sub if this fails
+        os.makedirs(folder, exist_ok=True)
+        if os.path.exists(out):
+            os.remove(out)                # never reuse a stale sub if this fails
     except OSError:
         pass
     try:
         ff = platforms.find_tool("ffmpeg")
         if sub.get("external"):
-            cmd = [ff, "-y", "-i", sub["external"], _SUB_FILE]
+            cmd = [ff, "-y", "-i", sub["external"], out]
         elif sub.get("si") is not None:
-            cmd = [ff, "-y", "-i", media_path, "-map", f"0:s:{int(sub['si'])}", _SUB_FILE]
+            cmd = [ff, "-y", "-i", media_path, "-map", f"0:s:{int(sub['si'])}", out]
         else:
             return None
         r = subprocess.run(cmd, capture_output=True, timeout=120, **platforms.no_window())
-        if r.returncode == 0 and os.path.isfile(_SUB_FILE) and os.path.getsize(_SUB_FILE) > 0:
-            return {"kind": "text", "file": _SUB_FILE}
+        if r.returncode == 0 and os.path.isfile(out) and os.path.getsize(out) > 0:
+            return {"kind": "text", "file": out}
         log.warning("subtitle prep failed (rc=%s): %s", r.returncode,
                     r.stderr.decode("utf-8", "replace")[-200:] if r.stderr else "")
     except Exception as e:
@@ -145,7 +148,7 @@ def ffmpeg_command(path, copy_video=False, start=0, audio=None, sub=None, max_he
                    hdr=None):
     """The ffmpeg argument list go-chromecast runs for live streaming: the
     video + stereo AAC as fragmented mp4 on stdout. Run it in
-    ``subtitle_dir()`` when a text subtitle is burned in.
+    the subtitle's folder when a text subtitle is burned in.
 
     copy_video=True: the video is already H.264, so just repackage it (``-c:v copy``)
     - a near-free live REMUX (no re-encode) for H.264 in a container go-chromecast
@@ -236,7 +239,3 @@ def _packet_times(framecrc):
 
 
 _NO_TIME = -(1 << 63)
-
-
-def subtitle_dir():
-    return os.path.dirname(_SUB_FILE)

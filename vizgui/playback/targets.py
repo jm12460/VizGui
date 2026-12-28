@@ -11,13 +11,12 @@ import socket
 import time
 import urllib.parse
 
-from .. import config
 from .. import platforms
 from .. import health
-from ..paths import GC, CACHE, CASTER_LOG, log
-from ..chromecast import gc
+from ..paths import GC, CACHE, CASTER_LOG, LOG_DIR, log
+from ..chromecast import CAST_PORT, gc
 from ..transcode import (ffmpeg_command, stream_began, prepare_subtitle, encoder_name, can_tonemap,
-                         can_burn_text_subtitles, subtitle_dir)
+                         can_burn_text_subtitles)
 from ..helpers import cast_plan, parse_status
 from ..vlc import (vlc_cmd, vlc_status, vlc_volume, mpris_volume, vlc_any_status,
                    vlc_playlist_path,
@@ -47,6 +46,7 @@ class CastTarget(PlaybackTarget):
         audio_selection=True, subtitle_selection=True, chapters=True,
         server_owned_session=True, reconnect_recovery=True,
         compatibility_retry=True)
+    device = {}                      # the TV, a target from the settings: Engine.use_tv
 
     def __init__(self):
         self.handle = None
@@ -61,6 +61,13 @@ class CastTarget(PlaybackTarget):
         self._caster_launched_at = None
         self._can_fallback_1080 = False
         self._fallback_host = None
+
+    def _gc(self, *args, **options):
+        return gc(*args, device=self.device, **options)
+
+    def _folder(self):
+        """This TV's own files: another one may be playing from its folder."""
+        return os.path.join(CACHE, media.device_tag(self.device))
 
     def available(self):
         if not platforms.has_tool("go-chromecast", health.GC_FALLBACKS):
@@ -83,7 +90,7 @@ class CastTarget(PlaybackTarget):
         deadline, content = time.monotonic() + budget, None
         while time.monotonic() < deadline:
             time.sleep(0.4)
-            ok, out = gc("status", timeout=3)
+            ok, out = self._gc("status", timeout=3)
             line = out.splitlines()[0] if out else ""
             if not line or "Idle" in line or "Backdrop" in line:
                 return None
@@ -108,7 +115,7 @@ class CastTarget(PlaybackTarget):
             time.sleep(self.SETTLE_STEP_S)
             if step % 2 == 0:
                 continue
-            ok, out = gc("status", timeout=3)
+            ok, out = self._gc("status", timeout=3)
             st = parse_status(out.splitlines()[0]) if ok and out else {}
             if st.get("content_id") and st["content_id"] == old_content:
                 continue                         # still what played before
@@ -222,7 +229,7 @@ class CastTarget(PlaybackTarget):
         self._kill()
         self._prepared = ready[0] if ready is not None else None
         stop_started = time.monotonic()
-        gc("stop")                 # end the receiver session cleanly
+        self._gc("stop")                 # end the receiver session cleanly
         stopped = time.monotonic()
         idle_started = time.monotonic()
         old_content = self._wait_idle()   # let the receiver fully reset before a new
@@ -237,21 +244,24 @@ class CastTarget(PlaybackTarget):
                 self._prepared = None
                 ready[0].cleanup()
             return {"error": "Playback request superseded"}
-        base = [GC, "--addr", config.TV_IP, "--port", config.CAST_PORT]
+        base = [GC, "--addr", self.device.get("addr"),
+                "--port", str(self.device.get("cast_port") or CAST_PORT)]
+        caster_log = os.path.join(LOG_DIR, f"caster-{media.device_tag(self.device)}.log")
         wrapper_started = time.monotonic()
         if plan == "direct":
             # Include the resume offset in LOAD. A separate seek after a fixed
             # delay can race receiver initialization and silently start at zero.
-            served_path = ready[1] if ready is not None else media.symlink_serve(path)
+            served_path = ready[1] if ready is not None else media.symlink_serve(
+                path, self._folder())
             launch_at = time.monotonic()
             self.handle = platforms.launch_caster(
                 base + ["load", "--start-time", str(int(resume)),
                         served_path],
-                log_path=CASTER_LOG)
+                log_path=caster_log)
             what = "direct"
         else:
             # a live stream resumes by seeking the input (-ss)
-            sub_desc = prepare_subtitle(path, sub) if sub else None
+            sub_desc = prepare_subtitle(path, sub, self._folder()) if sub else None
             if sub and not sub_desc:
                 self.start_note = NO_SUBTITLES
             wrapper_args = {"copy_video": plan == "remux", "start": resume,
@@ -266,12 +276,13 @@ class CastTarget(PlaybackTarget):
             # splitting on spaces), the same on Linux, macOS and Windows.
             self.handle = platforms.launch_caster(
                 base + ["transcode", "--content-type", "video/mp4", "--", *command],
-                log_path=CASTER_LOG,
-                cwd=subtitle_dir() if sub_desc and sub_desc.get("kind") == "text" else None)
+                log_path=caster_log,
+                cwd=os.path.dirname(sub_desc["file"])
+                if sub_desc and sub_desc.get("kind") == "text" else None)
             tone = ", HDR to SDR" if hdr and tone_mapped else ""
             what = "live remux" if plan == "remux" else f"live transcode ({encoder}{tone})"
         launched = time.monotonic()
-        self._handle_tv = config.TV_IP
+        self._handle_tv = self.device.get("addr")
         self._caster_launched_at = launched
         wrapper_done = launch_at
         log.info("Cast startup timing request=%s probe=%.2fs encoder_select=%.2fs "
@@ -292,15 +303,15 @@ class CastTarget(PlaybackTarget):
         log.info("caster pid=%s alive=%s (%s) resume=%s", handle.pid, alive, what, resume)
         if alive:
             return "playing"
-        log.warning("go-chromecast exited early (rc=%s); see %s", handle.returncode, CASTER_LOG)
+        log.warning("go-chromecast exited early (rc=%s); see %s", handle.returncode, caster_log)
         return LAUNCH_FAILED
 
-    @staticmethod
-    def _fallback_sender_host():
+    def _fallback_sender_host(self):
         """Find the local address used to reach the receiver, without sending data."""
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
-                route.connect((config.TV_IP, int(config.CAST_PORT)))
+                route.connect((self.device.get("addr"),
+                               int(self.device.get("cast_port") or CAST_PORT)))
                 return route.getsockname()[0]
         except (OSError, ValueError, TypeError):
             return None
@@ -352,8 +363,8 @@ class CastTarget(PlaybackTarget):
 
     def stop(self):
         self._kill()
-        gc("stop")
-        for f in glob.glob(os.path.join(CACHE, "*")):
+        self._gc("stop")
+        for f in glob.glob(os.path.join(self._folder(), "*")):
             try:
                 os.remove(f)       # our symlinks/temps, not their targets
             except OSError:
@@ -395,13 +406,13 @@ class CastTarget(PlaybackTarget):
         self._kill()
 
     def pause(self):
-        return gc("togglepause")
+        return self._gc("togglepause")
 
     def seek(self, secs):
-        return gc("rewind", str(-secs)) if secs < 0 else gc("seek", str(secs))
+        return self._gc("rewind", str(-secs)) if secs < 0 else self._gc("seek", str(secs))
 
     def seek_to(self, secs):
-        return gc("seek-to", str(int(secs)))
+        return self._gc("seek-to", str(int(secs)))
 
     def needs_advance_on_end(self):
         return True
@@ -409,21 +420,21 @@ class CastTarget(PlaybackTarget):
     def volume(self, action):
         """The Cast device's own volume: works on any Cast receiver."""
         if action == "mute":
-            ok, out = gc("status", timeout=5)
+            ok, out = self._gc("status", timeout=5)
             muted = ok and "muted=true" in out
-            gc("unmute" if muted else "mute", timeout=5)
+            self._gc("unmute" if muted else "mute", timeout=5)
         elif action in ("up", "down"):
-            gc("volume-up" if action == "up" else "volume-down", timeout=5)
+            self._gc("volume-up" if action == "up" else "volume-down", timeout=5)
         else:
             return None
-        ok, out = gc("status", timeout=5)
+        ok, out = self._gc("status", timeout=5)
         level = re.search(r"volume=([0-9.]+)", out or "") if ok else None
         if level is None:
             return {"volume": None, "muted": None}
         return {"volume": float(level.group(1)), "muted": "muted=true" in out}
 
     def status(self):
-        ok, out = gc("status", timeout=8)
+        ok, out = self._gc("status", timeout=8)
         if not ok:
             # A failed status request is not evidence that playback is idle.
             return {"idle": True, "busy": True, "error": out}
@@ -432,7 +443,7 @@ class CastTarget(PlaybackTarget):
             # Still starting: only a stream meant for this TV, not one that
             # still feeds the TV picked before.
             return {"idle": True, "busy": bool(self.handle and self.handle.poll() is None
-                                               and self._handle_tv in (None, config.TV_IP))}
+                                               and self._handle_tv in (None, self.device.get("addr")))}
         d = parse_status(line)
         d["idle"] = False
         # A new app process doesn't know its previous CastTarget.live flag.

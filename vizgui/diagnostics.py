@@ -7,6 +7,7 @@ keys) are removed, and so are the user name, home folder, host name, e-mail
 addresses and public IPv4/IPv6 addresses. File names in the log stay, so the report is
 always shown for review before it is copied.
 """
+import glob
 import concurrent.futures
 import getpass
 import importlib.metadata
@@ -95,6 +96,13 @@ def _commit():
     if not os.path.exists(os.path.join(here, ".git")):
         return ""
     return _run(["git", "-C", here, "rev-parse", "--short", "HEAD"])
+
+
+def _player_logs(most=3):
+    """VLC's and each TV's own output, the ones used last first."""
+    found = [p for p in {CASTER_LOG, *glob.glob(os.path.join(LOG_DIR, "caster-*.log"))}
+             if os.path.exists(p)]
+    return sorted(found, key=os.path.getmtime, reverse=True)[:most] or [CASTER_LOG]
 
 
 def _tail(path, lines):
@@ -250,6 +258,7 @@ def collect(mode="standalone", cfg=None, log_lines=60, caster_lines=20, phone_by
     lines += ["", "## Setup"] + _setup(cfg, phone_by) + _service() + _library() + _history()
     lines += ["", f"## Recent log (last {log_lines} lines)", "```"]
     lines += _tail(LOG_PATH, log_lines) + ["```"]
-    lines += ["", f"## Player output (last {caster_lines} lines)", "```"]
-    lines += _tail(CASTER_LOG, caster_lines) + ["```"]
+    for path in _player_logs():
+        lines += ["", f"## Player output, {os.path.basename(path)} (last {caster_lines} lines)", "```"]
+        lines += _tail(path, caster_lines) + ["```"]
     return redact("\n".join(lines), cfg)

@@ -34,7 +34,6 @@ def lab(tmp_path, monkeypatch):
         "sources": [{"path": str(tmp_path)}], "auto_next": False,
         "web": {"token": "virtual-test-token"},
     })
-    monkeypatch.setattr(config, "HOST", None)
     monkeypatch.setattr(history, "CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(history, "HISTORY_PATH", str(tmp_path / "history.json"))
     monkeypatch.setattr(history, "CURRENT_PATH", str(tmp_path / "current.json"))

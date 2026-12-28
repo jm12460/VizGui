@@ -133,6 +133,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         if target_factories:
             factories.update(target_factories)
         self.targets = {kind: factory() for kind, factory in factories.items()}
+        self.use_tv(config.active_cast() or {})
         self.target = "cast"
         self.active = self.targets[self.target]
         self.target_index = -1           # index into config targets (web_status)
@@ -289,7 +290,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             # The TV's remote keys and status still use the first TV: read its
             # address and key again, so a TV paired while VLC is active isn't
             # checked with the key it had before.
-            config.apply_active_cast(config.CFG)
+            self.use_tv(config.active_cast() or {})
 
     def _usable(self, target):
         """The target's kind is installed here (go-chromecast for Cast, VLC
@@ -302,6 +303,13 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         except Exception:                       # noqa: BLE001 - a broken check isn't usable
             return False
         return bool(ok)
+
+    def use_tv(self, target):
+        """The TV this engine casts to, and whose remote it uses. While
+        something else plays (VLC), the remote stays the last TV's."""
+        self.tv = dict(target)
+        if "cast" in self.targets:
+            self.targets["cast"].device = self.tv
 
     def _apply_target(self, t):
         self._receiver_unreachable = False
@@ -317,7 +325,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self.target = t.get("type", "cast")
         self.active = self.targets.get(self.target) or UnavailableTarget(self.target)
         if self.target == "cast":
-            config.set_active_cast(t)
+            self.use_tv(t)
         elif self.target == "airplay":
             self.active.configure(t)
 
@@ -331,7 +339,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             # what plays here goes on, and everything known about it stays.
             log.info("target %s picked again: it goes on", targets[i].get("name"))
             if self.target == "cast":
-                config.set_active_cast(targets[i])       # (paired again in Setup)
+                self.use_tv(targets[i])                  # (paired again in Setup)
             self._changed()
             self.poll_cast()
             return

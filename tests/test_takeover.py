@@ -84,7 +84,7 @@ def playing(request, monkeypatch):
     def settle():
         while jobs:
             finish()
-    e.finish, e.settle, e.said, e.tv = finish, settle, said, tv
+    e.finish, e.settle, e.said, e.screen = finish, settle, said, tv
     e.cast("/m/e3.mkv")
     settle()
     assert e.web_status()["playback_request"]["state"] == "playing"
@@ -107,7 +107,7 @@ def test_asking_the_tv_during_a_restart(playing):
     e.poll_cast(routine=True)
     e.finish(-1)                               # that answer comes before the start is done
     assert kept(e) and e.playback_position() == 156
-    e.tv.plays = NEW
+    e.screen.plays = NEW
     e.settle()
     poll(e)
     assert kept(e) and e._receiver_content_id == NEW
@@ -117,11 +117,11 @@ def test_asking_the_tv_during_a_restart(playing):
 def test_the_first_answer_after_a_restart_is_the_old_stream(playing):
     e = playing
     e.jump_to(156)
-    e.tv.ours = None                           # it still says so, whoever it asks
+    e.screen.ours = None                           # it still says so, whoever it asks
     e.settle()                                 # started, and the TV still names the old one
     assert e.web_status()["playback_request"]["state"] == "starting"     # not confirmed by that
     assert e._receiver_content_id is None and e.playback_position() == 156
-    e.tv.plays = NEW
+    e.screen.plays = NEW
     poll(e)
     poll(e)
     assert kept(e) and e._receiver_content_id == NEW
@@ -130,7 +130,7 @@ def test_the_first_answer_after_a_restart_is_the_old_stream(playing):
 
 def test_not_knowing_whose_stream_it_is_isnt_a_takeover(playing):
     e = playing
-    e.tv.ours, e.tv.plays = None, NEW
+    e.screen.ours, e.screen.plays = None, NEW
     for _ in range(3):
         poll(e)
     assert kept(e) and e._receiver_content_id == NEW
@@ -141,10 +141,10 @@ def test_the_next_episode_still_follows_a_scrub(playing):
     e.jump_to(176)
     e.poll_cast(routine=True)
     e.finish(-1)
-    e.tv.plays = NEW
+    e.screen.plays = NEW
     e.settle()
     poll(e)
-    e.tv.plays = None
+    e.screen.plays = None
     e.poll_cast()
     e.finish()
     assert e._now_path == "/m/e4.mkv"
@@ -152,7 +152,7 @@ def test_the_next_episode_still_follows_a_scrub(playing):
 
 def test_another_device_takes_over_after_two_answers(playing, caplog):
     e = playing
-    e.tv.plays = THEIRS
+    e.screen.plays = THEIRS
     with caplog.at_level(logging.INFO, logger="viz-gui"):
         poll(e)
         assert kept(e)
@@ -169,14 +169,14 @@ def test_another_device_takes_over_after_two_answers(playing, caplog):
 def test_one_odd_answer_is_forgotten(playing):
     e = playing
     for plays in (THEIRS, OLD, THEIRS, OLD):
-        e.tv.plays = plays
+        e.screen.plays = plays
         poll(e)
         assert kept(e)
 
 
 def test_the_window_says_another_device_is_using_the_tv(playing):
     e = playing
-    e.tv.plays = THEIRS
+    e.screen.plays = THEIRS
     poll(e)
     poll(e)
     shown = describe(e.web_status())
@@ -184,7 +184,7 @@ def test_the_window_says_another_device_is_using_the_tv(playing):
     assert shown["statusText"] == "Another device is using Den TV (Cast)"
     assert not shown["hasMedia"] and not shown["playing"] and shown["showTitle"] == ""
     assert shown["duration"] == 0 and shown["positionText"] == ""        # nothing of theirs to seek
-    e.tv.plays = None                          # they stopped
+    e.screen.plays = None                          # they stopped
     poll(e)
     assert describe(e.web_status())["nothingText"] == "Nothing playing"
 

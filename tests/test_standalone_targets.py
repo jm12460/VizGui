@@ -50,8 +50,6 @@ def standalone(monkeypatch, tmp_path):
     monkeypatch.setattr(E, "unreadable_media", lambda p: "")
     monkeypatch.setattr(E.media, "folder_queue", lambda p: [p])
     monkeypatch.setattr(E.probe, "probe", lambda p: {})
-    monkeypatch.setattr(E.config, "set_active_cast", lambda t: None)
-    monkeypatch.setattr(E.config, "apply_active_cast", lambda cfg=None: None)
     monkeypatch.setattr(E.Engine, "poll_tv", lambda self: None)
     monkeypatch.setattr(B, "run_async", sync)
     monkeypatch.setattr(E.config, "CFG", {"targets": [dict(VLC), dict(TV)], "sources": [],

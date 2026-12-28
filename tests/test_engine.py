@@ -69,8 +69,7 @@ CFG = {"targets": [{"type": "cast", "name": "TV", "addr": "1.2.3.4"},
 def test_web_status_shape():
     e, _, _ = make_engine()
     e.target_index = 1
-    with mock.patch.object(E.config, "CFG", CFG), \
-         mock.patch.object(E.config, "HOST", None):
+    with mock.patch.object(E.config, "CFG", CFG):
         r = e.web_status()
     assert r["ok"] and r["target_index"] == 1
     assert [t["name"] for t in r["targets"]] == ["TV (Cast)", "VLC (this PC)"]
@@ -525,7 +524,6 @@ def test_early_stop_hint_forgets_old_failures_and_resets_after_a_full_item():
 
 def test_volume_keys_go_to_cast_without_smartcast(monkeypatch):
     e, _, statuses = make_engine()
-    monkeypatch.setattr(E.config, "HOST", None)
     calls = []
     e.active.volume = lambda action: calls.append(action) or {"volume": 0.27, "muted": False}
     assert e.volume_via_target()
@@ -544,7 +542,7 @@ def test_volume_keys_go_to_cast_without_smartcast(monkeypatch):
 
 def test_smartcast_tv_keeps_tv_keys(monkeypatch):
     e, _, _ = make_engine()
-    monkeypatch.setattr(E.config, "HOST", "10.0.0.5:7345")
+    e.use_tv({"smartcast_host": "10.0.0.5:7345"})
     sent = []
     patch_engine(monkeypatch, "sc_key", lambda *k: sent.append(k) or {})
     e.active.volume = lambda action: {"volume": 0.5, "muted": False}
@@ -566,7 +564,7 @@ def test_cast_target_volume_parses_status(monkeypatch):
     calls = []
     state = {"out": "Idle (Backdrop), volume=0.22 muted=false"}
 
-    def gc(*args, timeout=15):
+    def gc(*args, timeout=15, device=None):
         calls.append(args[0])
         if args[0] == "volume-up":
             state["out"] = "Idle (Backdrop), volume=0.27 muted=false"
@@ -616,7 +614,6 @@ def _with_targets(e, targets, vlc_installed, monkeypatch):
     e.targets["vlc"] = FakeTarget(avail=(True, "") if vlc_installed
                                   else (False, "VLC isn't installed"))
     monkeypatch.setattr(E.config, "CFG", {"targets": targets})
-    monkeypatch.setattr(E.config, "set_active_cast", lambda t: None)
 
 
 def test_a_tv_added_after_vlc_is_active_when_vlc_isnt_installed(monkeypatch):
@@ -629,18 +626,17 @@ def test_a_tv_added_after_vlc_is_active_when_vlc_isnt_installed(monkeypatch):
 def test_the_first_target_stays_first_when_it_works(monkeypatch):
     e, _, _ = make_engine()
     _with_targets(e, [LOCAL_VLC, TV], vlc_installed=True, monkeypatch=monkeypatch)
-    applied = []
-    monkeypatch.setattr(E.config, "apply_active_cast", applied.append)
+    e.use_tv(dict(TV, auth_token="old-key"))
     e.init_target()
     assert (e.target_index, e.target) == (0, "vlc")
-    # VLC active: the TV's remote keys are re-read from the saved TV
-    assert applied == [E.config.CFG]
+    # VLC active: the TV's address and remote key are read again from the settings
+    assert e.tv["auth_token"] == TV["auth_token"] == "new-key"
+    assert e.targets["cast"].device["addr"] == TV["addr"]
 
 
 def test_nothing_usable_falls_back_to_the_first_target(monkeypatch):
     e, _, _ = make_engine(avail=(False, "go-chromecast isn't installed"))
     _with_targets(e, [LOCAL_VLC, TV], vlc_installed=False, monkeypatch=monkeypatch)
-    monkeypatch.setattr(E.config, "apply_active_cast", lambda cfg: None)
     e.init_target()
     assert (e.target_index, e.target) == (0, "vlc")      # says what's missing, as before
     _with_targets(e, [], vlc_installed=False, monkeypatch=monkeypatch)
@@ -648,12 +644,23 @@ def test_nothing_usable_falls_back_to_the_first_target(monkeypatch):
     assert e.target_index == -1
 
 
-def test_apply_active_cast_reads_the_newly_paired_key(monkeypatch):
-    from vizgui import config
-    monkeypatch.setattr(config, "HOST", "192.0.2.21:7345")
-    monkeypatch.setattr(config, "TOK", "old-key")
-    config.apply_active_cast({"targets": [LOCAL_VLC, TV]})
-    assert (config.HOST, config.TOK) == ("192.0.2.21:7345", "new-key")
+def test_two_engines_each_have_their_own_tv(monkeypatch):
+    """Two people watching on two TVs: neither's buttons reach the other's."""
+    from vizgui.playback import targets
+    asked = []
+    monkeypatch.setattr(targets, "gc", lambda *a, device=None, **k: (
+        asked.append((a[0], device["addr"])), (True, ""))[1])
+    patch_engine(monkeypatch, "sc_key", lambda tv, *k: asked.append(("key", tv["smartcast_host"])) or {})
+    monkeypatch.setattr(E.config, "CFG", {"targets": [
+        {"type": "cast", "name": "Den TV", "addr": "192.0.2.1", "smartcast_host": "192.0.2.1:7345"},
+        {"type": "cast", "name": "Attic TV", "addr": "192.0.2.2", "smartcast_host": "192.0.2.2:7345"}]})
+    den, attic = E.Engine(playback_role="observer"), E.Engine(playback_role="observer")
+    den.set_target_index(0)
+    attic.set_target_index(1)
+    asked.clear()
+    den.active.pause(), attic.active.pause(), den.send_key("ok"), attic.send_key("ok")
+    assert asked == [("togglepause", "192.0.2.1"), ("togglepause", "192.0.2.2"),
+                     ("key", "192.0.2.1:7345"), ("key", "192.0.2.2:7345")]
 
 
 def test_tv_status_says_why_it_failed():
@@ -672,11 +679,11 @@ def test_web_status_flags_a_tv_problem_only_with_tv_keys(monkeypatch):
     e, _, _ = make_engine()
     monkeypatch.setattr(E.config, "CFG", CFG)
     e._tv_done({"error": "x", "reason": "unreachable"})
-    with mock.patch.object(E.config, "HOST", "192.0.2.21:7345"):
-        s = e.web_status()
-        assert s["tv_problem"] is True and s["tv"] == "TV: not answering"
-    with mock.patch.object(E.config, "HOST", None):
-        assert e.web_status()["tv_problem"] is False
+    e.use_tv({"smartcast_host": "192.0.2.21:7345"})
+    s = e.web_status()
+    assert s["tv_problem"] is True and s["tv"] == "TV: not answering"
+    e.use_tv({})
+    assert e.web_status()["tv_problem"] is False
 
 
 def test_a_tv_paired_again_while_it_plays_keeps_what_plays(monkeypatch):
@@ -685,14 +692,12 @@ def test_a_tv_paired_again_while_it_plays_keeps_what_plays(monkeypatch):
     from vizgui import config
     tv = {"type": "cast", "name": "TV", "addr": "192.0.2.5", "auth_token": "old"}
     monkeypatch.setattr(config, "CFG", {"targets": [tv]})
-    for name in ("TV_IP", "CAST_PORT", "HOST", "TOK", "ACTIVE_CAST"):
-        monkeypatch.setattr(config, name, None)
     e = E.Engine(run_async=lambda fn, cb=None: None)
     e.set_target_index(0)
     e._now_path, e.now_title, e._receiver_content_id = "/m/a.mkv", "a.mkv", "http://192.0.2.9:1/a"
     config.CFG["targets"][0] = dict(tv, auth_token="new")
     e.set_target_index(0)
-    assert (e.now_title, e._receiver_content_id, config.TOK) == ("a.mkv", "http://192.0.2.9:1/a", "new")
+    assert (e.now_title, e._receiver_content_id, e.tv["auth_token"]) == ("a.mkv", "http://192.0.2.9:1/a", "new")
     config.CFG["targets"][0] = dict(tv, addr="192.0.2.6")        # another TV in its place
     e.set_target_index(0)
-    assert e.now_title is None and config.TV_IP == "192.0.2.6"
+    assert e.now_title is None and e.targets["cast"].device["addr"] == "192.0.2.6"

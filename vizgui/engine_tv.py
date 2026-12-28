@@ -2,7 +2,7 @@
 Part of ``Engine`` (engine.py)."""
 import time
 
-from . import config, tvremote
+from . import tvremote
 from .paths import log
 from .playback import PlaybackTarget
 from .smartcast import KEYS, sc_key, sc_status
@@ -24,12 +24,12 @@ class TvRemote:
         return self.target != "cast" or not self.has_tv_keys()
 
     def _tv_remote(self):
-        """The paired non-Vizio TV remote for the active cast target, or None."""
-        return tvremote.active()
+        """The paired remote of a TV that isn't a Vizio, or None."""
+        return tvremote.for_target(self.tv)
 
     def has_tv_keys(self):
         """A TV remote is paired: Vizio SmartCast, or another brand."""
-        return bool(config.HOST) or self._tv_remote() is not None
+        return bool(self.tv.get("smartcast_host")) or self._tv_remote() is not None
 
     def send_key(self, cmd):
         """Volume keys go to the playback target when it has its own volume
@@ -38,7 +38,7 @@ class TvRemote:
             target = self.active
             self._run(lambda: target.volume(self.VOLUME_KEYS[cmd]), self._volume_done)
             return
-        if not config.HOST:
+        if not self.tv.get("smartcast_host"):
             remote = self._tv_remote()
             if remote is None:
                 self._status("TV remote keys need a paired TV (Settings → TVs → Pair remote).")
@@ -56,9 +56,10 @@ class TvRemote:
                     return {"error": str(exc)}
             self._run(press, self._remote_key_sent)
             return
+        tv = self.tv
         def fire():
             try:
-                r = sc_key(*KEYS[cmd])
+                r = sc_key(tv, *KEYS[cmd])
                 res = r.get("STATUS", {}).get("RESULT", r) if isinstance(r, dict) else r
                 log.info("key %s %s -> %s", cmd, KEYS[cmd], res)
                 return r
@@ -84,7 +85,7 @@ class TvRemote:
             self._status("TV didn't respond — is it on and on the same Wi-Fi?")
 
     def poll_tv(self):
-        if not config.HOST:
+        if not self.tv.get("smartcast_host"):
             remote = self._tv_remote()
             text = remote.status_text() if remote is not None else ""
             if text != self._tv_text:
@@ -94,7 +95,8 @@ class TvRemote:
         if self._still_out(self._tv_poll_out):
             return
         self._tv_poll_out = time.monotonic()
-        self._run(sc_status, self._tv_done)
+        tv = self.tv
+        self._run(lambda: sc_status(tv), self._tv_done)
 
     TV_PROBLEMS = {"auth": "TV: remote keys need pairing again",
                    "unreachable": "TV: not answering"}

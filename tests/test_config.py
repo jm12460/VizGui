@@ -42,20 +42,6 @@ def test_active_cast():
     assert config.active_cast({"targets": []}) is None
 
 
-def test_set_active_cast_updates_module_state():
-    config.set_active_cast({"addr": "1.2.3.4", "cast_port": "8010",
-                            "smartcast_host": "1.2.3.4:7345", "auth_token": "tok"})
-    assert config.TV_IP == "1.2.3.4"
-    assert config.CAST_PORT == "8010"
-    assert config.HOST == "1.2.3.4:7345"
-    assert config.TOK == "tok"
-
-
-def test_set_active_cast_empty_defaults_port():
-    config.set_active_cast({})
-    assert config.TV_IP is None and config.CAST_PORT == "8009"
-
-
 def test_save_load_roundtrip():
     with tempfile.TemporaryDirectory() as d:
         cfgpath = os.path.join(d, "config.json")

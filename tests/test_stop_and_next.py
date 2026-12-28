@@ -150,7 +150,6 @@ def tv(monkeypatch, tmp_path):
     monkeypatch.setattr(history, "CURRENT_PATH", str(tmp_path / "current.json"))
     monkeypatch.setattr(E.config, "CFG", {"auto_next": True, "targets": [
         {"type": "cast", "name": "TV", "addr": "192.0.2.1"}, {"type": "vlc", "name": "VLC"}]})
-    monkeypatch.setattr(E.config, "set_active_cast", lambda t: None)
     monkeypatch.setattr(E, "unreadable_media", lambda p: "")
     monkeypatch.setattr(E.media, "next_file", lambda p: NEXT)
     monkeypatch.setattr(E.media, "folder_queue", lambda p: [p])

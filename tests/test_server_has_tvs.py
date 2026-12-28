@@ -47,8 +47,6 @@ def app(monkeypatch, tmp_path):
     monkeypatch.setattr(E, "unreadable_media", lambda p: "")
     monkeypatch.setattr(E.media, "folder_queue", lambda p: [p])
     monkeypatch.setattr(E.probe, "probe", lambda p: {})
-    monkeypatch.setattr(E.config, "set_active_cast", lambda t: None)
-    monkeypatch.setattr(E.config, "apply_active_cast", lambda cfg=None: None)
     monkeypatch.setattr(B, "run_async", sync)
 
     def make(targets=(TV, VLC), role="observer", server="192.0.2.10"):

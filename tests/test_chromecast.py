@@ -33,11 +33,11 @@ def test_scan_skips_lines_without_address():
 
 def test_gc_returns_gracefully_without_device():
     # no cast device configured -> don't invoke go-chromecast with a None address
-    with mock.patch.object(chromecast.config, "TV_IP", None), \
-         mock.patch.object(chromecast.subprocess, "run",
+    with mock.patch.object(chromecast.subprocess, "run",
                            side_effect=AssertionError("must not run gc without a device")):
-        ok, msg = chromecast.gc("status")
-    assert ok is False and "no cast device" in msg
+        for device in (None, {}, {"addr": None}):
+            ok, msg = chromecast.gc("status", device=device)
+            assert ok is False and "no cast device" in msg
 
 
 # ---- discover(): why a scan found nothing (beta readiness P1-3) ----------

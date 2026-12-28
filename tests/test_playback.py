@@ -174,7 +174,24 @@ def test_cast_sub_forces_transcode():
     assert argv[argv.index("transcode"):] == ["transcode", "--content-type", "video/mp4",
                                               "--", "ffmpeg"]
     assert "--command" not in argv
-    assert launch.call_args.kwargs["cwd"] == targets.subtitle_dir()
+    assert launch.call_args.kwargs["cwd"] == "/c"
+
+
+def test_stopping_one_tv_leaves_the_others_files_alone(tmp_path, monkeypatch):
+    """Stop used to empty the one folder everything was served from."""
+    monkeypatch.setattr(targets, "CACHE", str(tmp_path / "served"))
+    monkeypatch.setattr(targets, "gc", lambda *a, **k: (True, ""))
+    served = []
+    for show, addr in (("Show A", "192.0.2.1"), ("Show B", "192.0.2.2")):
+        (tmp_path / show).mkdir()
+        (tmp_path / show / "S01E01.mkv").write_text(show)
+        cast = targets.CastTarget()
+        cast.device = {"addr": addr}
+        served.append((cast, media.symlink_serve(str(tmp_path / show / "S01E01.mkv"), cast._folder())))
+    (den, den_file), (_, attic_file) = served
+    assert [open(f).read() for f in (den_file, attic_file)] == ["Show A", "Show B"]
+    den.stop()
+    assert not os.path.lexists(den_file) and open(attic_file).read() == "Show B"
 
 
 def test_subtitles_that_cant_be_loaded_are_said_to_be_missing():

@@ -1,4 +1,5 @@
 """Media profiles and lightweight helpers for Cast playback."""
+import hashlib
 import os
 import json
 import re
@@ -258,13 +259,21 @@ def safe_name(path):
     return re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(path)) or "video"
 
 
-def symlink_serve(path):
-    """Serve a file via a safe-named symlink in CACHE. go-chromecast embeds the
-    path in its URL query where '+' etc. misbehave, so the served name must be
-    sanitized; a symlink avoids copying."""
-    os.makedirs(CACHE, exist_ok=True)
+def device_tag(device):
+    """A name for a Cast device's own files."""
+    where = f"{device.get('addr')}:{device.get('cast_port') or ''}"
+    return "tv-" + hashlib.sha256(where.encode()).hexdigest()[:10]
+
+
+def symlink_serve(path, folder=None):
+    """Serve a file via a safe-named symlink in ``folder``, which is one TV's:
+    two shows can both have an S01E01.mkv. go-chromecast embeds the path in its
+    URL query where '+' etc. misbehave, so the served name must be sanitized; a
+    symlink avoids copying."""
+    folder = folder or CACHE
+    os.makedirs(folder, exist_ok=True)
     safe = safe_name(path)
-    link = os.path.join(CACHE, safe)
+    link = os.path.join(folder, safe)
     try:
         if os.path.lexists(link):
             os.remove(link)

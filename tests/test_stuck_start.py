@@ -189,7 +189,7 @@ def test_the_tv_is_left_alone_for_the_rest(monkeypatch):
     with mock.patch.object(targets, "gc", side_effect=lambda *a, **k: asked.append((a[0], clock[0]))
                            or (True, "Idle")), \
          mock.patch.object(targets.media, "probe_media", return_value=profile), \
-         mock.patch.object(targets.media, "symlink_serve", side_effect=lambda p: p), \
+         mock.patch.object(targets.media, "symlink_serve", side_effect=lambda p, folder: p), \
          mock.patch.object(targets.platforms, "launch_caster", side_effect=lambda *a, **k: (
              asked.append(("launch", clock[0])), mock.Mock(poll=lambda: 1, pid=1, returncode=1))[1]):
         t = targets.CastTarget()

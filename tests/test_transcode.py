@@ -199,7 +199,6 @@ def test_text_subtitle_filter_never_contains_a_full_path():
             os.sep, "Users", "Ann O'Neil: [x]", "vizsub.ass")})
     vf = cmd[cmd.index("-vf") + 1]
     assert vf == "subtitles=vizsub.ass"
-    assert transcode.subtitle_dir() == os.path.dirname(transcode._SUB_FILE)
 
 
 def test_can_burn_text_subtitles_follows_the_ffmpeg_build(monkeypatch):
@@ -227,7 +226,6 @@ def _bright_halves(video, at):
 def test_burned_subtitles_are_the_ones_for_that_part_of_the_film(
         tmp_path, monkeypatch, external, start, height):
     """2026-12-27: resumed at 0:30, a film showed the lines from 0:00."""
-    monkeypatch.setattr(transcode, "_SUB_FILE", str(tmp_path / "vizsub.ass"))
     monkeypatch.setattr(transcode.platforms, "hw_encode_args", lambda: None)
     lines, film = tmp_path / "lines.srt", tmp_path / "film.mkv"
     lines.write_text("1\n00:00:01,000 --> 00:00:04,000\n{\\an8}EARLY, AT THE TOP\n\n"
@@ -237,12 +235,12 @@ def test_burned_subtitles_are_the_ones_for_that_part_of_the_film(
                     "-map", "2", "-c:v", "libx264", "-preset", "ultrafast", "-c:s", "srt",
                     str(film)], check=True, timeout=60)
     sub = {"kind": "text", "external": str(lines)} if external else {"kind": "text", "si": 0}
-    sub = transcode.prepare_subtitle(str(film), sub)
-    assert sub
+    sub = transcode.prepare_subtitle(str(film), sub, str(tmp_path / "den tv's"))
+    assert os.path.dirname(sub["file"]) == str(tmp_path / "den tv's")
     command = transcode.ffmpeg_command(str(film), start=start, sub=sub, max_height=height)
     cast = tmp_path / "cast.mp4"
     with cast.open("wb") as f:
-        subprocess.run(command, stdout=f, cwd=transcode.subtitle_dir(), check=True, timeout=60)
+        subprocess.run(command, stdout=f, cwd=os.path.dirname(sub["file"]), check=True, timeout=60)
     top, bottom = _bright_halves(cast, 2.5)
     assert (top, bottom) == ((0, bottom) if start else (top, 0)) and top + bottom > 100
     assert _bright_halves(cast, 0.5) == (0, 0)             # and none before its time

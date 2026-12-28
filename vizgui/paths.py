@@ -17,7 +17,8 @@ CACHE = platforms.cache_dir()          # served media (symlinks / remuxes)
 LOG_DIR = platforms.log_dir()
 os.makedirs(LOG_DIR, exist_ok=True)
 LOG_PATH = os.path.join(LOG_DIR, "viz-gui.log")
-CASTER_LOG = os.path.join(LOG_DIR, "caster.log")   # go-chromecast / VLC's own output
+CASTER_LOG = os.path.join(LOG_DIR, "caster.log")   # VLC's own output; each TV's
+                                                   # go-chromecast has a "caster-….log"
 
 logging.basicConfig(
     filename=LOG_PATH, level=logging.INFO,

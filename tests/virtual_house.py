@@ -308,7 +308,8 @@ class SimCast(PlaybackTarget):
         self._house, self.handle, self.live, self.began_at = house, None, False, None
         self.start_patience, self._caster_launched_at = PATIENCE_S, None
 
-    tv = property(lambda self: self._house.tvs[self._house.cast_address])
+    device = {}                          # the TV: Engine.use_tv
+    tv = property(lambda self: self._house.tvs[self.device["addr"]])
 
     def available(self):
         return True, ""
@@ -712,7 +713,6 @@ class House(QObject):
         self._patches = MonkeyPatch()
         self._patch(self._patches, folder, auto_next)
         self.tvs = {a: Tv(self, n, a) for n, a in (("Den TV", "192.0.2.1"), ("Bedroom TV", "192.0.2.2"))}
-        self.cast_address = "192.0.2.1"
         self.server_vlc = Vlc(self, "Server VLC")
         self.server_vlc.capabilities = dataclasses.replace(     # "Play VLC on the server computer" is on
             VlcTarget.capabilities, server_owned_session=True)
@@ -752,9 +752,6 @@ class House(QObject):
             {"type": "vlc", "name": "VLC (server)"}],
             "profiles": [{"id": who, "name": who} for who in self.people]})
 
-        def aim(target):
-            self.cast_address = target.get("addr") or self.cast_address
-        monkeypatch.setattr(E.config, "set_active_cast", aim)
         patch_engine(monkeypatch, "web_path_ok", lambda path: path in self.files)
         monkeypatch.setattr(E.cast_compatibility, "remembered", lambda key: False)
         monkeypatch.setattr(E.cast_compatibility, "consume_original_retry", lambda key: False)

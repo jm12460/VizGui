@@ -459,7 +459,6 @@ def test_picking_another_target_pauses_the_servers_vlc(monkeypatch):
     targets = [{"type": "vlc", "name": "VLC (this PC)"}, {"type": "cast", "name": "TV", "addr": "192.0.2.21"}]
     remembered = []
     monkeypatch.setattr(e, "remember", lambda: remembered.append(True))
-    monkeypatch.setattr(E.config, "set_active_cast", lambda t: None)
     with mock.patch.object(E.config, "CFG", {"targets": targets}):
         e.target_index, e.target, e.active = 0, "vlc", vlc
         e._np_state = "PLAYING"

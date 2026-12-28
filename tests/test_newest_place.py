@@ -110,7 +110,6 @@ def home(monkeypatch, tmp_path):
     monkeypatch.setattr(history, "CURRENT_PATH", str(tmp_path / "current.json"))
     monkeypatch.setattr(E.config, "CFG", {"auto_next": False, "targets": [
         {"type": "vlc", "name": "VLC"}, {"type": "cast", "name": "Den TV", "addr": "192.0.2.1"}]})
-    monkeypatch.setattr(E.config, "set_active_cast", lambda t: None)
     patch_engine(monkeypatch, "web_path_ok", lambda p: p.startswith("/media/"))
     monkeypatch.setattr(E, "unreadable_media", lambda p: "")
     monkeypatch.setattr(E.media, "folder_queue", lambda p: [p])

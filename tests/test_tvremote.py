@@ -283,8 +283,12 @@ def test_registry_caches_and_forgets(monkeypatch):
     assert tvremote.for_target({"type": "cast", "tv_brand": "nope"}) is None
     clean = tvremote.without_tv({**target, "smartcast_host": "h", "auth_token": "a"})
     assert clean == {"type": "cast", "addr": "10.0.0.5"}
-    monkeypatch.setattr(config, "ACTIVE_CAST", target)
-    assert tvremote.active() is first
+    # A second TV gets its own connection; pairing one again replaces only its own.
+    other = tvremote.for_target({**target, "addr": "10.0.0.6", "tv_host": "10.0.0.10"})
+    closed = []
+    first.close, other.close = lambda: closed.append("first"), lambda: closed.append("other")
+    assert tvremote.for_target(target) is first and not closed
+    assert tvremote.for_target({**target, "tv_token": "new"}) is not first and closed == ["first"]
     assert tvremote.paired_label({"smartcast_host": "h", "auth_token": "a"}) == "Vizio SmartCast"
 
 
@@ -341,7 +345,6 @@ def test_websocket_over_tls_with_a_self_signed_tv_certificate(tmp_path):
 def test_engine_sends_keys_to_a_paired_samsung(monkeypatch):
     from test_engine import make_engine
     e, _, statuses = make_engine()
-    monkeypatch.setattr(config, "HOST", None)
     sent = []
 
     class Remote:
@@ -354,7 +357,7 @@ def test_engine_sends_keys_to_a_paired_samsung(monkeypatch):
 
         def status_text(self):
             return "Samsung TV remote"
-    monkeypatch.setattr(tvremote, "active", lambda: Remote())
+    monkeypatch.setattr(tvremote, "for_target", lambda target: Remote())
     assert e.has_tv_keys() and not e.volume_via_target()   # TV volume, not Cast's
     e.send_key("volup")
     e.send_key("power")

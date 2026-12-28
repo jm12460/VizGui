@@ -1,14 +1,13 @@
 """SmartCast control (TV remote keys + status) and pairing.
 
-Uses the active SmartCast target via ``config.HOST`` / ``config.TOK``.
+``tv`` is a target from the settings, with its ``smartcast_host`` and the
+``auth_token`` from pairing.
 """
 import json
 import re
 import socket
 import ssl
 import urllib.request
-
-from . import config
 
 _SSL = ssl.create_default_context()
 _SSL.check_hostname = False
@@ -24,35 +23,36 @@ KEYS = {
 }
 
 
-def _req(method, path, body=None):
-    if not config.HOST:
+def _req(tv, method, path, body=None):
+    host = (tv or {}).get("smartcast_host")
+    if not host:
         raise RuntimeError("no SmartCast TV configured")
-    url = f"https://{config.HOST}{path}"
+    url = f"https://{host}{path}"
     data = json.dumps(body).encode() if body is not None else None
     r = urllib.request.Request(url, data=data, method=method,
-                               headers={"Content-Type": "application/json", "AUTH": config.TOK})
+                               headers={"Content-Type": "application/json", "AUTH": tv.get("auth_token")})
     with urllib.request.urlopen(r, context=_SSL, timeout=6) as resp:
         return json.load(resp)
 
 
-def sc_key(codeset, code):
-    return _req("PUT", "/key_command/",
+def sc_key(tv, codeset, code):
+    return _req(tv, "PUT", "/key_command/",
                 {"KEYLIST": [{"CODESET": codeset, "CODE": code, "ACTION": "KEYPRESS"}]})
 
 
-def sc_status():
+def sc_status(tv):
     """-> dict(power,input,vol,mute) or {'error': str, 'reason': 'auth' |
     'unreachable' | 'other'}: 'auth' when the TV refuses the paired key (it
     was paired again, or reset), so the message doesn't blame the TV."""
     import urllib.error
     try:
-        first = _req("GET", "/state/device/power_mode")
+        first = _req(tv, "GET", "/state/device/power_mode")
         if _refused(first):
             return {"error": "the TV refused the remote key", "reason": "auth"}
         pw = first["ITEMS"][0]["VALUE"]
-        inp = _req("GET", "/menu_native/dynamic/tv_settings/devices/current_input")["ITEMS"][0]["VALUE"]
+        inp = _req(tv, "GET", "/menu_native/dynamic/tv_settings/devices/current_input")["ITEMS"][0]["VALUE"]
         vol = mute = "?"
-        for i in _req("GET", "/menu_native/dynamic/tv_settings/audio")["ITEMS"]:
+        for i in _req(tv, "GET", "/menu_native/dynamic/tv_settings/audio")["ITEMS"]:
             if i.get("CNAME") == "volume":
                 vol = i["VALUE"]
             if i.get("CNAME") == "mute":

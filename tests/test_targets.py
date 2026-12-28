@@ -174,7 +174,7 @@ def _start(monkeypatch, says, exits_at=None, superseded_at=None, old=None):
     monkeypatch.setattr(targets.platforms, "launch_caster",
                         lambda *a, **k: launched.append(clock.now) or Caster())
     monkeypatch.setattr(targets.media, "probe_media", lambda p: None)
-    monkeypatch.setattr(targets.media, "symlink_serve", lambda p: p)
+    monkeypatch.setattr(targets.media, "symlink_serve", lambda p, folder: p)
     monkeypatch.setattr(targets, "cast_plan", lambda codec, ext: "direct")
     t = targets.CastTarget()
     result = t.start("/m/a.mp4", [], False,

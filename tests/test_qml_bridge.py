@@ -837,7 +837,7 @@ def test_smartcast_status_tells_a_refused_key_from_a_silent_tv(monkeypatch):
     from vizgui import smartcast
 
     def answer(result):
-        def req(method, path, body=None):
+        def req(tv, method, path, body=None):
             if isinstance(result, Exception):
                 raise result
             return result
@@ -851,7 +851,7 @@ def test_smartcast_status_tells_a_refused_key_from_a_silent_tv(monkeypatch):
     ]
     for result, reason in cases:
         monkeypatch.setattr(smartcast, "_req", answer(result))
-        assert smartcast.sc_status()["reason"] == reason
+        assert smartcast.sc_status({"smartcast_host": "tv"})["reason"] == reason
 
 
 def test_tv_chip_says_why_it_has_a_problem():

@@ -71,7 +71,6 @@ def rig(monkeypatch, tmp_path):
     monkeypatch.setattr(history, "HISTORY_PATH", str(tmp_path / "history.json"))
     monkeypatch.setattr(history, "CURRENT_PATH", str(tmp_path / "current.json"))
     monkeypatch.setattr(E.config, "CFG", {"targets": TARGETS, "auto_next": True})
-    monkeypatch.setattr(E.config, "set_active_cast", lambda t: None)
     patch_engine(monkeypatch, "web_path_ok", lambda p: p.startswith("/media/"))
     monkeypatch.setattr(E, "unreadable_media", lambda p: "")
     monkeypatch.setattr(E.media, "next_file", lambda p: NEXT)
@@ -274,14 +273,12 @@ def test_stop_left_touches_nothing_that_isnt_ours(monkeypatch, status, error):
     assert calls == [("status", "192.0.2.1")]
 
 
-def test_gc_can_address_a_tv_that_isnt_the_active_one(monkeypatch):
+def test_gc_asks_the_device_it_is_given(monkeypatch):
     from vizgui import chromecast
     ran = []
     monkeypatch.setattr(chromecast.subprocess, "run",
                         lambda cmd, **k: ran.append(cmd) or mock.Mock(stdout="", stderr="", returncode=0))
-    monkeypatch.setattr(chromecast.config, "TV_IP", "192.0.2.1")
-    monkeypatch.setattr(chromecast.config, "CAST_PORT", "8009")
-    chromecast.gc("status")
+    chromecast.gc("status", device=TARGETS[0])
     chromecast.gc("stop", device=TARGETS[2])
     assert [c[2:5:2] for c in ran] == [["192.0.2.1", "8009"], ["192.0.2.2", "8010"]]
 

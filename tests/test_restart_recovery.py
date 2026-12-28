@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from vizgui import engine, history, transcode
+from vizgui import engine, history
 from vizgui.playback import media, targets
 from vizgui.playback.targets import LAUNCH_FAILED
 
@@ -18,12 +18,12 @@ def playback(tmp_path, monkeypatch, request):
     monkeypatch.setattr(history, "CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(history, "HISTORY_PATH", str(tmp_path / "history.json"))
     monkeypatch.setattr(history, "CURRENT_PATH", str(tmp_path / "current.json"))
-    monkeypatch.setattr(transcode, "_SUB_FILE", str(tmp_path / "vizsub.ass"))
+    monkeypatch.setattr(targets, "CACHE", str(tmp_path / "served"))
     monkeypatch.setattr(engine.config, "CFG", {"auto_next": False})
     source_profile = media.MediaFormatProfile(
         video_codec="hevc" if plan == "transcode" else "h264")
     monkeypatch.setattr(targets.media, "probe_media", lambda _: source_profile)
-    monkeypatch.setattr(targets.media, "symlink_serve", lambda p: str(tmp_path / media.safe_name(p)))
+    monkeypatch.setattr(targets.media, "symlink_serve", lambda p, folder: str(tmp_path / media.safe_name(p)))
     monkeypatch.setattr(targets.platforms, "has_tool", lambda *args: True)
     monkeypatch.setattr(targets.platforms, "hw_encode_args", lambda: None)
     monkeypatch.setattr(targets, "gc", Mock(return_value=(True, "")))

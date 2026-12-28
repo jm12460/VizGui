@@ -1,8 +1,8 @@
-"""Config load/save/migration and the shared, mutable cast-target state.
+"""Config load/save/migration.
 
-Other modules read the active cast target as ``config.HOST`` / ``config.TOK`` /
-``config.TV_IP`` / ``config.CAST_PORT`` and the loaded config as ``config.CFG``
-(always via the module, never ``from config import CFG``, so updates propagate).
+Other modules read the loaded config as ``config.CFG`` (always via the module,
+never ``from config import CFG``, so updates propagate). Which TV something
+plays on isn't kept here: each engine has its own (Engine.use_tv).
 """
 import copy
 import json
@@ -189,28 +189,5 @@ def active_cast(cfg=None):
     return None
 
 
-# ---- shared mutable state: the currently-active cast target ----
-TV_IP = None           # Cast device IP (go-chromecast)
-CAST_PORT = "8009"
-HOST = None            # SmartCast host:port (or None)
-TOK = None             # SmartCast pairing token (or None)
-ACTIVE_CAST = {}       # the active cast target (its paired TV remote, if any)
-
-
-def set_active_cast(t):
-    """Point the shared cast/SmartCast state at target dict ``t``."""
-    global TV_IP, CAST_PORT, HOST, TOK, ACTIVE_CAST
-    ACTIVE_CAST = dict(t or {})
-    TV_IP = t.get("addr")
-    CAST_PORT = t.get("cast_port") or "8009"
-    HOST = t.get("smartcast_host")
-    TOK = t.get("auth_token")
-
-
-def apply_active_cast(cfg=None):
-    t = active_cast(cfg)
-    set_active_cast(t or {})
-
-
-apply_active_cast()
-log.info("=== viz-gui started; host=%s tv_ip=%s ===", HOST, TV_IP)
+log.info("=== viz-gui started; host=%s tv_ip=%s ===",
+         *((active_cast() or {}).get(key) for key in ("smartcast_host", "addr")))

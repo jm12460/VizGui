@@ -1135,7 +1135,7 @@ class MainWindow(QMainWindow):
             index = self.engine.target_index
             if (0 <= index < len(targets) and targets[index].get("type") == "cast"
                     and self.engine.target == "cast"):
-                config.set_active_cast(targets[index])
+                self.engine.use_tv(targets[index])
 
     def _target_changed(self, idx):
         if self.connected_mode:

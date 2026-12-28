@@ -1,10 +1,9 @@
-"""go-chromecast wrapper: run commands against the active Cast device, and scan."""
+"""go-chromecast wrapper: run commands against a Cast device, and scan."""
 import re
 import subprocess
 import threading
 import time
 
-from . import config
 from . import platforms
 from .paths import GC, log
 
@@ -34,13 +33,16 @@ def discovered(addr, clock=time.monotonic):
     return dict(found[0])
 
 
+CAST_PORT = "8009"        # unless the device says otherwise (a speaker group does)
+
+
 def gc(*args, timeout=15, device=None):
-    """Run go-chromecast against the active Cast device, or the target dict
-    ``device``; return (ok, output)."""
-    addr = device.get("addr") if device else config.TV_IP
-    port = (device.get("cast_port") or "8009") if device else config.CAST_PORT
+    """Run go-chromecast against ``device``, a target from the settings;
+    return (ok, output)."""
+    addr = (device or {}).get("addr")
     if not addr:
         return False, "no cast device configured"
+    port = device.get("cast_port") or CAST_PORT
     try:
         p = subprocess.run([GC, "--addr", addr, "--port", str(port), *args],
                            capture_output=True, text=True, timeout=timeout, **platforms.no_window())
