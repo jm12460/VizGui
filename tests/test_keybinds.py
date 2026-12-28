@@ -166,6 +166,28 @@ def test_arrows_go_on_and_back_in_one_jump(window):
     assert ui.playback.position == 572
 
 
+def test_arrows_near_the_end(window):
+    ui, root, hit = window
+    length = PLAYING["dur"]
+    ui.backend._set_status(dict(ui.backend.status, now=dict(PLAYING, pos=length - 8, state="PAUSED")))
+    assert hit(Qt.Key_Right) == [("jump", {"secs": length - 5})]          # its very end would be the next one
+    ui.backend._set_status(dict(ui.backend.status, now=dict(PLAYING, pos=length - 2, state="PAUSED")))
+    assert hit(Qt.Key_Right) == []                                        # and never back
+    assert hit(Qt.Key_Left) == [("jump", {"secs": length - 12})]
+
+
+@pytest.mark.parametrize("change", [{"target_index": 1}, {"now": dict(PLAYING, path="/media/other.mkv")}])
+def test_a_jump_is_for_what_it_was_pressed_for(window, change):
+    ui, root, hit = window
+    status = ui.backend.status
+    ui.backend._set_status(dict(status, targets=[{"name": "Den TV", "type": "cast"}] * 2, target_index=0))
+    ui.backend.sent.clear()
+    QTest.keyClick(root, Qt.Key_Right)
+    ui.backend._set_status(dict(ui.backend.status, **change))             # before it was sent
+    settle(80)
+    assert ui.backend.sent == [] and ui.playback.position < 610
+
+
 def test_typing_is_typing(window):
     ui, root, hit = window
     hit(Qt.Key_F, Qt.ControlModifier)

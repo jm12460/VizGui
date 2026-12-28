@@ -180,7 +180,7 @@ class PlaybackModel(QObject):
         self._ticker.timeout.connect(self.advance)
         self._connected = backend.connected
         self._asked = 0                  # a newer choice supersedes one still being looked up
-        # Going somewhere with the keys: {path, at, since, back}. Shown until
+        # Going somewhere with the keys: {path, on, at, since, back}. Shown until
         # the player is there, which takes a converted video a few seconds.
         self._going = None
         self._nudged = QTimer(self)
@@ -198,17 +198,26 @@ class PlaybackModel(QObject):
         v = self._values
         if not (v["filePath"] and v["canSeek"] and v["duration"] > 0):
             return
-        at = max(0, min(v["position"] + int(seconds), v["duration"] - 5))   # (its very end would be the next one)
-        self._going = {"path": v["filePath"], "at": at, "since": self._clock(), "back": at < v["position"]}
+        last = max(v["position"], v["duration"] - 5) if seconds > 0 else v["duration"]
+        at = max(0, min(v["position"] + int(seconds), last))     # (its very end would be the next one)
+        if at == v["position"]:
+            return
+        self._going = {"path": v["filePath"], "on": v["targetIndex"], "at": at,
+                       "since": self._clock(), "back": at < v["position"]}
         self._reported = (at, self._clock())
         v.update(timeline(at, v["duration"], v["live"]))
         self._nudged.start()
         self.changed.emit()
 
     def _go(self):
-        if self._going is not None and self._going["path"] == self._values["filePath"]:
+        if self._here():
             self._going["since"] = self._clock()
             self._backend.command("jump", secs=self._going["at"])
+
+    def _here(self):
+        """Whether what the keys were pressed for still plays on the screen that's picked."""
+        going, v = self._going, self._values
+        return going is not None and (going["path"], going["on"]) == (v["filePath"], v["targetIndex"])
 
     def _still_going(self):
         """Where the keys are taking it, while the player isn't there yet."""
@@ -216,8 +225,8 @@ class PlaybackModel(QObject):
         if going is None:
             return None
         there = v["position"] <= going["at"] + 5 if going["back"] else v["position"] >= going["at"] - 5
-        if going["path"] == v["filePath"] and (self._nudged.isActive() or not there
-                                               and self._clock() - going["since"] < self.GOING_S):
+        if self._here() and (self._nudged.isActive()
+                             or not there and self._clock() - going["since"] < self.GOING_S):
             return going["at"]
         self._going = None
         return None
