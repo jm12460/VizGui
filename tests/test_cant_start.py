@@ -92,7 +92,8 @@ def test_an_episode_that_ended_is_over_when_the_next_cant_start(plays, why):
         end(e)
     assert said[before:].count(EMPTY) == 0 and said.count(EMPTY) == 1      # not at every poll
     seen = describe(e.web_status())
-    assert seen["playing"] is False and seen["statusText"].endswith(EMPTY)
+    assert seen["playing"] is False and seen["statusText"] == f"Playback stopped: {EMPTY}"
+    assert seen["episodeLabel"] == "S1 E2" and e._playback_request["title"] == files[1].name
 
 
 def test_a_jump_that_is_refused_leaves_the_clock_alone(plays):

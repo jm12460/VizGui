@@ -1679,7 +1679,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
                 if unknown_duration_live_end:
                     history.mark_finished(old_path, self.places.who)
                 return
-            refused = f"Couldn't go on with {os.path.basename(nxt)}: {self._message}"
+            refused = str(self._message)
         if finished and old_path and not self._user_stopped:
             log.info("finished %s; %s", os.path.basename(old_path),
                      "auto-next is off" if not self.auto_next else
@@ -1704,9 +1704,11 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._media = {"audio": [], "subs": [], "chapters": []}
         self._audio = None
         self._sub = None
-        self._message = refused
-        if refused and self._playback_request:           # (it stays to be read: nothing plays now)
-            self._playback_request.update(state="interrupted", error=refused)
+        self._message = None
+        if refused:                          # it stays to be read: nothing plays now
+            self._message = f"Couldn't go on with {os.path.basename(nxt)}: {refused}"
+            self._note_request(secrets.token_hex(8), nxt, 0, False, None, False)
+            self._playback_request.update(state="failed", error=refused)
         self._changed()
 
     def shutdown(self):
