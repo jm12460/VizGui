@@ -130,9 +130,14 @@ class RemoteBackend(Backend):
 
     def _from_server(self, status):
         self._server_status = dict(status or {})
-        owner = (self._server_status.get("device") or {}).get("who")
-        if owner and owner != self.picked():         # this computer was paired for them
-            self.pick(owner)
+        device = self._server_status.get("device")
+        if isinstance(device, dict):                 # (an older server doesn't say)
+            owner = device.get("who")
+            owned = getattr(getattr(self.controller, "client", None), "owned", False) is True
+            if owner and (owner != self.picked() or not owned):
+                self.pick(owner, owned=True)         # this computer is theirs
+            elif not owner and owned:
+                self.pick(None)                      # for anyone again: it asks who's there
         self._remix()
 
     def _local_index(self):
@@ -281,9 +286,9 @@ class RemoteBackend(Backend):
     def picked(self):
         return getattr(getattr(self.controller, "client", None), "profile", None)
 
-    def pick(self, who):
+    def pick(self, who, owned=False):
         from ..server_client import pick_profile
-        pick_profile(self.controller.client, who)
+        pick_profile(self.controller.client, who, owned)
 
     def provider(self):
         from ..ui.library import ServerProvider

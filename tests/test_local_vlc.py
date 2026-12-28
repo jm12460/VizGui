@@ -313,6 +313,38 @@ def test_a_finished_episode_is_recorded_and_the_next_one_plays():
     assert p.path == "/media/e02.mkv" and len(vlc.started) == 2
 
 
+def test_the_log_explains_a_place_that_isnt_as_far_as_the_time_that_passed(caplog):
+    """Closed at 76 s, 125 s after it was started: was it paused, or did it hang?"""
+    caplog.set_level("INFO")
+    p, _, vlc, now = player()
+
+    def said():
+        lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("VLC on this PC: ")]
+        return [line[16:] for line in lines if "e01.mkv" not in line and "track list" not in line]
+
+    def at(after, pos, state="PLAYING"):
+        now[0] += after
+        vlc.state = {"idle": False, "state": state, "pos": pos, "dur": 1300}
+        p.poll()
+    p.play("/media/e01.mkv")
+    for step in ((4, 0), (1, 1), (10, 11), (3, 14, "PAUSED"), (40, 14, "PAUSED"), (1, 14), (10, 24)):
+        at(*step)
+    assert said() == ["plays at 0s, 4s after it was asked for", "paused at 14s", "plays on from 14s"]
+    caplog.clear()
+    at(5, 29), at(5, 29), at(5, 29), at(5, 34)               # it stood still for 10 s
+    at(5, 339), at(5, 344)                                   # skipped in VLC itself
+    assert said() == ["at 29s, not 39s: skipped in VLC, or it stood still",
+                      "at 339s, not 39s: skipped in VLC, or it stood still"]
+    caplog.clear()
+    p.seek_to(600)                                           # by VizGui: said once
+    at(1, 601), at(10, 611), at(5, 616)
+    assert [line for line in said() if "stood still" in line] == []
+    p.play("/media/e01.mkv")
+    for n in range(60):
+        at(10, 200 * n)
+    assert len([line for line in said() if "stood still" in line]) == 20
+
+
 def test_stopped_early_keeps_the_place_and_doesnt_skip_ahead():
     p, client, vlc, _ = player()
     p.auto_next = True
@@ -370,6 +402,11 @@ SERVER = {"ok": True, "server": {"name": "cachyos"}, "target_index": 0, "auto_ne
           "now": {"title": "on-the-tv.mkv", "state": "PLAYING", "pos": 5, "dur": 100}}
 
 
+class LocalStub(QObject):
+    changed, message = Signal(), Signal(str, str)
+    player, auto_next, now, request = "p1", False, {}, None
+
+
 def backend(remote=True, with_local=True):
     from vizgui.qmlbridge.backend import RemoteBackend
     from vizgui.qmlbridge.localplay import LocalPlayer
@@ -386,6 +423,42 @@ def test_remote_server_lists_vlc_here_and_names_its_own_vlc():
     b, _, _ = backend()
     assert [t["name"] for t in b.status["targets"]] == ["Den TV (Cast)", "VLC on cachyos", "VLC on this PC"]
     assert b.status["now"]["title"] == "on-the-tv.mkv"      # still the server's until picked
+
+
+def test_a_computer_for_anyone_again_asks_whos_there(monkeypatch):
+    """Given to someone and back: it stayed that person's, also after a restart."""
+    from vizgui import config, server_client
+    monkeypatch.setattr(config, "save_config", lambda cfg: None)
+    monkeypatch.setitem(config.CFG, "remote_server", {
+        "host": "192.0.2.5", "token": "t", "cert": "c", "profile": "main"})
+
+    def start():
+        from vizgui.qmlbridge.backend import RemoteBackend
+        controller = Controller(server_client.saved_remote())
+        return RemoteBackend(controller, local=LocalStub()), controller
+
+    def says(controller, **more):
+        controller.status_changed.emit({**SERVER, **more})
+    anyone, bobs = {"device": {"who": "", "sure": False}}, {"device": {"who": "b0b", "sure": True}}
+    b, controller = start()
+    says(controller, **anyone)
+    assert b.picked() == "main"                              # someone picked here stays
+    says(controller, **bobs)
+    assert b.picked() == "b0b"
+    says(controller)                                         # (an older server says nothing)
+    assert b.picked() == "b0b"
+    b, controller = start()                                  # it was closed when it was changed
+    assert b.picked() == "b0b"
+    says(controller, **anyone)
+    assert b.picked() is None
+    b.pick("b0b")                                            # Bob's there, but it isn't his
+    says(controller, **anyone)
+    b, controller = start()
+    says(controller, **anyone)
+    assert b.picked() == "b0b"
+    says(controller, device={"who": "b0b", "sure": True})    # now it is
+    says(controller, **anyone)
+    assert b.picked() is None
 
 
 def test_same_computer_server_lists_nothing_extra():

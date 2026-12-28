@@ -22,6 +22,7 @@ class PeopleModel(QObject):
         super().__init__(parent)
         self._backend, self._status = backend, {}
         self._people, self._watcher, self._supported, self._locked = [], "", False, False
+        self._mine = backend.picked()
         backend.statusChanged.connect(self._read)
 
     def _read(self, status):
@@ -34,6 +35,9 @@ class PeopleModel(QObject):
         self._watcher = next((p["name"] for p in self._people if p["id"] == who and not p["mine"]), "")
         if before != (self._people, self._watcher, self._supported, self._locked):
             self.changed.emit()
+        if self._mine != self._backend.picked():          # the server said whose this computer is
+            self._mine = self._backend.picked()
+            self.switched.emit()
 
     people = Property("QVariantList", lambda self: self._people, notify=changed)
     colors = Property("QVariantList", lambda self: list(COLORS), constant=True)
@@ -52,6 +56,7 @@ class PeopleModel(QObject):
     @Slot(str)
     def pick(self, who):
         self._backend.pick(who)
+        self._mine = self._backend.picked()
         self._read(self._status)
         self.switched.emit()
 

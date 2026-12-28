@@ -44,6 +44,8 @@ END_SLACK = 10         # stopped this close to the end: it finished (less for sh
 SEEK_S = 30            # the rewind/forward step, as on other targets
 SETTLE_S = 20          # a start or move is given this long to reach the place asked for
 START_S = 60           # VLC hasn't played the stream this long after opening it: say so
+OFF_S = 5              # this far from where it should be by now is worth a line in the log
+MAX_NOTES = 20         # ... but not more of them than this for one video
 NO_FILE = object()     # the subtitles picked couldn't be fetched
 VOLUME = {"volup": "up", "voldown": "down", "mute": "mute"}
 ACTIVE = ("PLAYING", "PAUSED")   # VLC holds the server's stream: the server mustn't restart
@@ -56,7 +58,7 @@ def offered(client):
 
 # What is known about an item, to go back to it (see LocalPlayer._go_back).
 FOLLOWED = ("path", "title", "now", "_last", "_played", "_advance", "_want", "_stopped",
-            "_item", "_session", "_who", "_started_at", "tracks", "audio", "sub")
+            "_item", "_session", "_who", "_started_at", "_seen", "tracks", "audio", "sub")
 
 
 class LocalPlayer(QObject):
@@ -101,6 +103,7 @@ class LocalPlayer(QObject):
         self._ended = None                   # where it stopped, for Play (see _play_again)
         self._last_report = 0.0
         self._seeks = SeekLog(clock)
+        self._seen, self._notes = None, 0    # [state, place, when]: see _note
         # Who reports, to the server: random, so it names no one, and new
         # each run. The count lets the server drop reports that arrive late.
         self.player = secrets.token_hex(8)
@@ -140,7 +143,7 @@ class LocalPlayer(QObject):
         self._want = [int(resume), None, False] if resume else None
         self._session += 1
         self._who = who or getattr(self._client, "profile", None) or FIRST
-        self._started_at = self._clock()
+        self._started_at, self._seen, self._notes = self._clock(), None, 0
         self.request = {"state": "starting", "title": self.title, "path": path,
                         "pos": int(resume or 0)}
         log.info("VLC on this PC: playing %s from %ss", self.title, int(resume or 0))
@@ -323,6 +326,7 @@ class LocalPlayer(QObject):
             dur = int(previous.get("dur") or self.now.get("dur") or 0)
             pos = int(previous.get("pos") or self.now.get("pos") or 0)
             self.now, self._played = {}, False      # ended: a later idle isn't another end
+            self._seen = self._seen and ["", pos, 0]
             self._ended = pos if self._want is None else self._want[0]
             self._timer.stop()
             if self.path and self._want is None:    # (else closed before it got to its place)
@@ -348,6 +352,8 @@ class LocalPlayer(QObject):
                              or self.request.get("slow")):
             self.request = None
         pos = self._settled(int(status.get("pos") or 0), state)
+        if self._want is None:
+            self._note(state, pos)           # (before a skip counts as answered)
         self._seeks.reported(NAME, state, pos)
         self.now = {"title": self.title, "path": self.path, "pos": pos,
                     "dur": int(status.get("dur") or 0), "state": state,
@@ -360,6 +366,25 @@ class LocalPlayer(QObject):
             self._report()                   # paused: keep the exact place
         self._last = dict(status, settling=self._want is not None)
         self.changed.emit()
+
+    def _note(self, state, pos):
+        """Log what explains a place later on: pauses, and a place that isn't
+        as far on as the time that passed (skipped in VLC itself, or VLC stood
+        still). What VizGui skips has its own lines (SeekLog)."""
+        now, seen = self._clock(), self._seen
+        if seen is None:
+            log.info("%s: %s at %ss, %.0fs after it was asked for", NAME,
+                     "paused" if state == "PAUSED" else "plays", pos, now - self._started_at)
+        elif state != seen[0]:
+            log.info("%s: %s %ss", NAME, "paused at" if state == "PAUSED" else "plays on from", pos)
+        elif not self._seeks.pending:
+            due = seen[1] + (now - seen[2] if state == "PLAYING" else 0)
+            if abs(pos - due) <= OFF_S:
+                return                       # as it should be: go on counting from there
+            self._notes += 1
+            if self._notes <= MAX_NOTES:     # (played faster, it never is)
+                log.info("%s: at %ss, not %.0fs: skipped in VLC, or it stood still", NAME, pos, due)
+        self._seen = [state, pos, now]
 
     def _settled(self, pos, state):
         """The place to show for VLC's ``pos``. Asked to start at 5:30 it says
@@ -585,6 +610,7 @@ class LocalPlayer(QObject):
         server says what was played there since and where this file is by now;
         it also pauses its own VLC if that was playing for this computer."""
         self.now, self._advance, self._hidden, self._away = {}, False, False, False
+        self._seen = self._seen and ["", 0, 0]
         gen, client, player, who = self._gen, self._client, self.player, self._who
         held = self.path if self.path and self._issued == self._item else ""
         self._entering = True                # nothing is shown or reported until then

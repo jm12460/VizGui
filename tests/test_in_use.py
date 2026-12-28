@@ -165,7 +165,7 @@ def test_the_window_offers_no_take_over_when_they_dont_want_it(bobs):
 
 def test_the_window_says_that_it_was_taken_over(ui):  # noqa: F811
     made, _ = ui
-    made.backend.who = "main"
+    made.people.pick("main")
     taken = {"id": "t1", "by": "b0b", "on": "Den TV", "i": 0, "path": "/m/a.mkv", "title": "a.mkv",
              "name": "Show A · S1 E1", "pos": 300}
     made.backend._set_status(status(taken=taken))

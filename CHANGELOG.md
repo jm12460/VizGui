@@ -72,6 +72,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   or something else starts; History keeps it.
 - **The button that says whose a paired device is** ("For anyone") looked like a
   label. It has an arrow now, and the text above says what it's for.
+- **A computer that's given to someone** kept showing the last person's Continue
+  watching until something was played on it. And one that's for anyone again
+  stayed with that person; it now asks who's watching, like a phone does.
 - **The classic window said nothing** when Play was refused because someone else
   was watching there.
 - **On a computer without the server's admin code**, Settings said it couldn't

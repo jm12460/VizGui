@@ -66,6 +66,7 @@ class ServerClient:
         self.session_id = session_id
         # Who's watching on this computer (profiles.py): sent with every request.
         self.profile = config.CFG.get("profile") if self.local else None
+        self.owned = False               # ``profile`` is whose this computer is, not a choice here
 
     def _request(self, path, payload=None, expected_server=None, timeout=None):
         url = self._url(path)
@@ -382,7 +383,7 @@ def saved_remote(timeout=1.5):
                               cert=entry["cert"])
     except (TypeError, ValueError):
         return None
-    client.profile = entry.get("profile")
+    client.profile, client.owned = entry.get("profile"), entry.get("owned") is True
     return client
 
 
@@ -394,18 +395,21 @@ def remember_remote(client):
         entry["admin_token"] = client.admin_token
     if client.profile:
         entry["profile"] = client.profile
+    if client.owned:
+        entry["owned"] = True
     config.CFG["remote_server"] = entry
     config.save_config(config.CFG)
 
 
-def pick_profile(client, who):
-    """Someone was picked in the app here: remember it for this server."""
-    client.profile = who
+def pick_profile(client, who, owned=False):
+    """Someone was picked in the app here: remember it for this server.
+    ``owned``: by the server, as this computer is theirs. None: nobody is."""
+    client.profile, client.owned = who, owned
     entry = config.CFG.get("remote_server")
     if client.local:
         config.CFG["profile"] = who
     elif isinstance(entry, dict) and entry.get("host") == client.host:
-        entry["profile"] = who
+        entry.update(profile=who, owned=owned)
     else:
         return
     config.save_config(config.CFG)

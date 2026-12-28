@@ -13,6 +13,10 @@ class SeekLog:
         self._clock = clock
         self._pending = None            # [player, place before the first, how many, when to look]
 
+    @property
+    def pending(self):
+        return self._pending is not None
+
     def asked(self, player, what, at):
         log.info("%s: %s asked at %ss", player, what, int(at))
         first, count = (self._pending[1:3] if self._pending else (int(at), 0))

@@ -201,9 +201,12 @@ class SetupModel(QObject):
                     or not isinstance(result.get("targets"), list):
                 error = str((result or {}).get("error", "no answer")
                             if isinstance(result, dict) else "no answer")
-                log.warning("TVs: couldn't load the server's settings: %s", error)
                 client = getattr(getattr(self._backend, "controller", None), "client", None)
                 self._admin_needed = getattr(client, "needs_admin", False) is True
+                if self._admin_needed:               # nothing is wrong: most computers have no code
+                    log.info("TVs: without the server's admin code they're shown, not changed here")
+                else:
+                    log.warning("TVs: couldn't load the server's settings: %s", error)
                 self._targets = self._status_targets()
                 self._say("To add or change this server's TVs, enter its admin code"
                           if self._admin_needed else f"Couldn't load the server's settings: {error}")

@@ -755,9 +755,11 @@ function dot(p){const s=document.createElement('span');s.className='dot';s.style
  s.setAttribute('aria-hidden','true');s.textContent=([...String(p.name||'?').trim()][0]||'?').toUpperCase();return s;}
 /* A phone that was paired for someone is always theirs (access.py): nobody else
    can be picked on it, or changed from it. */
-let OWNED=false;
+let OWNED=false,WASOWNED=false;try{WASOWNED=localStorage.getItem('vizowned')==='1';}catch(e){}
+/* The server says whose this phone is. For anyone again: it asks who's there. */
 function ownDevice(d){const id=(d.device||{}).who||'';if(OWNED!==!!id){OWNED=!!id;$('who').replaceChildren();if($('settings').classList.contains('on'))setTimeout(renderPeople);}
- if(id&&id!==WHO){PEOPLE=Array.isArray(d.profiles)?d.profiles:null;pickWho(id);}}
+ if(id&&id!==WHO){PEOPLE=Array.isArray(d.profiles)?d.profiles:null;pickWho(id);}
+ if(d.device&&WASOWNED!==!!id){WASOWNED=!!id;try{localStorage.setItem('vizowned',id?'1':'');}catch(e){}if(!id)setWho('');}}
 function setWho(id){WHO=id;try{localStorage.setItem('vizwho',id);}catch(e){}}
 /* No list: a VizGui from before there were people. One person: an empty list. */
 function syncPeople(d){const now=Array.isArray(d.profiles)?d.profiles:null,changed=JSON.stringify(now)!==JSON.stringify(PEOPLE);

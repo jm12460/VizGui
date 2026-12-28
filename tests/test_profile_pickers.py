@@ -117,8 +117,13 @@ assert.equal(find(h.$('people'),'Ann'),undefined); assert.equal(find(h.$('people
 find(h.$('people'),'Bob').click(); assert.equal(find(h.$('people'),'Remove'),undefined);
 find(h.$('people'),'Save').click(); await h.advance(50);
 assert.equal(h.sent('profile_edit').length,1);
+assert.equal(h.store.get('vizowned'),'1');
 h.server.status=Object.assign({},S,{profiles:[ANN,BOB],device:{who:'',sure:false}}); await h.advance(1500);
-assert.ok(h.shown('who')); assert.ok(find(h.$('people'),'Ann'));                   // it's for anyone now
+assert.ok(h.shown('whobox')); assert.equal(h.run('WHO'),'');                              // for anyone now: who's there?
+find(h.$('wholist'),'Ann').click(); await h.advance(1500);
+assert.equal(h.shown('whobox'),false); assert.equal(who(),'main'); assert.ok(h.shown('who'));
+assert.ok(find(h.$('people'),'Ann')); assert.ok(!h.store.get('vizowned'));
+await h.advance(3100); assert.equal(h.shown('whobox'),false);                      // asked once
 """, who="main")
 
 
@@ -235,6 +240,21 @@ def test_whose_playback_it_is_when_its_someone_elses():
     assert model.watcher == ""
     backend._set_status({"profiles": [], "now": {"who": "main"}})
     assert model.watcher == "" and not model.asking
+
+
+def test_a_computer_given_to_someone_shows_their_lists_right_away(ui):
+    """It kept the last person's Continue watching until something was played."""
+    made, _ = ui
+    made.backend.who = "main"
+    made.backend.people(ANN, BOB)
+    loads = []
+    made.people.switched.connect(lambda: loads.append(made.people.current["name"]))
+    made.backend.who = "b0b"                             # (RemoteBackend picks its owner)
+    made.backend.people(ANN, BOB)
+    made.backend.people(ANN, BOB)
+    assert loads == ["Bob"]
+    made.people.pick("main")
+    assert loads == ["Bob", "Ann"]                       # once, not twice
 
 
 def test_a_computer_thats_someones_has_nobody_to_pick(ui):

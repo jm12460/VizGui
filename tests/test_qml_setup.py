@@ -313,6 +313,16 @@ def _connected(server, needs_admin=False):
     return model, controller, flows
 
 
+def test_without_the_admin_code_the_log_has_no_warning(caplog):
+    caplog.set_level("INFO")
+    refuse = lambda action, payload: {"ok": False, "error": "no"}             # noqa: E731
+    _connected(refuse, needs_admin=True)[0].load()
+    assert [r.levelname for r in caplog.records if "TVs:" in r.getMessage()] == ["INFO"]
+    caplog.clear()
+    _connected(refuse, needs_admin=False)[0].load()
+    assert [r.levelname for r in caplog.records if "TVs:" in r.getMessage()] == ["WARNING"]
+
+
 def test_without_the_admin_code_the_servers_tvs_show_and_add_asks_for_the_code():
     state = {"admin": False, "targets": [{"type": "cast", "name": "Basement TV", "addr": "192.0.2.10"}]}
 
