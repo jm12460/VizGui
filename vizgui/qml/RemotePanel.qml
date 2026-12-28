@@ -19,6 +19,11 @@ Glass {
 
     // Arrow keys, Enter and Backspace drive the TV once the panel was clicked.
     Keys.onPressed: event => {
+        const at = panel.Window.activeFocusItem
+        if (at && at !== panel && at.visualFocus) {       // the Tab key went to one of its buttons
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { at.click(); event.accepted = true }
+            return
+        }
         const map = { [Qt.Key_Up]: "up", [Qt.Key_Down]: "down", [Qt.Key_Left]: "left",
                       [Qt.Key_Right]: "right", [Qt.Key_Return]: "ok", [Qt.Key_Enter]: "ok",
                       [Qt.Key_Backspace]: "back" }

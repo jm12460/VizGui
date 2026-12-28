@@ -10,6 +10,7 @@ Popup {
     objectName: "inUseDialog"
     property bool picking: false             // the list of other screens is open
     modal: true
+    focus: true
     anchors.centerIn: Overlay.overlay
     width: Math.min(500, parent ? parent.width - 64 : 500)
     padding: 24

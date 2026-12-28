@@ -157,7 +157,7 @@ def test_arrows_go_on_and_back_in_one_jump(window):
         QTest.keyClick(root, Qt.Key_Right)
     assert ui.playback.position == 630                    # shown right away
     settle(80)
-    assert ui.backend.sent == [("jump", {"secs": 630})]
+    assert ui.backend.sent == [("jump", {"secs": 630, "path": PLAYING["path"]})]
     ui.backend._set_status(dict(ui.backend.status, now=dict(PLAYING, pos=602)))      # not there yet
     assert ui.playback.position in (630, 631)
     ui.backend.sent.clear()
@@ -170,10 +170,10 @@ def test_arrows_near_the_end(window):
     ui, root, hit = window
     length = PLAYING["dur"]
     ui.backend._set_status(dict(ui.backend.status, now=dict(PLAYING, pos=length - 8, state="PAUSED")))
-    assert hit(Qt.Key_Right) == [("jump", {"secs": length - 5})]          # its very end would be the next one
+    assert hit(Qt.Key_Right) == [("jump", {"secs": length - 5, "path": PLAYING["path"]})]          # its very end would be the next one
     ui.backend._set_status(dict(ui.backend.status, now=dict(PLAYING, pos=length - 2, state="PAUSED")))
     assert hit(Qt.Key_Right) == []                                        # and never back
-    assert hit(Qt.Key_Left) == [("jump", {"secs": length - 12})]
+    assert hit(Qt.Key_Left) == [("jump", {"secs": length - 12, "path": PLAYING["path"]})]
 
 
 @pytest.mark.parametrize("change", [{"target_index": 1}, {"now": dict(PLAYING, path="/media/other.mkv")}])

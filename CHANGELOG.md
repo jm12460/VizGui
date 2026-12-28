@@ -77,8 +77,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Places that got lost.** A computer that plays in its own VLC and is offline
   when the video ends tells the server once it's connected again. Play in VLC's
   own window after a Stop goes on where you stopped, not where you first
-  started. Starting something from the beginning that then never plays keeps
-  its place, and so does a skip while VLC is still opening.
+  started, also when you had gone back first. Starting something from the
+  beginning that then never plays keeps its place, and so does a skip while VLC
+  is still opening. What you removed from the history isn't put back.
+- **Play on an empty or unreadable file** paused what VLC was playing. It's now
+  refused before anything else changes.
+- **A jump in the video** could reach another one, or another screen, picked
+  just then.
+- **Removing a TV above the one in use** could leave a start on "Starting", or
+  VizGui no longer following the TV it had left playing.
+- **Subtitles and Audio** were offered for a VLC you opened yourself, which
+  doesn't take them. Its own menus do.
 - **Subtitles "Off" works in the server's VLC** when a video turns its own on.
 - **Stop right after Play** could miss a VLC that was still opening, which then
   played anyway.

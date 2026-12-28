@@ -244,6 +244,8 @@ class RemoteBackend(Backend):
                             on=payload.get("from_screen") or screen_id(self._server_status, take))
         elif kind == "transport":
             self.local.transport(payload.get("action"))
+        elif kind == "jump" and payload.get("path") not in (None, "", self.local.path):
+            log.info("VLC on this PC: jump ignored, it plays something else by now")
         elif kind == "jump":
             self.local.seek_to(int(payload.get("secs") or 0))
         elif kind == "key":

@@ -3,7 +3,7 @@ import time
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
-from ..helpers import fmt_time
+from ..helpers import fmt_time, screen_id
 from ..history import FIRST
 from . import watching
 from .names import display_name
@@ -202,7 +202,7 @@ class PlaybackModel(QObject):
         at = max(0, min(v["position"] + int(seconds), last))     # (its very end would be the next one)
         if at == v["position"]:
             return
-        self._going = {"path": v["filePath"], "on": v["targetIndex"], "at": at,
+        self._going = {"path": v["filePath"], "on": v["targetIndex"], "request": v["requestId"], "at": at,
                        "since": self._clock(), "back": at < v["position"]}
         self._reported = (at, self._clock())
         v.update(timeline(at, v["duration"], v["live"]))
@@ -212,12 +212,27 @@ class PlaybackModel(QObject):
     def _go(self):
         if self._here():
             self._going["since"] = self._clock()
-            self._backend.command("jump", secs=self._going["at"])
+            self._jump(self._going["at"])
+
+    def _jump(self, secs):
+        """``secs`` in what's shown now: by the time the command arrives
+        something else may play, or another screen may be picked."""
+        v = self._values
+        meant = {"path": v["filePath"], "screen": screen_id(self._backend.status, v["targetIndex"])}
+        self._backend.command("jump", secs=int(secs), **{k: it for k, it in meant.items() if it})
+
+    def _drop_nudge(self, send=False):
+        """Something newer was asked for than where the keys were going."""
+        if send and self._nudged.isActive():
+            self._go()
+        self._nudged.stop()
+        self._going = None
 
     def _here(self):
         """Whether what the keys were pressed for still plays on the screen that's picked."""
         going, v = self._going, self._values
-        return going is not None and (going["path"], going["on"]) == (v["filePath"], v["targetIndex"])
+        return going is not None and (going["path"], going["on"], going["request"]) == (
+            v["filePath"], v["targetIndex"], v["requestId"])
 
     def _still_going(self):
         """Where the keys are taking it, while the player isn't there yet."""
@@ -306,6 +321,8 @@ class PlaybackModel(QObject):
     def transport(self, action):
         if action == "stop":
             self._asked += 1
+        if action != "playpause":
+            self._drop_nudge(send=action in ("rewind", "forward"))     # (they go on from there)
         if action in TRANSPORT:
             self._backend.command("transport", action=action)
 
@@ -327,7 +344,8 @@ class PlaybackModel(QObject):
     def seekTo(self, fraction):
         dur = self._values["duration"]
         if dur > 0:
-            self._backend.command("jump", secs=int(max(0.0, min(1.0, fraction)) * dur))
+            self._drop_nudge()
+            self._jump(max(0.0, min(1.0, fraction)) * dur)
 
     @Slot(int)
     def selectAudio(self, index):
@@ -378,7 +396,8 @@ class PlaybackModel(QObject):
 
     @Slot(int)
     def jumpTo(self, seconds):
-        self._backend.command("jump", secs=int(max(0, seconds)))
+        self._drop_nudge()
+        self._jump(max(0, seconds))
 
     @Slot(str, int)
     def play(self, path, resume):

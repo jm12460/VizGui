@@ -72,6 +72,16 @@ def among(allowed, who, sure=True):
     return allowed is None or bool(sure) and who in allowed
 
 
+def sure(p):
+    """Whether whoever asks for ``p`` is known, not just what the device says."""
+    return p is None or p.get("sure") is not False
+
+
+def still(p):
+    """Whether the device is still whose it was when it asked."""
+    return p is None or not callable(p.get("still")) or p["still"]()
+
+
 def open_to(target, who, sure=True):
     return among(people(target), who, sure)
 
@@ -109,6 +119,16 @@ def set_people(index, who):
         config.CFG = updated
 
 
+def nothing_plays(status):
+    """``status`` without what plays, and with no screen picked."""
+    return {**status, **{key: None for key in ("playback_request", "interrupted", "handoff")},
+            "target_index": -1, "chapters": [], "volume": False, "screens": [],
+            "other_sender": None, "still_playing": "", "started_by": [], "receiver_unreachable": False,
+            "audio": {"tracks": [], "current": None}, "subs": {"tracks": [], "current": None},
+            "now": {"title": "", "name": "", "path": "", "pos": 0, "dur": 0, "state": "",
+                    "live": False, "source_dur": 0, "who": ""}}
+
+
 def shown(status, who, asking):
     """``status`` (Engine.web_status) as this device may see it. A screen it
     doesn't get to keeps its place in the list, without what it is or plays.
@@ -139,10 +159,5 @@ def shown(status, who, asking):
     out["screens"] = [s if s.get("i") not in hidden else {"i": s.get("i"), "state": s.get("state")}
                       for s in status.get("screens") or []]
     if status.get("target_index") in hidden:     # picked on a device that does get to it
-        out.update({key: None for key in ("playback_request", "interrupted", "handoff")},
-                   target_index=-1, chapters=[], volume=False,
-                   other_sender=None, still_playing="", started_by=[], receiver_unreachable=False,
-                   audio={"tracks": [], "current": None}, subs={"tracks": [], "current": None},
-                   now={"title": "", "name": "", "path": "", "pos": 0, "dur": 0, "state": "",
-                        "live": False, "source_dur": 0, "who": ""})
+        out = {**nothing_plays(out), "screens": out["screens"]}
     return out

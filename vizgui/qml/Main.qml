@@ -44,15 +44,21 @@ ApplicationWindow {
     // The keys (qmlbridge/keybinds.py). One that writes or moves isn't ours
     // while someone types, a menu is open or the TV remote has the arrow keys.
     readonly property bool typing: activeFocusItem !== null && activeFocusItem.cursorPosition !== undefined
-    readonly property bool menuOpen: Overlay.overlay !== null && Overlay.overlay.visible
+    // (Every popup but the remote's takes the focus; a tooltip doesn't.)
+    readonly property bool menuOpen: {
+        for (let i = activeFocusItem; i; i = i.parent) if (i === Overlay.overlay) return true
+        return false
+    }
     readonly property bool tabbed: activeFocusItem !== null && activeFocusItem.visualFocus === true
+    // Once it was clicked. With the Tab key each of its buttons is a button.
     readonly property bool remoteHasKeys: {
-        for (let i = activeFocusItem; i; i = i.parent) if (i.objectName === "remotePanel") return playback.tvKeys
+        for (let i = tabbed ? null : activeFocusItem; i; i = i.parent) if (i.objectName === "remotePanel") return playback.tvKeys
         return false
     }
     function listens(key) {
         if (keys.capturing || appState.firstRun) return false
-        if (key.id === "leave") return !menuOpen && (typing || remoteHasKeys || page !== "home" || visibility === Window.FullScreen)
+        if (key.id === "leave" && !typing && !remoteHasKeys && page === "home" && visibility !== Window.FullScreen) return false
+        if (key.sequence === "Esc") return !menuOpen
         if (key.bare && typing) return false
         return !(key.moving && (menuOpen || tabbed || remoteHasKeys))
     }
@@ -99,6 +105,12 @@ ApplicationWindow {
             enabled: window.listens(modelData)
             onActivated: window.press(modelData.id)
         }
+    }
+    // With another key for Back, Esc still gives the keys back from a text field or the remote.
+    Shortcut {
+        sequence: "Esc"
+        enabled: keys.backMoved && !keys.capturing && !window.menuOpen && (window.typing || window.remoteHasKeys)
+        onActivated: backdrop.forceActiveFocus()
     }
     KeysHelp { id: keysHelp; onChange: { window.go("settings"); settingsPage.showKeys() } }
 
@@ -256,6 +268,7 @@ ApplicationWindow {
         width: Math.min(560, window.width - 64)
         height: Math.min(520, window.height - 120)
         modal: true
+        focus: true
         padding: 20
         background: Glass { strong: true; radius: 22 }
         contentItem: ColumnLayout {

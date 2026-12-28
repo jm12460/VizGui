@@ -106,11 +106,18 @@ class KeybindsModel(QObject):
         super().__init__(parent)
         self._settings = settings if settings is not None else QSettings("vizgui", "vizgui-qml")
         self._capturing, self._said = "", ""
-        self._own = {}                       # what was changed: {action: its key, or ""}
+        self._own = self._stored()           # what was changed: {action: its key, or ""}
+
+    def _stored(self):
+        """What's in the settings, also what another window put there since."""
+        self._settings.sync()
+        own, taken = {}, set()
         for action in ACTIONS:
             saved = self._settings.value(f"keys/{action.id}")
             if isinstance(saved, str) and (saved == "" or QKeySequence(saved, QKeySequence.PortableText).count() == 1):
-                self._own[action.id] = saved
+                own[action.id] = "" if saved in taken else saved      # one action for each key
+                taken.add(saved)
+        return own
 
     def keys(self):
         """{action: its key or ""}. A key of your own is that action's, also
@@ -142,6 +149,7 @@ class KeybindsModel(QObject):
     rows = Property("QVariantList", _rows, notify=changed)
     sequences = Property("QVariantList", _sequences, notify=changed)
     capturing = Property(bool, lambda self: bool(self._capturing), notify=changed)
+    backMoved = Property(bool, lambda self: self.keys()["leave"] != BY_ID["leave"].key, notify=changed)
     anyChanged = Property(bool, lambda self: bool(self._own), notify=changed)
     said = Property(str, lambda self: self._said, notify=changed)
 
@@ -149,6 +157,7 @@ class KeybindsModel(QObject):
     def capture(self, action):
         """The next key is for this one."""
         self._capturing, self._said = action if action in BY_ID else "", ""
+        self._own = self._stored()
         self.changed.emit()
 
     @Slot()
@@ -175,6 +184,7 @@ class KeybindsModel(QObject):
             return self._say("VizGui can't use that key")
         if key in NEEDED:
             return self._say("Tab and Enter are for moving around the window")
+        self._own = self._stored()
         others = [a for a in ACTIONS if a.id != action.id and self.keys()[a.id] == sequence]
         self._save({**{a.id: "" for a in others}, action.id: sequence}, "".join(
             f"{shown(sequence)} was “{a.title}”, which has no key now" for a in others))
@@ -184,7 +194,7 @@ class KeybindsModel(QObject):
         """The key it came with. Whoever has that by now loses it."""
         if action not in BY_ID:
             return
-        default = BY_ID[action].key
+        default, self._own = BY_ID[action].key, self._stored()
         self._own.pop(action, None)
         self._settings.remove(f"keys/{action}")
         others = [a for a in ACTIONS if self._own.get(a.id) == default]
@@ -193,7 +203,7 @@ class KeybindsModel(QObject):
 
     @Slot()
     def resetAll(self):
-        for action in self._own:
+        for action in self._stored():
             self._settings.remove(f"keys/{action}")
         self._own.clear()
         self._save({}, "All keys are as they came")
@@ -206,6 +216,7 @@ class KeybindsModel(QObject):
             else:
                 self._own[action] = key
                 self._settings.setValue(f"keys/{action}", key)
+        self._settings.sync()
         self._capturing = ""
         self._say(said)
 

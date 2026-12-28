@@ -145,6 +145,7 @@ Flickable {
         width: Math.min(620, parent ? parent.width - 64 : 620)
         height: Math.min(560, parent ? parent.height - 120 : 560)
         modal: true
+        focus: true
         padding: 20
         onClosed: confirmClear = false
         background: Glass { strong: true; radius: 22 }

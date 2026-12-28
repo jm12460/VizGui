@@ -918,6 +918,8 @@ class House(QObject):
         if target == c.target or (target == 3 and c.vlc is None) or not c.link.connected:
             return False
         if self.private and target == 2 and c.person != history.FIRST:    # not in the window's list:
+            if self.server is None:
+                return False
             answer = c.client.command("target", index=2)                  # asked for all the same
             self.log(f"> {c.name} asks for screen 2, {c.person} doesn't get to it")
             return answer.get("ok") is True and self.rules.broken("private", "it was picked")

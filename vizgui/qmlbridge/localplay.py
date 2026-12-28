@@ -145,9 +145,12 @@ class LocalPlayer(QObject):
         page showed, and stands only if the server doesn't say."""
         if not isinstance(path, str) or not path:
             return
-        first = []                           # the server needs this place before it says where
+        # What the server didn't hear yet comes first: a 0.10 server doesn't
+        # take an older report anymore once this one has told it something.
+        first = [(lambda late=late: _tell(client, late), lambda result, report=report: self._heard(report, result))
+                 for report, late in self._late()]
         self._report(run=(lambda work, done: first.append((work, done)))
-                     if saved and path == self.path else None)      # the place in what we're leaving
+                     if first or saved and path == self.path else None)      # the place in what we're leaving
         if self.path and self._ended is None and not self._hidden and not self._away:
             self._before[self._item] = {name: getattr(self, name) for name in FOLLOWED}
         gen = self._supersede()
@@ -168,13 +171,18 @@ class LocalPlayer(QObject):
         log.info("VLC on this PC: playing %s from %ss", self.title, int(resume or 0))
         self.changed.emit()
         client, relay, vlc = self._client, self._relay, self._vlc
+        heard = []                           # what became of those: (its done, the answer)
 
         def fetch():
             for work, done in first:
+                last = heard[-1][1] if heard else None
+                if isinstance(last, dict) and last.get("unreachable"):
+                    heard.append((done, last))         # nor would this one get there
+                    continue
                 try:
-                    done(work())
+                    heard.append((done, work()))
                 except Exception as exc:     # noqa: BLE001 - then from its last report
-                    log.warning("VLC on this PC: couldn't report the place (%s)", exc)
+                    heard.append((done, {"error": str(exc)}))
             at = int(resume or 0)
             if take is not None:
                 try:
@@ -195,6 +203,8 @@ class LocalPlayer(QObject):
 
         def fetched(answer):
             nonlocal resume
+            for done, result in heard:
+                done(result)                 # (here, as it may start a timer)
             if gen != self._gen:
                 return                       # superseded while the server answered
             media, at, subtitles = (answer if isinstance(answer, tuple)
@@ -257,7 +267,7 @@ class LocalPlayer(QObject):
         """Open it again at the same place with other tracks, as on a TV."""
         if not self.pickable() or self._starting() or (audio, sub) == (self.audio, self.sub):
             return
-        self.play(self.path, self.now.get("pos") or 0, audio=audio, sub=sub)
+        self.play(self.path, self.now.get("pos") or 0, audio=audio, sub=sub, who=self._who)
 
     def _supersede(self):
         """A new generation: pending work for older ones is dropped."""
@@ -487,14 +497,20 @@ class LocalPlayer(QObject):
         if self._unsent and not self._again.isActive():
             self._again.start()
 
-    def _send_again(self):
-        for key, (report, when) in list(self._unsent.items()):
-            age = int(self._clock() - when)
-            if age > KEEP_UNSENT_S:
+    def _late(self):
+        """[(a report that didn't arrive, the same as it's sent now)], in order."""
+        now, out = self._clock(), []
+        for key, (report, when) in sorted(self._unsent.items(), key=lambda it: it[1][0]["seq"]):
+            if now - when > KEEP_UNSENT_S:
                 del self._unsent[key]
-                continue
-            client, late = self._client, dict(report, playing=False, late=age)
-            self._run(lambda client=client, late=late: _tell(client, late),
+            else:
+                out.append((report, dict(report, playing=False, late=int(now - when))))
+        return out
+
+    def _send_again(self):
+        client = self._client
+        for report, late in self._late():
+            self._run(lambda late=late: _tell(client, late),
                       lambda result, report=report: self._heard(report, result))
         if not self._unsent:
             self._again.stop()

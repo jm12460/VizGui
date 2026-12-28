@@ -159,7 +159,7 @@ class ScreenEngine(Engine):
 
     def _refused_there(self, i, who, p):
         there = self.screens.on(i) or self.screens._start(i)
-        return (self._unplayable(p) or there._in_use(who, p, there._in_the_way(who))
+        return (self._cant_open(p) or there._in_use(who, p, there._in_the_way(who))
                 or there._not_ready(there.target))
 
     def web_do(self, kind, p):
@@ -176,10 +176,11 @@ class ScreenEngine(Engine):
 
     # ── what's continued from another screen ───────────────────────────────
 
-    def _has_by_now(self, path, index):
+    def _has_by_now(self, path, index, p=None):
         """The engine that ``path`` was left on, at ``index``; or the one it
         went on with from there, when that was already asked for: an offer in
-        another window may be from before."""
+        another window may be from before. None: that's a screen they (``p``)
+        don't get to."""
         first = there = self.screens.on(index)
         for _ in self.screens.engines:
             if (there is None or there._giving or there._now_path and same_file(there._now_path, path)
@@ -187,17 +188,19 @@ class ScreenEngine(Engine):
                 break
             there = there._gave[1]
         has = there is not None and there._now_path and same_file(there._now_path, path)
+        if has and there is not first and not there._shows(profiles.resolve((p or {}).get("who")), access.sure(p)):
+            return None
         return there if has else first
 
-    def _place_left(self, path, resume, move_from, who=FIRST):
+    def _place_left(self, path, resume, move_from, who=FIRST, p=None):
         there = self.screens.on(move_from) if type(move_from) is int and move_from >= 0 else None
         if (there is not None and there._gave and same_file(there._gave[0], path) and not there._giving
                 and not (there._now_path and same_file(there._now_path, path))):
-            return self.saved_place(path, who) or resume     # (it went on since the offer was made)
-        return super()._place_left(path, resume, move_from, who)
+            return self.saved_place(path, who, access.sure(p)) or resume     # (it went on since the offer)
+        return super()._place_left(path, resume, move_from, who, p)
 
-    def _left_playing(self, path, index):
-        there = self._has_by_now(path, index)
+    def _left_playing(self, path, index, p=None):
+        there = self._has_by_now(path, index, p)
         if there is not None and there._giving and same_file(there._giving["left"]["path"], path):
             return there._giving["left"]         # being stopped for this already
         if (there is None or there is self or there.target == "vlc" or not there._now_path
@@ -205,8 +208,8 @@ class ScreenEngine(Engine):
             return None
         return there._as_left(there.tv)
 
-    def _move_here(self, path, resume, move_from, by=(), who=None):
-        there = self._has_by_now(path, move_from)
+    def _move_here(self, path, resume, move_from, by=(), who=None, p=None):
+        there = self._has_by_now(path, move_from, p)
         if (self._now_path and same_file(self._now_path, path) and (there is self or
                 there is not None and (not there._now_path or there._user_stopped)
                 and self.places.who == (who or FIRST))):
@@ -219,10 +222,10 @@ class ScreenEngine(Engine):
             return True
         if there is not None and there.places.who != (who or FIRST):
             return False                         # someone else watches it there by now
-        return super()._move_here(path, resume, move_from, by, who)
+        return super()._move_here(path, resume, move_from, by, who, p)
 
     def take_left(self, p, reply):
-        there = self._has_by_now(p.get("path"), p.get("index"))
+        there = self._has_by_now(p.get("path"), p.get("index"), p)
         if there is not None and there.places.who != profiles.resolve(p.get("who")):
             return reply({"ok": True})
         super().take_left(p, reply)

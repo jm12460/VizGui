@@ -313,8 +313,8 @@ class _WebHandler(BaseHTTPRequestHandler):
         body.update(sure=asking["sure"], locked=bool(owner),
                     still=lambda: access.asker(token, here) == asking)     # (when it's its turn)
         body.pop("other", None)
-        if owner and said != owner and isinstance(said, str) and profiles.known(said):
-            body["other"] = True                 # it was someone else's at the time
+        if said and isinstance(said, str) and (not profiles.known(said) or owner and said != owner):
+            body["other"] = True                 # it was someone else's, or for someone who's removed
         dispatch = getattr(self.win, "web_dispatch", None)
         if dispatch is not None:
             result = dispatch(body.get("kind", ""), body)

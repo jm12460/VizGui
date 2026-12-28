@@ -11,6 +11,7 @@ Popup {
     property int position
     property string name
     modal: true
+    focus: true
     anchors.centerIn: Overlay.overlay
     width: Math.min(480, parent ? parent.width - 64 : 480)
     padding: 24

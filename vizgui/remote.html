@@ -651,7 +651,7 @@ async function goTo(secs){const p=PLAYED;if(!(p.dur>0))return;
  const at=reachable(secs,p.dur);
  const mine=going={at,dur:p.dur,path:p.path,until:Date.now()+GOING_MS};PLAYED.pos=at;showAt(at,p.dur);
  setTimeout(poll,600);
- const r=await cmd({kind:'jump',secs:at});if((!r||r.ok===false)&&going===mine)going=null;}
+ const r=await cmd({kind:'jump',secs:at,path:p.path,screen:screenId(LAST.target_index)});if((!r||r.ok===false)&&going===mine)going=null;}
 {const s=$('seek');
  const follow=e=>{const r=s.getBoundingClientRect();drag.at=reachable(drag.dur*(e.clientX-r.left)/r.width,drag.dur);showAt(drag.at,drag.dur);
   const b=$('bubble'),text=fmt(drag.at),edge=text.length>5?32:20;b.textContent=text;         // whole, also at the ends
@@ -1052,7 +1052,7 @@ function openChapters(){const list=$('chlist');list.replaceChildren();
   b.textContent=fmt(c.start||0)+'    '+(c.title||'Chapter');b.addEventListener('click',()=>jumpTo(c.start||0));list.appendChild(b);}
  $('chapters').classList.add('on');}
 function closeChapters(){$('chapters').classList.remove('on');}
-function jumpTo(secs){cmd({kind:'jump',secs:secs});closeChapters();setTimeout(poll,500);}
+function jumpTo(secs){cmd({kind:'jump',secs:secs,path:PLAYED.path,screen:screenId(LAST.target_index)});closeChapters();setTimeout(poll,500);}
 /* ---- audio tracks (overlay) ---- */
 function openAudio(){const list=$('audlist');list.replaceChildren();
  const tracks=AUDIO.tracks||[];let cur=AUDIO.current;

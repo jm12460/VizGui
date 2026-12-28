@@ -9,6 +9,7 @@ Popup {
     id: dialog
     objectName: "whoDialog"
     modal: true
+    focus: true
     closePolicy: Popup.NoAutoClose
     anchors.centerIn: Overlay.overlay
     width: Math.min(520, parent ? parent.width - 64 : 520)

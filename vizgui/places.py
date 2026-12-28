@@ -52,7 +52,7 @@ def whose(writer):
     return parts[3] if len(parts) == 4 and parts[0] in ("server", "player") else FIRST
 
 
-def _set(d, key, value):
+def put(d, key, value):
     """d[key] = value as the newest entry, with the oldest ones dropped."""
     d.pop(key, None)
     d[key] = value
@@ -121,7 +121,7 @@ class Places:
     def writer(self, writer):
         self._writer = writer
         if self.screen:
-            _set(self._book.writers, self.key, writer)
+            put(self._book.writers, self.key, writer)
 
     # ── on disk ────────────────────────────────────────────────────────────
 
@@ -208,7 +208,7 @@ class Places:
         """``writer`` starts this file: from now on its place counts."""
         who = whose(writer)
         changed = self.owner(path, who) != writer
-        _set(self.owners, _key(path, who), writer)
+        put(self.owners, _key(path, who), writer)
         if changed:
             self.save()
 
@@ -220,7 +220,7 @@ class Places:
         self.has_played(self.who)
         self._note_who()
         for player in computers:
-            _set(self.played_for, player, path)
+            put(self.played_for, player, path)
         self.claim(path, self.writer)
 
     def has_played(self, who):
@@ -235,14 +235,14 @@ class Places:
         the place that counts, also if it was watched further elsewhere."""
         if self.owner(path) not in (None, self.writer):
             self.new_turn(path)
-        _set(self.reached, self.writer, int(pos))    # it didn't play on to there
+        put(self.reached, self.writer, int(pos))    # it didn't play on to there
 
     def new_start(self, key, path, session):
         """Another player's report: does it say it has started something? (Its
         starts are numbered; older versions only say which file they play.)"""
         last = self.starts.get(key)
         new = last is None or (path != last[1] if session is None else session > (last[0] or 0))
-        _set(self.starts, key, (session, path) if new else last)
+        put(self.starts, key, (session, path) if new else last)
         return new
 
     def record(self, path, pos, dur, title, writer=None):
@@ -255,7 +255,7 @@ class Places:
         if not profiles.known(who):
             return False                     # removed while it played
         before = self.reached.get(writer, -1)
-        _set(self.reached, writer, int(pos))
+        put(self.reached, writer, int(pos))
         if self.owner(path, who) not in (None, writer):
             newest = history.place(path, who)
             if pos <= before + 3 or (newest is not None and pos < newest["pos"]):
@@ -312,7 +312,7 @@ class Places:
 
     def _note_who(self):
         if self.screen:
-            _set(self.last_who, self.key, self.who)
+            put(self.last_who, self.key, self.who)
 
     def is_on(self, target):
         return screen_of(target) == self.screen

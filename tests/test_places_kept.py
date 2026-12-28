@@ -156,7 +156,7 @@ def test_after_the_end_it_starts_over(vlc):
     e.cast(EP, 300)
     poll(at(300), at(998), STOPPED)
     poll(at(302))
-    assert v.calls == []
+    assert v.calls == [("seek_to", 0)] and e.playback_position() == 0      # as VizGui's own Play does
 
 
 # ── Stop while VLC is still being opened ──────────────────────────────────

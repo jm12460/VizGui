@@ -4,6 +4,7 @@ Each owns its own device state (a caster handle / a VLC process + control mode)
 and speaks only device I/O - no UI, no threading. The controller runs these
 methods off the UI thread and renders their normalized status.
 """
+import dataclasses
 import glob
 import os
 import re
@@ -453,15 +454,19 @@ class CastTarget(PlaybackTarget):
         return d
 
 
+def _same_media(has, path):
+    """``has``: what a player says it plays, if it does."""
+    return not has or os.path.normcase(os.path.normpath(has)) == os.path.normcase(
+        os.path.normpath(path))
+
+
 def parked(player, path):
     """Whether ``player`` still has ``path`` loaded, paused: a player left
     for another screen may since have been closed, used or played on."""
     st = player.status()
     if not isinstance(st, dict) or st.get("idle") or st.get("state") != "PAUSED":
         return False
-    has = st.get("path") or ""
-    return not has or os.path.normcase(os.path.normpath(has)) == os.path.normcase(
-        os.path.normpath(path))
+    return _same_media(st.get("path"), path)
 
 
 def seek_parked(player, path, pos):
@@ -473,10 +478,21 @@ def seek_parked(player, path, pos):
     return True
 
 
-def pause_opening(player, tries=4):
+def seek_opened(player, path, pos, now):
+    """Move what ``player`` just opened by itself on to ``pos``, if it still
+    has that and nothing else was asked for since (``now()``)."""
+    st = player.status()
+    if (isinstance(st, dict) and not st.get("idle") and _same_media(st.get("path"), path) and now()):
+        player.seek_to(int(pos))
+
+
+def pause_opening(player, tries=4, now=lambda: True):
     """Pause something ``player`` was told to open only just now: VLC can miss
-    a pause that comes right behind it, so see that it took."""
+    a pause that comes right behind it, so see that it took. Not anymore once
+    something else was asked for (``now()``)."""
     for _ in range(tries):
+        if not now():
+            return
         player.pause_only()
         time.sleep(0.5)
         st = player.status()
@@ -490,9 +506,22 @@ class VlcTarget(PlaybackTarget):
         audio_selection=True, subtitle_selection=True, chapters=True,
         native_playlist=True)
 
+    # One opened by hand takes no options with a file: its own menus do that.
+    BY_HAND = dataclasses.replace(capabilities, audio_selection=False, subtitle_selection=False)
+
     def __init__(self):
         self.proc = None
-        self.mode = None           # "http" (we launched it) or "mpris" (manual VLC)
+        self.mode = None
+
+    @property
+    def mode(self):
+        """"http" (we launched it) or "mpris" (manual VLC)"""
+        return self._mode
+
+    @mode.setter
+    def mode(self, mode):
+        self._mode = mode
+        self.capabilities = self.BY_HAND if mode == "mpris" else type(self).capabilities
 
     def available(self):
         if not platforms.has_vlc():

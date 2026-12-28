@@ -25,7 +25,10 @@ deferred if they are not worth pursuing.
   - the app on Windows, "Continue here" after a restart goes on from the last
     place it knew, not where the TV has got to: 82078, 83036;
   - no next episode on a computer's own VLC after Play in VLC itself: 82141;
-  - not looked into: 66050, 67047, 84019, 84094, 88526, 89034, 90398, 90704.
+  - a screen that wasn't picked after all, since someone else was watching there
+    or the connection had just gone, but the rules expect it: 90932, 91074;
+  - not looked into: 66050, 67047, 84019, 84094, 88526, 89034, 90398, 90704,
+    90937, 91008.
 - **The same TV as Cast and as AirPlay counts as two screens** — Open
   (2026-12-28). Two people can each start something on it, and the second one
   replaces the first without being asked.

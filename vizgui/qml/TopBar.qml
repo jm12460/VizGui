@@ -59,6 +59,7 @@ Item {
             }
             Popup {
                 id: sourcePicker
+                focus: true
                 y: sourceButton.height + 8
                 width: 260
                 padding: 8
@@ -240,6 +241,7 @@ Item {
                                             initial: people.current.initial || "" } }
             Popup {
                 id: whoPicker
+                focus: true
                 y: whoButton.height + 8
                 x: whoButton.width - width
                 width: 260

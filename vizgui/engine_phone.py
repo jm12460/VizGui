@@ -213,11 +213,16 @@ class PhoneCommands:
     def _late_place(self, p, path, title, pos, dur):
         """Where a computer had got to, which it couldn't say then (no
         connection). It counts unless the file was played somewhere else since."""
-        session = p.get("session")
+        session, seq = p.get("session"), p.get("seq")
         writer = self._remote_writer(p, path, session if type(session) is int and session >= 0 else 0)
-        if (pos < history._MIN_POS or self.places.owner(path, places.whose(writer)) not in (None, writer)
+        key, told = (self._remote_player_key(p, path), path), self._common.last_told
+        if type(seq) is not int or seq <= told.get(key, -1):
+            return {"ok": True, "stale": True}           # it has said more since
+        # (No owner: it was taken out of the history meanwhile.)
+        if (pos < history._MIN_POS or self.places.owner(path, places.whose(writer)) != writer
                 or not self.places.record(path, pos, dur, title, writer)):
             return {"ok": True, "stale": True}
+        places.put(told, key, seq)
         log.info("place %ss from another computer came late, and is saved", pos)
         return {"ok": True}
 
@@ -234,6 +239,8 @@ class PhoneCommands:
         last = plays.get(key)
         if seq is not None and last is not None and last["seq"] is not None and seq <= last["seq"]:
             return False
+        if seq is not None:
+            places.put(self._common.last_told, (key, path), seq)
         # A new start on that computer (each has a number; older versions: a
         # file it wasn't on before) makes it the one whose place counts.
         session = p.get("session")
@@ -252,7 +259,7 @@ class PhoneCommands:
 
     def screens_playing(self):
         """What plays on each screen this server follows (see screens.py)."""
-        return [self._on_screen()] if self._now_path else []
+        return [self._on_screen()] if self._now_path and self.target_index >= 0 else []
 
     def _on_screen(self):
         """What plays here, for whom, and how long it's been paused.
@@ -295,7 +302,7 @@ class PhoneCommands:
         unless they had left it there for another screen. ``saved``: Resume on
         a page, so from where they are with it now, not what the page said."""
         if p.get("saved") is True:
-            p = dict(p, resume=self.saved_place(p.get("path", ""), who))
+            p = dict(p, resume=self.saved_place(p.get("path", ""), who, access.sure(p)))
         found, taken = self._in_the_way(who), self._common.taken
         refused, screen = self._in_use(who, p, found), self.active_target_name()
         if refused:
@@ -347,6 +354,12 @@ class PhoneCommands:
         log.warning("web cast refused (outside sources): %s", path)
         return {"ok": False, "error": "Media is unavailable or outside configured sources"}
 
+    def _cant_open(self, p):
+        """The same, or the file is empty or can't be read."""
+        refused = self._unplayable(p)
+        problem = None if refused else self._unreadable(p.get("path", ""))
+        return refused or (problem and {"ok": False, "error": problem}) or None
+
     def _not_ready(self, kind):
         ok, why = self.targets[kind].available() if kind in self.targets else (False, "")
         if ok and not self._server_has(kind):
@@ -356,15 +369,15 @@ class PhoneCommands:
     def _refused_there(self, i, who, p):
         """Why it can't be played on target ``i``, or None. Known before that
         is picked: a refusal leaves everything as it is."""
-        return self._unplayable(p) or self._not_ready(config.CFG["targets"][i].get("type", "cast"))
+        return self._cant_open(p) or self._not_ready(config.CFG["targets"][i].get("type", "cast"))
 
     def _play(self, who, p):
         path, refused = p.get("path", ""), self._unplayable(p)
         if refused:
             return refused
         by, resume = self._starters(p, path), int(p.get("resume", 0) or 0)
-        resume = self._place_left(path, resume, p.get("move_from"), who)
-        if self._move_here(path, resume, p.get("move_from"), by, who):
+        resume = self._place_left(path, resume, p.get("move_from"), who, p)
+        if self._move_here(path, resume, p.get("move_from"), by, who, p):
             return {"ok": True, "state": "accepted"}
         if self._cast_for(by, path, resume, who):
             return self._playback_accepted()
@@ -376,8 +389,27 @@ class PhoneCommands:
             log.error("cast refused without a reason: %s", path)
         return answer
 
+    def _listed(self, targets):
+        """Whether its number is that of the screen it's on in ``targets``,
+        which may have been changed just now, and this engine not told yet."""
+        i = self.target_index
+        return (self.places.screen is None or i < 0
+                or i < len(targets) and self.places.is_on(targets[i]))
+
     def web_status(self, who=history.FIRST):
-        """What ``who``'s devices show - reads cached state only (HTTP-thread safe)."""
+        """What ``who``'s devices show - reads cached state only (HTTP-thread
+        safe). It's about one list of screens and one that's picked: when
+        either changes meanwhile it's read again."""
+        def about():
+            return (config.CFG.get("targets"), self.target_index, self.places.key, self._now_path)
+        for _ in range(5):
+            before = about()
+            status = self._status_now(who)
+            if all(a is b or a == b for a, b in zip(before, about())) and self._listed(before[0] or []):
+                return status
+        return access.nothing_plays(status)
+
+    def _status_now(self, who):
         def tname(t):
             kind = t.get("type", "?")
             base = t.get("name") or kind
@@ -648,6 +680,13 @@ class PhoneCommands:
                            **{k: p.get(k) for k in ("path", "resume", "saved", "move_from")})
         return nowhere
 
+    def _plays(self, p):
+        """Whether what they mean (``path``, and the ``screen`` it's on), if
+        they say so, is still what plays here."""
+        path, screen = p.get("path"), p.get("screen")
+        return ((not path or bool(self._now_path) and _same_file(path, self._now_path))
+                and (not screen or screen == self.places.key))
+
     def web_do(self, kind, p):
         """Apply a remote action on the GUI thread or headless owner queue.
         ``who`` asks; ``sure``: that's known, not just what the device says;
@@ -693,7 +732,7 @@ class PhoneCommands:
                     self.go_prev()
                 elif (act == "stop" and p.get("path")
                       and (not (self._now_path and _same_file(p["path"], self._now_path))
-                           or p.get("watcher") not in (None, "", self.places.who))):
+                           or (p.get("watcher") or who) != self.places.who)):
                     log.info("stop ignored: something else is playing now, or for someone else")
                 else:
                     fn = {"rewind": self.rewind, "playpause": self.playpause,
@@ -724,6 +763,8 @@ class PhoneCommands:
                 history.clear(who)
                 self.places.clear(who)
                 self._drop_interrupted(who)
+            elif kind == "jump" and not self._plays(p):
+                log.info("jump ignored: something else is playing now, or on another screen")
             elif kind == "jump":
                 self.jump_to(int(p.get("secs", 0) or 0))
             elif kind == "audio":
