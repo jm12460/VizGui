@@ -21,6 +21,8 @@ from .paths import LOG_DIR, log
 
 RELEASES_URL = "https://api.github.com/repos/jm12460/VizGui/releases/latest"
 RELEASES_PAGE = "https://github.com/jm12460/VizGui/releases"
+REPO_URL = "https://github.com/jm12460/VizGui.git"
+RELEASE_BRANCH = "stable"        # always the newest release (release.yml moves it)
 STATE_PATH = os.path.join(LOG_DIR, "update-check.json")
 INTERVAL = 24 * 3600
 
@@ -144,9 +146,10 @@ def how_to_update(module_file=None):
     """One line on how to update this installation by hand."""
     kind = install_kind(module_file)
     if kind == "git":
-        return f"Run `git pull` in {_package_root(module_file)}, then restart VizGui."
+        return (f"Run `git pull --ff-only origin {RELEASE_BRANCH}` in {_package_root(module_file)}, "
+                "then restart VizGui.")
     if kind == "pipx":
-        return "Run `pipx upgrade vizgui`, then restart VizGui."
+        return f"Run `{' '.join(_pipx_command())}`, then restart VizGui."
     if kind == "installer":
         return "Download and run the new installer from the release page."
     if kind == "flatpak":
@@ -161,6 +164,27 @@ def _git(here, *args, run=subprocess.run, timeout=30):
                timeout=timeout, stdin=subprocess.DEVNULL, **platforms.no_window())
 
 
+def _release_source(here, upstream, run=subprocess.run):
+    """What a clone pulls from: the release branch, or for a fork without one
+    whatever the clone follows (no arguments)."""
+    remote = upstream.partition("/")[0]
+    found = _git(here, "ls-remote", "--exit-code", "--heads", remote, RELEASE_BRANCH, run=run)
+    return [] if found.returncode == 2 else [remote, RELEASE_BRANCH]    # 2: no such branch
+
+
+def _pipx_command():
+    """The pipx command that updates this copy. One installed without naming a
+    branch would get ``main``'s newest commit, so it's moved to the releases."""
+    try:
+        with open(os.path.join(sys.prefix, "pipx_metadata.json"), encoding="utf-8") as f:
+            source = str(json.load(f)["main_package"]["package_or_url"])
+    except (OSError, ValueError, KeyError, TypeError):
+        source = ""
+    if source.endswith(REPO_URL):
+        return ["pipx", "install", "--force", f"{source}@{RELEASE_BRANCH}"]
+    return ["pipx", "upgrade", "vizgui"]
+
+
 def _starts(here, run=subprocess.run):
     """The updated code imports (catches e.g. a new dependency not installed)."""
     out = run([sys.executable, "-c", "import vizgui.app, vizgui.server"], cwd=here,
@@ -173,7 +197,8 @@ def _starts(here, run=subprocess.run):
 
 
 def apply_update(module_file=None, run=subprocess.run):
-    """Update this installation in place. Returns {"ok", "changed", "message"}.
+    """Update this installation in place to the newest release. Returns
+    {"ok", "changed", "message"}.
     A clone is only fast-forwarded when it has no local changes, and is put
     back exactly as it was if the new code would not start."""
     here = _package_root(module_file)
@@ -187,14 +212,16 @@ def apply_update(module_file=None, run=subprocess.run):
             if dirty.stdout.strip():
                 return {"ok": False, "changed": False, "message": (
                     f"{here} has changes of its own, so it was left alone. "
-                    "Commit or undo them, then update (`git pull`).")}
+                    "Commit or undo them, then update.")}
             upstream = _git(here, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}",
                             run=run)
             if upstream.returncode != 0:
                 return {"ok": False, "changed": False, "message": (
                     f"{here} isn't on a branch that follows GitHub, so it was left alone.")}
             before = _git(here, "rev-parse", "HEAD", run=run).stdout.strip()
-            pulled = _git(here, "pull", "--ff-only", "--quiet", run=run, timeout=180)
+            pulled = _git(here, "pull", "--ff-only", "--quiet",
+                          *_release_source(here, upstream.stdout.strip(), run=run),
+                          run=run, timeout=180)
             if pulled.returncode != 0:
                 detail = (pulled.stderr or pulled.stdout or "").strip().splitlines()
                 return {"ok": False, "changed": False, "message": (
@@ -212,7 +239,7 @@ def apply_update(module_file=None, run=subprocess.run):
                     "release page.")}
             return {"ok": True, "changed": True, "message": "Updated."}
         if kind == "pipx":
-            out = run(["pipx", "upgrade", "vizgui"], capture_output=True, text=True,
+            out = run(_pipx_command(), capture_output=True, text=True,
                       timeout=600, stdin=subprocess.DEVNULL, **platforms.no_window())
             if out.returncode != 0:
                 detail = (out.stderr or out.stdout or "").strip().splitlines()

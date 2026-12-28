@@ -84,8 +84,10 @@ window any more. How it's built:
 Left before the classic interface can be removed: the config-error dialog
 (`app.config_error_dialog`) is still a widgets dialog.
 
-Branches: `main` holds everything that works and is what the installed app and
-headless server run. `dev` is `main` plus one commit of experimental test
+Branches: `main` holds everything that works and is what the maintainer's app
+and headless server run; its version is the next release's `.dev0`. `stable`
+is the newest release, moved by `release.yml` and by nothing else:
+`install.sh`, the Update button and pipx installs follow it. `dev` is `main` plus one commit of experimental test
 tooling (AirPlay queue/PSK probes, the Sony script, the virtual receiver lab).
 Build features on `main`, then merge `main` into `dev`; never merge `dev` into
 `main`. Windows and macOS backends are experimental: their platform code,

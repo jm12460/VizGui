@@ -102,7 +102,7 @@ def test_update_refreshes_desktop_integration_without_sudo(installation):
         launcher.write_text("stale launcher")
         assert "VizGui updated" in result.stdout
     calls = log.read_text().splitlines()
-    assert calls.count(f"git -C {repo} pull --ff-only") == 2
+    assert calls.count(f"git -C {repo} pull --ff-only origin stable") == 2
     assert calls.count("kbuildsycoca6 --noincremental") == 2
 
 
@@ -145,3 +145,76 @@ def test_optional_cache_refresh(installation, cache):
     assert result.returncode == 0, result.stdout + result.stderr
     if cache == "kde5":
         assert "kbuildsycoca5 --noincremental" in log.read_text()
+
+
+def _repo_git(cwd, *args):
+    out = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+                          "-C", str(cwd), *args], capture_output=True, text=True, check=True)
+    return out.stdout.strip()
+
+
+@pytest.fixture
+def published(installation, tmp_path):
+    """The same box with the real git, and a repo whose main has moved on
+    since its last release."""
+    home, repo, _, commands, _, _, _ = installation
+    shutil.rmtree(repo)
+    (commands / "git").unlink()
+    for name in ("git", "sha256sum", "cut", "uname", "mktemp", "tar", "rm", "ls"):
+        (commands / name).symlink_to(shutil.which(name))
+    for name in ("sudo", "pacman", "python3", "go-chromecast"):        # nothing to install
+        (commands / name).write_text("#!/bin/sh\nexit 0\n")
+    origin = tmp_path / "origin"
+    (origin / "vizgui").mkdir(parents=True)
+    (origin / "packaging").mkdir()
+    for name in ("packaging/vizgui-64.png", "packaging/vizgui-256.png", "vizgui/icon.png"):
+        (origin / name).write_bytes(b"icon")
+    _repo_git(origin, "init", "-q", "-b", "main")
+
+    def commit(text):
+        (origin / "vizgui/version").write_text(text)
+        _repo_git(origin, "add", "-A")
+        _repo_git(origin, "commit", "-qm", text)
+
+    def install(*args, **env):
+        return subprocess.run(
+            [shutil.which("bash"), str(ROOT / "install.sh"), *args],
+            env={"HOME": str(home), "PATH": str(commands), "VIZGUI_DEST": str(repo),
+                 "VIZGUI_REPO": str(origin), "GIT_CONFIG_NOSYSTEM": "1", **env},
+            capture_output=True, text=True, timeout=30)
+    commit("release 1")
+    _repo_git(origin, "branch", "stable")
+    commit("unfinished work")
+    return origin, repo, commit, install, lambda: (repo / "vizgui/version").read_text()
+
+
+def test_installs_and_updates_get_the_release_not_main(published):
+    origin, _, commit, install, version = published
+    result = install()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert version() == "release 1"
+    assert install("--update").returncode == 0 and version() == "release 1"
+    commit("release 2")
+    _repo_git(origin, "branch", "-f", "stable")
+    commit("more unfinished work")
+    assert install("--update").returncode == 0 and version() == "release 2"
+
+
+def test_a_copy_that_followed_main_moves_to_the_releases(published):
+    origin, repo, commit, install, version = published
+    _repo_git(origin.parent, "clone", "-q", str(origin), str(repo))
+    assert version() == "unfinished work"
+    assert install("--update").returncode == 0         # ahead of the release: left alone
+    assert version() == "unfinished work"
+    commit("release 2")
+    _repo_git(origin, "branch", "-f", "stable")
+    commit("more unfinished work")
+    assert install("--update").returncode == 0 and version() == "release 2"
+
+
+def test_the_development_version_can_be_asked_for(published):
+    _, _, commit, install, version = published
+    assert install(VIZGUI_BRANCH="main").returncode == 0 and version() == "unfinished work"
+    commit("more unfinished work")
+    assert install("--update", VIZGUI_BRANCH="main").returncode == 0
+    assert version() == "more unfinished work"

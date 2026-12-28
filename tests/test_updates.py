@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 
@@ -220,6 +221,25 @@ def test_git_clone_updates_when_clean(clone, monkeypatch):
     assert (user / "vizgui" / "updates.py").read_text() == "v2\n"
 
 
+def test_git_clone_moves_to_the_release_not_to_newer_work(clone, monkeypatch):
+    """Clones follow main (every copy installed before 0.10.3 does), but the
+    Update button stops at the newest release."""
+    user, publish = clone
+    work = user.parent / "work"
+    module = str(user / "vizgui" / "updates.py")
+    text = user / "vizgui" / "updates.py"
+    monkeypatch.setattr(updates, "_starts", lambda here, run=None: None)
+    _git(work, "push", "-q", "origin", "HEAD:refs/heads/stable")
+    publish("unfinished\n")
+    assert updates.apply_update(module)["message"] == "Already up to date."
+    assert text.read_text() == "v1\n"
+    publish("v2\n")
+    _git(work, "push", "-q", "origin", "HEAD:refs/heads/stable")
+    publish("unfinished again\n")
+    assert updates.apply_update(module) == {"ok": True, "changed": True, "message": "Updated."}
+    assert text.read_text() == "v2\n"
+
+
 def test_git_clone_with_local_changes_is_left_alone(clone, monkeypatch):
     user, publish = clone
     module = str(user / "vizgui" / "updates.py")
@@ -265,6 +285,33 @@ def test_pipx_and_package_installs(monkeypatch):
     result = updates.apply_update("/usr/lib/python3/site-packages/vizgui/updates.py", run=run)
     assert not result["ok"] and "package manager" in result["message"]
     assert not updates.can_update_itself("/usr/lib/python3/site-packages/vizgui/updates.py")
+
+
+@pytest.mark.parametrize("source, command", [
+    ("git+https://github.com/jm12460/VizGui.git",
+     ["pipx", "install", "--force", "git+https://github.com/jm12460/VizGui.git@stable"]),
+    ("git+https://github.com/jm12460/VizGui.git@stable", ["pipx", "upgrade", "vizgui"]),
+    ("git+https://github.com/jm12460/VizGui.git@main", ["pipx", "upgrade", "vizgui"]),
+    ("git+https://example.com/fork/VizGui.git", ["pipx", "upgrade", "vizgui"]),
+    (None, ["pipx", "upgrade", "vizgui"]),
+])
+def test_pipx_copies_move_to_the_releases(tmp_path, monkeypatch, source, command):
+    """One installed without naming a branch gets main's newest commit; one
+    whose branch was chosen, or a fork, keeps its source."""
+    monkeypatch.setattr(updates.sys, "prefix", str(tmp_path / "pipx/venvs/vizgui"))
+    if source:
+        (tmp_path / "pipx/venvs/vizgui").mkdir(parents=True)
+        (tmp_path / "pipx/venvs/vizgui/pipx_metadata.json").write_text(
+            json.dumps({"main_package": {"package_or_url": source}}))
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "installed package vizgui 0.10.3", "")
+    module = str(tmp_path / "pipx/venvs/vizgui/lib/site-packages/vizgui/updates.py")
+    assert updates.apply_update(module, run=run)["ok"]
+    assert calls == [command]
+    assert " ".join(command) in updates.how_to_update(module)
 
 
 def test_start_check_on_this_checkout():

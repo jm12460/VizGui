@@ -41,6 +41,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      # install.sh takes the release branch; here that's the commit under test.
+      - name: Point stable at this commit
+        run: git branch -f stable
+
       - name: install.sh in a fresh ${{ matrix.image }} container
         run: |
           docker run --rm -e EXPECT=${{ matrix.expect }} \

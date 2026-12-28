@@ -31,7 +31,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/jm12460/VizGui/main/install.
 Or clone first and run the script:
 
 ```
-git clone https://github.com/jm12460/VizGui.git ~/Projects/vizgui
+git clone --branch stable https://github.com/jm12460/VizGui.git ~/Projects/vizgui
 bash ~/Projects/vizgui/install.sh
 ```
 
@@ -46,9 +46,13 @@ alternatives: the [Flatpak](#flatpak-any-distro), or a `pipx` install (see
 [Other distros / manual](#other-distros--manual)).
 
 To update, run `bash ~/Projects/vizgui/install.sh --update`. It updates the
-checkout and refreshes the launcher and icons, but skips dependencies and never
-restarts a running server. (A plain `git pull` updates only the source. For a
-custom location, set `VIZGUI_DEST` to the checkout path.)
+checkout to the newest release and refreshes the launcher and icons, but skips
+dependencies and never restarts a running server. (For a custom location, set
+`VIZGUI_DEST` to the checkout path.)
+
+Installs and updates get the newest **release**: the `stable` branch, which
+moves only when one is published. For the development version, which can be
+unfinished, set `VIZGUI_BRANCH=main` for either command.
 
 The installer downloads go-chromecast 0.3.4 for your processor (x86-64, ARM64
 or 32-bit x86) and checks it against the release's published SHA-256 sum.
@@ -111,9 +115,9 @@ Terminal or Command Prompt → Run as administrator).
 
 Install `python3`, `ffmpeg`, `vlc`, `playerctl`, `gvfs` (for SMB) and the
 [`go-chromecast`](https://github.com/vishen/go-chromecast) binary on your
-`PATH`, then `pipx install git+https://github.com/jm12460/VizGui.git` (pipx
-downloads PySide6 and VizGui's other Python packages; on Debian/Ubuntu also
-install `libxcb-cursor0`). Or install PySide6, `qrcode` and `cryptography`
+`PATH`, then `pipx install git+https://github.com/jm12460/VizGui.git@stable`
+(pipx downloads PySide6 and VizGui's other Python packages; on Debian/Ubuntu
+also install `libxcb-cursor0`). Or install PySide6, `qrcode` and `cryptography`
 yourself and run `python -m vizgui` from a clone. Missing tools are reported
 in the app.
 
@@ -201,8 +205,8 @@ Appearance), or `viz-gui --ui=classic` for one start.
   (season, then episode), across folders, so one folder per episode works;
   anything outside the Library plays in folder order.
 - **Update notice:** once a day VizGui checks GitHub for a newer release (no
-  personal data sent) and shows a banner; **Update** updates a git clone or
-  pipx install, then VizGui asks whether to restart now or later. Turn it off
+  personal data sent) and shows a banner; **Update** brings a git clone or
+  pipx install up to that release, then VizGui asks whether to restart now or later. Turn it off
   in Settings → About (classic window: Setup → Appearance; headless server:
   `"updates": {"check": false}` in `config.json`).
 

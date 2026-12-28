@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Install VizGui with install.sh in a fresh distro container, check that it
 # starts, then uninstall it. Run as root inside the container, with the
-# source checkout mounted (default: the current directory):
+# source checkout mounted (default: the current directory). install.sh takes
+# the "stable" branch, so point that at the commit to check first:
 #
+#   git branch -f stable
 #   podman run --rm -v "$PWD:/src:ro" -w /src debian:trixie packaging/ci/install-check.sh
 #
 # EXPECT=refuse checks the other outcome: releases without PySide6 packages

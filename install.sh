@@ -4,17 +4,19 @@
 # a `viz-gui` launcher, and an app-menu entry. Safe to re-run (idempotent).
 #
 #   bash install.sh              install, or repair an installation
-#   bash install.sh --update     update the app and refresh the launcher
+#   bash install.sh --update     update to the newest release and refresh the launcher
 #   bash install.sh --uninstall  remove the launcher, menu entry, icons and
 #                                background server; keeps the app folder and
 #                                your settings, and says how to remove them
 #
 # Override the repo URL or install location with env vars if needed:
 #   VIZGUI_REPO=https://github.com/jm12460/VizGui.git VIZGUI_DEST=~/Projects/vizgui bash install.sh
+# VIZGUI_BRANCH=main gets the development version, which can be unfinished.
 set -euo pipefail
 
 REPO_URL="${VIZGUI_REPO:-https://github.com/jm12460/VizGui.git}"
 DEST="${VIZGUI_DEST:-$HOME/Projects/vizgui}"
+BRANCH="${VIZGUI_BRANCH:-stable}"       # always the newest release (release.yml moves it)
 BIN="$HOME/.local/bin"
 APPS="$HOME/.local/share/applications"
 
@@ -130,7 +132,7 @@ Ubuntu 24.04 or older don't. No packages were installed. Instead, either:
 
   * Or install VizGui with pipx, which downloads its own PySide6:
       sudo apt-get install pipx ffmpeg vlc playerctl gvfs-backends libxcb-cursor0
-      pipx install git+https://github.com/jm12460/VizGui.git
+      pipx install git+https://github.com/jm12460/VizGui.git@stable
     then put the go-chromecast binary on your PATH (from
     https://github.com/vishen/go-chromecast/releases) and run: viz-gui
 MSG
@@ -229,7 +231,9 @@ fi
 
 say "Getting the app..."
 if [ -d "$DEST/.git" ]; then
-    git -C "$DEST" pull --ff-only || {
+    # Also on a copy that follows main (installed before 0.10.3): it's brought
+    # up to the release, or left as it is when it's already past that.
+    git -C "$DEST" pull --ff-only origin "$BRANCH" || {
     if [ "$UPDATE_ONLY" -eq 1 ]; then
         echo "Update failed; desktop integration unchanged." >&2
         exit 1
@@ -242,7 +246,7 @@ else
         echo "No existing installation at $DEST" >&2
         exit 1
     fi
-    git clone "$REPO_URL" "$DEST"
+    git clone --branch "$BRANCH" "$REPO_URL" "$DEST"
 fi
 
 say "Installing the launcher..."

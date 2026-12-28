@@ -25,9 +25,9 @@ Use the install script from [Install](../README.md#install) in the README:
 bash <(curl -fsSL https://raw.githubusercontent.com/jm12460/VizGui/main/install.sh)
 ```
 
-It installs the current development version (Flatpak and Windows testers
-use the latest release instead). Your diagnostics report (below) names the
-exact version and commit, so we always know which build you tested.
+It installs the latest release, the same as the Flatpak and the Windows
+installer. Your diagnostics report (below) names the exact version and commit,
+so we always know which build you tested.
 
 ## What to try
 
