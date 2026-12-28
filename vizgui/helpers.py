@@ -26,6 +26,19 @@ def fmt_time(s):
     return f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
 
 
+def same_file(a, b):
+    """Two paths to the same file, however a player writes them (VLC may
+    differ from the path VizGui gave it in separators or, on Windows, case)."""
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def display(file_name):
+    if not file_name:
+        return ""
+    from .qmlbridge.names import display_name
+    return display_name(file_name)["line"] or file_name
+
+
 def discovery_plan(scan, targets, button="Scan for Cast devices", add_hint=""):
     """Decide what a Cast scan should do, given its results and the current targets.
     Pure (no UI): returns (to_add, status_message). ``button`` is the scan

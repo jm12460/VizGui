@@ -18,6 +18,7 @@ from unittest.mock import Mock
 
 from vizgui import config, devices, engine, securelink, webremote
 from vizgui.attempts import AttemptLimiter
+from engine_parts import patch_engine
 
 
 def _mock_secure_post(server, payload):
@@ -103,7 +104,7 @@ def test_playback_command_cannot_persist_arbitrary_cast_endpoint(monkeypatch):
     limiting addition to recently discovered addresses.
     """
     monkeypatch.setattr(config, "CFG", {"targets": []})
-    monkeypatch.setattr(engine, "save_config", lambda data: None)
+    patch_engine(monkeypatch, "save_config", lambda data: None)
     playback = engine.Engine.__new__(engine.Engine)
     playback.playback_role = "owner"
     playback.set_target_index = Mock()

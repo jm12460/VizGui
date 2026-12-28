@@ -15,6 +15,7 @@ from vizgui.playback import targets as T
 from vizgui.qmlbridge.localplay import LocalPlayer
 from test_local_vlc import SERVER, FakeClient, FakeRelay, FakeVlc, Steps, backend, sync
 from test_qml_notices import Appearance, Updates, ids, model
+from engine_parts import patch_engine
 
 EP, NEXT = "/media/e04.mkv", "/media/e05.mkv"
 TARGETS = [{"type": "cast", "name": "Den TV", "addr": "192.0.2.1", "cast_port": "8009"},
@@ -71,7 +72,7 @@ def rig(monkeypatch, tmp_path):
     monkeypatch.setattr(history, "CURRENT_PATH", str(tmp_path / "current.json"))
     monkeypatch.setattr(E.config, "CFG", {"targets": TARGETS, "auto_next": True})
     monkeypatch.setattr(E.config, "set_active_cast", lambda t: None)
-    monkeypatch.setattr(E, "web_path_ok", lambda p: p.startswith("/media/"))
+    patch_engine(monkeypatch, "web_path_ok", lambda p: p.startswith("/media/"))
     monkeypatch.setattr(E, "unreadable_media", lambda p: "")
     monkeypatch.setattr(E.media, "next_file", lambda p: NEXT)
     monkeypatch.setattr(E.media, "folder_queue", lambda p: [p])

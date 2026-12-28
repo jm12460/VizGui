@@ -20,6 +20,7 @@ from vizgui.qmlbridge.notices import NoticesModel
 from vizgui.qmlbridge.playback import PlaybackModel
 from test_local_vlc import sync
 from test_qml_notices import Appearance, Updates
+from engine_parts import patch_engine
 
 E4, E5 = "/media/e04.mkv", "/media/e05.mkv"
 SERVER_VLC, TV, LAPTOP = 0, 1, 2
@@ -110,7 +111,7 @@ def home(monkeypatch, tmp_path):
     monkeypatch.setattr(E.config, "CFG", {"auto_next": False, "targets": [
         {"type": "vlc", "name": "VLC"}, {"type": "cast", "name": "Den TV", "addr": "192.0.2.1"}]})
     monkeypatch.setattr(E.config, "set_active_cast", lambda t: None)
-    monkeypatch.setattr(E, "web_path_ok", lambda p: p.startswith("/media/"))
+    patch_engine(monkeypatch, "web_path_ok", lambda p: p.startswith("/media/"))
     monkeypatch.setattr(E, "unreadable_media", lambda p: "")
     monkeypatch.setattr(E.media, "folder_queue", lambda p: [p])
     monkeypatch.setattr(E.probe, "probe", lambda p: {})

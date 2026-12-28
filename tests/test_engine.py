@@ -4,6 +4,7 @@ from unittest import mock
 import pytest
 
 from vizgui import engine as E
+from engine_parts import engine_patched, patch_engine
 
 
 class FakeTarget:
@@ -398,7 +399,7 @@ def test_tick_caps_at_duration():
 
 def test_web_do_autonext():
     e, _, _ = make_engine()
-    with mock.patch.object(E, "save_config"), mock.patch.object(E.config, "CFG", dict(CFG)):
+    with engine_patched("save_config"), mock.patch.object(E.config, "CFG", dict(CFG)):
         e.web_do("autonext", {"on": False})
     assert e.auto_next is False
 
@@ -406,7 +407,7 @@ def test_web_do_autonext():
 def test_web_do_cast_rejects_outside_sources():
     e, _, _ = make_engine()
     called = []
-    with mock.patch.object(E, "web_path_ok", return_value=False), \
+    with engine_patched("web_path_ok", lambda path: False), \
          mock.patch.object(e, "cast", lambda *a, **k: called.append(a)):
         e.web_do("cast", {"path": "/etc/passwd.mp4"})
     assert called == []                       # confinement blocked it
@@ -415,7 +416,7 @@ def test_web_do_cast_rejects_outside_sources():
 def test_web_do_cast_allows_inside_sources():
     e, _, _ = make_engine()
     called = []
-    with mock.patch.object(E, "web_path_ok", return_value=True), \
+    with engine_patched("web_path_ok", lambda path: True), \
          mock.patch.object(e, "cast", lambda *a, **k: called.append(a)):
         e.web_do("cast", {"path": "/m/x.mp4", "resume": 30})
     assert called == [("/m/x.mp4", 30)]
@@ -544,7 +545,7 @@ def test_smartcast_tv_keeps_tv_keys(monkeypatch):
     e, _, _ = make_engine()
     monkeypatch.setattr(E.config, "HOST", "10.0.0.5:7345")
     sent = []
-    monkeypatch.setattr(E, "sc_key", lambda *k: sent.append(k) or {})
+    patch_engine(monkeypatch, "sc_key", lambda *k: sent.append(k) or {})
     e.active.volume = lambda action: {"volume": 0.5, "muted": False}
     e.send_key("volup")
     assert sent and not e.volume_via_target()             # Cast + TV: the TV's volume

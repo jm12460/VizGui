@@ -1,0 +1,359 @@
+"""What phones and connected desktops ask of the engine: pairing, the status
+they show, and their commands. Part of ``Engine`` (engine.py), which holds the
+state it works on; no Qt, no widgets."""
+import os
+import secrets
+import time
+from copy import deepcopy
+from dataclasses import asdict
+
+from . import chromecast, config, devices, history
+from .config import save_config
+from .helpers import display as _display, same_file as _same_file
+from .paths import VIDEO_GLOBS, log
+from .playback import TargetCapabilities, media
+from .securelink import same_secret
+from .webremote import web_path_ok
+
+
+class PhoneCommands:
+    NEW_PAIRING_NOT_SAVED = (
+        "The new PIN and QR are active now, but couldn't be saved. If VizGui "
+        "restarts before they're saved, the old PIN, QR and phones will work "
+        "again. Free up disk space, then press New PIN & QR again.")
+
+    def new_pairing(self):
+        """Rotate BOTH the auth token (= the QR) and the PIN. Every paired phone
+        is un-paired and must scan/enter the new credentials.
+
+        The revocation takes effect at once even if it can't be saved (fail
+        closed), but a failed save is raised, never swallowed: on restart the
+        old config would bring every revoked credential back."""
+        devices.revoke("pin")           # first: pairings in progress can't finish
+        self._pair_attempts.reset()
+        with devices.locked():
+            updated = deepcopy(config.CFG)
+            w = updated.setdefault("web", {})
+            w["token"] = secrets.token_urlsafe(24)
+            w["pin"] = f"{secrets.randbelow(1000000):06d}"
+            devices.forget_all(updated)
+            try:
+                save_config(updated)
+            finally:
+                config.CFG = updated
+
+    def web_pair(self, pin, name="Phone"):
+        """Validate a pairing PIN and give this device its own token.
+        Repeated wrong PINs make the next try wait (see attempts.py)."""
+        want = str(config.CFG.get("web", {}).get("pin", ""))
+        used = getattr(self, "_used_pin", None)
+        if pin and used and same_secret(pin, used) and str(pin) != want:
+            # A stale QR or PIN, not a guess: say so without counting a try.
+            return {"ok": False, "used": True, "error": (
+                "That PIN was already used to pair a phone. Use the new PIN or QR "
+                "shown in Settings → Server and phone → Pair a phone.")}
+        refused = self._pair_attempts.check(
+            lambda: bool(pin and want and same_secret(pin, want)))
+        if refused:
+            return refused
+        # The phone sent the PIN over plain HTTP, so someone watching the
+        # Wi-Fi may have seen it: once used it pairs nothing else. Revoke
+        # first so encrypted pairings in progress with it can't finish.
+        devices.revoke("pin")
+        self._used_pin = want
+        new = want
+        while new == want:
+            new = f"{secrets.randbelow(1000000):06d}"
+        try:
+            # One save holds the new device AND the new PIN (devices.issue).
+            token = devices.issue(name, pin=new)
+        except (OSError, ValueError, TypeError) as exc:
+            # No token without a durable PIN rotation. The PIN was still
+            # exposed, so stop accepting it in this process (fail closed).
+            log.warning("pairing not saved; no token issued: %s", exc)
+            with devices.locked():
+                config.CFG.setdefault("web", {})["pin"] = new
+            self._changed()
+            return {"ok": False, "error": "Could not save the pairing. Check the "
+                    "server's free disk space, then pair with the new PIN."}
+        self._changed()
+        return {"ok": True, "token": token}
+
+    def web_history(self):
+        """Recent viewing. What plays right now is marked "playing", with its
+        place by now: lists leave it out, but playing it again asks first."""
+        cur = self._now_path if self._np_playing else None
+        return [dict(it, playing=True, pos=self.playback_position(), finished=False)
+                if cur and it.get("path") == cur else it for it in history.watch_recent()]
+
+    REMOTE_PLAY_TTL = 60      # a desktop that stopped reporting this long ago isn't playing
+    REMOTE_PLAY_KEEP = 600    # how long a player's last report is remembered (order check)
+    REMOTE_PLAYERS_MAX = 64
+
+    def remote_playing(self, now=None):
+        """{title, pos, dur} of the desktop that last reported playing from
+        this server ("VLC on this PC" elsewhere), or None. Every player is
+        tracked on its own, so one stopping never hides another."""
+        now = time.monotonic() if now is None else now
+        active = [r for r in self._remote_plays.values()
+                  if r["playing"] and now - r["at"] <= self.REMOTE_PLAY_TTL]
+        if not active:
+            return None
+        play = max(active, key=lambda r: r["at"])
+        return {k: play[k] for k in ("title", "pos", "dur")}
+
+    @staticmethod
+    def _remote_player_key(p, path):
+        """Who is reporting: the player's own random id (VizGui 0.10 on), or
+        for older desktops the file they play."""
+        player = p.get("player")
+        if (isinstance(player, str) and 0 < len(player) <= 64
+                and all(c.isalnum() or c in "-_" for c in player)):
+            return "player:" + player
+        return "file:" + path
+
+    def _note_remote_play(self, p, path, title, pos, dur):
+        """Record a desktop player's report. False: it's older than one
+        already seen from that player (reports can arrive out of order)."""
+        now = time.monotonic()
+        plays = self._remote_plays
+        for key in [k for k, r in plays.items() if now - r["at"] > self.REMOTE_PLAY_KEEP]:
+            del plays[key]
+        key, player = self._remote_player_key(p, path), self._player_id(p)
+        seq = p.get("seq")
+        seq = seq if isinstance(seq, int) and not isinstance(seq, bool) and seq >= 0 else None
+        last = plays.get(key)
+        if seq is not None and last is not None and last["seq"] is not None and seq <= last["seq"]:
+            return False
+        # A new start on that computer (each has a number; older versions: a
+        # file it wasn't on before) makes it the one whose place counts.
+        session = p.get("session")
+        session = session if type(session) is int and session >= 0 else None
+        writer = f"player:{player}:{session or 0}" if player else key
+        if self.places.new_start(key, path, session):
+            self.places.played_for.pop(player, None)
+            self.places.claim(path, writer)
+        plays.pop(key, None)
+        plays[key] = {"title": title or os.path.basename(path), "path": path, "pos": pos,
+                      "writer": writer,
+                      "dur": dur, "at": now, "seq": seq, "playing": bool(p.get("playing"))}
+        while len(plays) > self.REMOTE_PLAYERS_MAX:
+            plays.pop(next(iter(plays)))
+        return True
+
+    def web_status(self):
+        """Snapshot for the phone UI - reads cached state only (HTTP-thread safe)."""
+        def tname(t):
+            kind = t.get("type", "?")
+            base = t.get("name") or kind
+            label = {"cast": "Cast", "vlc": "VLC", "dlna": "DLNA/UPnP"}.get(
+                kind, kind.upper() if kind != "?" else "Unknown")
+            if label.lower() not in base.lower():
+                base += f" ({label})"
+            if kind not in self.targets:
+                base += " (unavailable)"
+            return base
+        targets = []
+        for i, target in enumerate(config.CFG.get("targets", [])):
+            why_not = self._why_not_selectable(target)
+            targets.append({"i": i, "name": tname(target), "type": target.get("type", "cast"),
+                            "addr": str(target.get("addr") or ""),
+                            "note": why_not or (
+                                "Controlled by the server"
+                                if self._server_has(target.get("type", "cast")) else ""),
+                            "selectable": not why_not})
+        sources = [{"i": i, "name": s.get("name") or s.get("path", "?")}
+                   for i, s in enumerate(config.CFG.get("sources", []))]
+        capabilities = getattr(self.active, "capabilities", None)
+        if not isinstance(capabilities, TargetCapabilities):
+            # Legacy target implementations predate capability declarations.
+            capabilities = TargetCapabilities(
+                audio_selection=True, subtitle_selection=True, chapters=True,
+                native_playlist=True)
+        return {
+            "ok": True,
+            "target_index": self.target_index,
+            "targets": targets,
+            "capabilities": asdict(capabilities),
+            "sources": sources,
+            "sources_revision": self._sources_revision,
+            "auto_next": self.auto_next,
+            "playback_request": dict(self._playback_request) if self._playback_request else None,
+            "receiver_unreachable": self._receiver_unreachable,
+            "other_sender": self.other_sender_plays(),
+            "interrupted": (self._interrupted_playback
+                            if self.target == "cast" and self._receiver_idle
+                            and not self._casting and not self._cast_observer() else None),
+            "tv": self._tv_text if self.has_tv_keys() else "",
+            "tv_keys": self.has_tv_keys(),
+            "tv_problem": self._tv_text.startswith("TV: ") and self.has_tv_keys(),
+            "remote_playing": self.remote_playing(),
+            "still_playing": self._still_playing,
+            "handoff": self.handoff(),
+            "started_by": list(self._started_by),
+            "tvs_at": self.server_label() if self.playback_role == "observer" else "",
+            "volume": self.has_tv_keys() or self.volume_via_target(),
+            # source_dur: the file's own length. A live (converted) stream's
+            # receiver reports only what it has buffered as "dur".
+            # name: the title people read ("King of the Hill · S5 E5"), not the file's.
+            "now": {"title": self.now_title or "", "name": _display(self.now_title),
+                    "path": self._now_path or "",
+                    "pos": self.playback_position(),
+                    "dur": self._np_dur, "state": self._np_state, "live": self.now_live,
+                    "source_dur": self.source_duration()},
+            "chapters": self._media.get("chapters", []),
+            "audio": {"tracks": self._media.get("audio", []), "current": self._audio},
+            "subs": {"tracks": self._media.get("subs", []),
+                     "current": self._sub.get("i") if self._sub else None},
+        }
+
+    def web_add_cast(self, dev):
+        """Add a Cast device discovered from the phone, then switch to it."""
+        if self.playback_role == "observer":
+            return
+        addr = dev.get("addr")
+        if not addr:
+            return
+        targets = config.CFG.setdefault("targets", [])
+        if not any(t.get("type") == "cast" and t.get("addr") == addr for t in targets):
+            # Only a device this server's own recent scan found; its address,
+            # port and id come from the scan, not from the phone.
+            found = chromecast.discovered(addr)
+            if found is None:
+                log.warning("web add-cast refused (not found by a recent scan): %s", addr)
+                self._status("Rescan for TVs, then pick the TV from the list")
+                return {"ok": False, "error": "Rescan for TVs, then pick the TV from the list"}
+            target = {"type": "cast", "name": found.get("name") or addr,
+                      "addr": found["addr"], "cast_port": found.get("cast_port") or "8009"}
+            if isinstance(found.get("uuid"), str) and found["uuid"]:
+                target["uuid"] = found["uuid"]
+            targets.append(target)
+            try:
+                save_config(config.CFG)
+            except Exception as e:
+                log.warning("save after web add-cast failed: %s", e)
+        for i, t in enumerate(config.CFG.get("targets", [])):
+            if t.get("type") == "cast" and t.get("addr") == addr:
+                self.set_target_index(i)
+                break
+        self._status(f"Added {dev.get('name') or addr}")
+        self._changed()                  # target list grew -> view rebuilds the picker
+
+    def _remote_player(self, kind, p):
+        """For a desktop playing a stream from this server in its own VLC
+        ("VLC on this PC"): ``progress`` records its place in this server's
+        history (Continue watching, next-up); ``neighbor`` names the next
+        (step 1) or previous (step -1) file. Only files inside this
+        server's sources, as for casting."""
+        path = p.get("path")
+        if not isinstance(path, str) or not web_path_ok(path):
+            return {"ok": False, "error": "File is not available"}
+        if kind == "progress":
+            if self.playback_role == "observer":
+                return {"ok": False, "error": "This VizGui doesn't keep the history"}
+            title = str(p.get("title") or "")[:200]
+            try:
+                pos, dur = max(0, int(p.get("pos") or 0)), max(0, int(p.get("dur") or 0))
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "Invalid position"}
+            # A desktop is playing from this server: its status says so (for
+            # a minute after the last report), so an update doesn't restart
+            # the server under it, though no cast of its own is running.
+            if not self._note_remote_play(p, path, title, pos, dur):
+                return {"ok": True, "stale": True}     # a newer report came first
+            if pos < history._MIN_POS:
+                return {"ok": True}      # just opened: not a place, and saving it erases one
+            writer = self._remote_plays[self._remote_player_key(p, path)]["writer"]
+            if not self.places.record(path, pos, dur, title, writer):
+                log.info("place %ss from another computer is older than the newest: not saved", pos)
+                return {"ok": True, "stale": True}
+            return {"ok": True}
+        found = media.next_file(path) if int(p.get("step") or 1) > 0 else media.prev_file(path)
+        return {"ok": True, "path": found if found and web_path_ok(found) else ""}
+
+    def web_do(self, kind, p):
+        """Apply a remote action on the GUI thread or headless owner queue."""
+        if kind == "resume_interrupted":
+            return self.resume_interrupted(p.get("id"), p.get("target_index"))
+        if kind == "dismiss_interrupted":
+            return self.dismiss_interrupted(p.get("id"), p.get("target_index"))
+        if kind == "compatibility_reset":
+            return self.reset_cast_compatibility(p.get("request_id"))
+        if kind == "compatibility_retry":
+            return self.retry_cast_compatibility(p.get("request_id"))
+        if kind in ("progress", "neighbor"):
+            return self._remote_player(kind, p)
+        if kind == "arrive":
+            return self._arrive(p)
+        if self.playback_role == "observer" and kind in ("forget", "clear"):
+            return
+        try:
+            if kind == "key":
+                self.send_key(p["cmd"])
+            elif kind == "transport":
+                act = p.get("action")
+                if act == "next":
+                    self.go_next()
+                elif act == "prev":
+                    self.go_prev()
+                elif (act == "stop" and p.get("path")
+                      and not (self._now_path and _same_file(p["path"], self._now_path))):
+                    log.info("stop ignored: something else is playing now")
+                else:
+                    fn = {"rewind": self.rewind, "playpause": self.playpause,
+                          "forward": self.forward, "stop": self.stop}.get(act)
+                    if fn:
+                        self.transport(fn)
+            elif kind == "target":
+                self.set_target_index(int(p["index"]))
+                self._take_handoff(p.get("left"))
+            elif kind == "addcast":
+                refused = self.web_add_cast(p)
+                if refused:
+                    return refused
+            elif kind == "autonext":
+                self.set_autonext(bool(p.get("on")))
+            elif kind == "cast":
+                path = p.get("path", "")
+                if (path.lower().endswith(tuple(g[1:] for g in VIDEO_GLOBS))
+                        and web_path_ok(path)):
+                    by, resume = self._starters(p, path), int(p.get("resume", 0) or 0)
+                    resume = self._place_left(path, resume, p.get("move_from"))
+                    if self._move_here(path, resume, p.get("move_from"), by):
+                        return {"ok": True, "state": "accepted"}
+                    if not self._cast_for(by, path, resume):
+                        answer = {"ok": False, "error": self._message or (
+                            "VizGui couldn't start this, and doesn't know why. Diagnostics "
+                            "has the log")}
+                        if self._server_has(self.target):
+                            answer.update(reason="server_tv", path=path, resume=resume)
+                        elif not self._message:
+                            log.error("cast refused without a reason: %s", path)
+                        return answer
+                    return self._playback_accepted()
+                else:
+                    log.warning("web cast refused (outside sources): %s", path)
+                    return {"ok": False, "error": "Media is unavailable or outside configured sources"}
+            elif kind == "forget":
+                history.forget(p.get("path", ""))
+                self.places.forget(p.get("path", ""))
+                if (self._interrupted_playback
+                        and p.get("path") == self._interrupted_playback["path"]):
+                    self._interrupted_playback = None
+                    history.clear_interrupted()
+            elif kind == "clear":
+                history.clear()
+                self.places.clear()
+                self._interrupted_playback = None
+                history.clear_interrupted()
+            elif kind == "jump":
+                self.jump_to(int(p.get("secs", 0) or 0))
+            elif kind == "audio":
+                self.select_audio(int(p.get("i", 0) or 0))
+            elif kind == "sub":
+                i = p.get("i")
+                s = None if i is None else next(
+                    (x for x in self._media.get("subs", []) if x.get("i") == int(i)), None)
+                self.select_sub(s)
+        except Exception as e:
+            log.warning("web action %s failed: %s", kind, e)

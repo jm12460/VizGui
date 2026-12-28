@@ -16,6 +16,7 @@ from vizgui.qmlbridge.playback import PlaybackModel
 from vizgui.setupflows import diagnostics as shared
 from test_local_vlc import FakeVlc, sync
 from test_qml_notices import Appearance, Updates, ids
+from engine_parts import patch_engine
 
 EP = "/media/e01.mkv"
 TV = {"type": "cast", "name": "Den TV", "addr": "192.0.2.1"}
@@ -42,7 +43,7 @@ def app(monkeypatch, tmp_path):
     QApplication.instance() or QApplication([])
     monkeypatch.setattr(history, "HISTORY_PATH", str(tmp_path / "history.json"))
     monkeypatch.setattr(history, "CURRENT_PATH", str(tmp_path / "current.json"))
-    monkeypatch.setattr(E, "web_path_ok", lambda p: True)
+    patch_engine(monkeypatch, "web_path_ok", lambda p: True)
     monkeypatch.setattr(E, "unreadable_media", lambda p: "")
     monkeypatch.setattr(E.media, "folder_queue", lambda p: [p])
     monkeypatch.setattr(E.probe, "probe", lambda p: {})

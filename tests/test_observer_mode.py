@@ -2,6 +2,7 @@
 from unittest import mock
 import pytest
 from vizgui import engine as E
+from engine_parts import engine_patched
 
 
 def observer():
@@ -63,7 +64,7 @@ def test_observer_blocks_all_cast_actions():
 def test_observer_does_not_change_autonext_or_history():
     e = observer()
     old = e.auto_next
-    with mock.patch.object(E, "save_config") as save, \
+    with engine_patched("save_config") as save, \
          mock.patch.object(E.history, "forget") as forget, \
          mock.patch.object(E.history, "clear") as clear:
         e.set_autonext(not old)

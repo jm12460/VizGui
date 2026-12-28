@@ -14,6 +14,7 @@ from vizgui import engine as E, history, remote_controller, server, webremote
 from vizgui.playback import targets as T
 from vizgui.qmlbridge.notices import NoticesModel
 from test_qml_notices import Appearance, Updates
+from engine_parts import patch_engine
 
 DEN = {"type": "cast", "name": "Den TV", "addr": "192.0.2.1"}
 
@@ -214,7 +215,7 @@ def test_play_back_at_a_vlc_that_was_stopped_by_hand(slow, state, plays_on):
     (0, None, 100), (None, None, 100), (True, None, 100), (9, None, 100)])
 def test_an_offer_from_just_before_a_jump_starts_where_vlc_was_left(
         slow, monkeypatch, move_from, elsewhere, start):
-    monkeypatch.setattr(E, "web_path_ok", lambda p: True)
+    patch_engine(monkeypatch, "web_path_ok", lambda p: True)
     e, asked = slow.e, []
     e.targets["cast"].start = lambda path, items, auto, resume=0, *a, **k: (
         asked.append(resume), "playing")[1]

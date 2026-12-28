@@ -38,6 +38,7 @@ from vizgui.qmlbridge.localplay import LocalPlayer
 from vizgui.qmlbridge.notices import NoticesModel
 from vizgui.qmlbridge.playback import PlaybackModel
 from house_rules import Rules
+from engine_parts import patch_engine
 
 # Seconds from launching the stream to the TV playing: 107 starts on a real
 # Vizio TV, at each tenth. VizGui looked only after 5 s and then every 3 s, so
@@ -715,7 +716,7 @@ class House(QObject):
         clock = self.clock
         fake = SimpleNamespace(monotonic=lambda: clock.now, time=lambda: 1.7e9 + clock.now,
                                strftime=real_time.strftime)
-        monkeypatch.setattr(E, "time", fake)
+        patch_engine(monkeypatch, "time", fake)
         monkeypatch.setattr(history, "time", fake)
         monkeypatch.setattr(targets_module, "time", SimpleNamespace(
             monotonic=lambda: clock.now, sleep=lambda seconds: None))
@@ -742,7 +743,7 @@ class House(QObject):
         def aim(target):
             self.cast_address = target.get("addr") or self.cast_address
         monkeypatch.setattr(E.config, "set_active_cast", aim)
-        monkeypatch.setattr(E, "web_path_ok", lambda path: path in self.files)
+        patch_engine(monkeypatch, "web_path_ok", lambda path: path in self.files)
         monkeypatch.setattr(E.cast_compatibility, "remembered", lambda key: False)
         monkeypatch.setattr(E.cast_compatibility, "consume_original_retry", lambda key: False)
         monkeypatch.setattr(E.cast_compatibility, "record_observation", lambda *a, **k: False)

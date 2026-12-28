@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QApplication
 from vizgui import config, engine, history, remote_controller, server, server_identity, webremote
 from vizgui.attempts import AttemptLimiter
 from vizgui.server_client import ServerClient, ServerConnectionError
+from engine_parts import patch_engine
 
 
 TOKEN = "multi-client-test-token"
@@ -83,7 +84,7 @@ def session(tmp_path, monkeypatch, request):
     })
     monkeypatch.setattr(config, "HOST", None)
     monkeypatch.setattr(config, "set_active_cast", Mock())
-    monkeypatch.setattr(engine, "save_config", Mock())
+    patch_engine(monkeypatch, "save_config", Mock())
     monkeypatch.setattr(engine.probe, "probe", lambda _: {"chapters": []})
     monkeypatch.setattr(history, "CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(history, "HISTORY_PATH", str(tmp_path / "history.json"))
@@ -826,7 +827,7 @@ def test_each_desktop_playing_from_the_server_is_tracked_over_http(session, monk
     their own ServerClient; one stopping, or a report arriving late, never
     hides the other from the post-update restart check."""
     from vizgui import service, updates
-    monkeypatch.setattr(engine, "web_path_ok", lambda p: p.startswith(str(tmp_path)))
+    patch_engine(monkeypatch, "web_path_ok", lambda p: p.startswith(str(tmp_path)))
     a, b = str(tmp_path / "a.mkv"), str(tmp_path / "b.mkv")
     identity = session.first.connection_status()["server"]
 

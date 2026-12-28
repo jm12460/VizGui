@@ -11,6 +11,7 @@ import pytest
 
 from vizgui import chromecast, config, devices, engine, securelink, webremote
 from vizgui.attempts import AttemptLimiter
+from engine_parts import patch_engine
 
 FP = "aa" * 32
 
@@ -173,7 +174,7 @@ def test_admin_pairing_still_works(cfg):
 @pytest.fixture
 def owner(monkeypatch):
     monkeypatch.setattr(config, "CFG", {"targets": []})
-    monkeypatch.setattr(engine, "save_config", lambda data: None)
+    patch_engine(monkeypatch, "save_config", lambda data: None)
     monkeypatch.setattr(chromecast, "_discovered", {})
     eng = engine.Engine.__new__(engine.Engine)
     eng.playback_role = "owner"
@@ -224,7 +225,7 @@ class _Disk:
         self.saves = []
         self.fail = fail
         monkeypatch.setattr(config, "save_config", self.save)
-        monkeypatch.setattr(engine, "save_config", self.save)
+        patch_engine(monkeypatch, "save_config", self.save)
 
     def save(self, data):
         if self.fail:
@@ -307,7 +308,7 @@ def test_pairing_finishing_during_new_pairing_cannot_save_old_credentials(cfg, m
         saved.append(json.loads(json.dumps(data)))
 
     monkeypatch.setattr(config, "save_config", slow_save)
-    monkeypatch.setattr(engine, "save_config", slow_save)
+    patch_engine(monkeypatch, "save_config", slow_save)
     _engine().new_pairing()
     racer["thread"].join(5)
     assert racer["blocked"] is True

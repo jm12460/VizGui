@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication
 from vizgui import engine as E
 from vizgui.httpbase import QuickBindHTTPServer
 from vizgui.streamrelay import StreamRelay
+from engine_parts import patch_engine
 
 
 @pytest.fixture(autouse=True)
@@ -36,7 +37,7 @@ def test_progress_is_recorded_only_for_files_in_a_source(monkeypatch):
     e = E.Engine(run_async=E.run_sync)
     recorded = []
     monkeypatch.setattr(E.history, "record", lambda *a: recorded.append(a))
-    monkeypatch.setattr(E, "web_path_ok", lambda p: p.startswith("/media/"))
+    patch_engine(monkeypatch, "web_path_ok", lambda p: p.startswith("/media/"))
     assert e.web_do("progress", {"path": "/media/a.mkv", "pos": 600, "dur": 1300,
                                  "title": "a.mkv"}) == {"ok": True}
     assert recorded == [("/media/a.mkv", 600, 1300, "a.mkv")]
@@ -49,7 +50,7 @@ def test_progress_is_recorded_only_for_files_in_a_source(monkeypatch):
 
 def test_neighbor_names_the_next_or_previous_episode(monkeypatch):
     e = E.Engine(run_async=E.run_sync)
-    monkeypatch.setattr(E, "web_path_ok", lambda p: p.startswith("/media/"))
+    patch_engine(monkeypatch, "web_path_ok", lambda p: p.startswith("/media/"))
     monkeypatch.setattr(E.media, "next_file", lambda p: "/media/e02.mkv")
     monkeypatch.setattr(E.media, "prev_file", lambda p: None)
     assert e.web_do("neighbor", {"path": "/media/e01.mkv", "step": 1}) == {"ok": True, "path": "/media/e02.mkv"}
@@ -384,7 +385,7 @@ def test_picking_vlc_here_plays_here_and_the_rest_still_reaches_the_server():
 def test_server_status_shows_a_desktop_playing_from_it(monkeypatch):
     e = E.Engine(run_async=E.run_sync)
     monkeypatch.setattr(E.history, "record", lambda *a: None)
-    monkeypatch.setattr(E, "web_path_ok", lambda p: p.startswith("/media/"))
+    patch_engine(monkeypatch, "web_path_ok", lambda p: p.startswith("/media/"))
     clock = [100.0]
     monkeypatch.setattr(E.time, "monotonic", lambda: clock[0])
     report = {"path": "/media/e04.mkv", "pos": 900, "dur": 3000, "title": "e04.mkv"}
@@ -836,7 +837,7 @@ def server(monkeypatch):
     e = E.Engine(run_async=E.run_sync)
     recorded = []
     monkeypatch.setattr(E.history, "record", lambda *a: recorded.append(a))
-    monkeypatch.setattr(E, "web_path_ok", lambda p: p.startswith("/media/"))
+    patch_engine(monkeypatch, "web_path_ok", lambda p: p.startswith("/media/"))
     clock = [100.0]
     monkeypatch.setattr(E.time, "monotonic", lambda: clock[0])
 

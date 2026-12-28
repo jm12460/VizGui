@@ -19,6 +19,7 @@ import pytest
 
 from vizgui import config, devices, engine, securelink, webremote
 from vizgui.attempts import AttemptLimiter
+from engine_parts import patch_engine
 
 
 @pytest.fixture
@@ -35,7 +36,7 @@ def isolated(monkeypatch):
         disk[0] = copy.deepcopy(data)
 
     monkeypatch.setattr(config, "save_config", persist)
-    monkeypatch.setattr(engine, "save_config", persist)
+    patch_engine(monkeypatch, "save_config", persist)
     return disk
 
 
@@ -64,7 +65,7 @@ def test_phone_pairing_cannot_claim_one_time_pin_if_rotation_save_fails(isolated
     # "len(devices) == 1" described the vulnerable state itself (device durable,
     # PIN not) and is now asserted impossible ("== []"), which is stricter.
     monkeypatch.setattr(config, "save_config", failed_pin_save)
-    monkeypatch.setattr(engine, "save_config", failed_pin_save)
+    patch_engine(monkeypatch, "save_config", failed_pin_save)
     result = _bare_engine().web_pair("123456", "Test phone")
     assert disk[0]["web"]["pin"] == "123456"  # old PIN really remains on disk
     assert disk[0]["web"]["devices"] == []  # no device persisted without its PIN rotation
@@ -98,7 +99,7 @@ def test_full_pairing_reset_must_not_silently_fail_to_persist(isolated, monkeypa
     def fail_save(_data):
         raise OSError("simulated disk full while saving revocation")
 
-    monkeypatch.setattr(engine, "save_config", fail_save)
+    patch_engine(monkeypatch, "save_config", fail_save)
     player = _bare_engine()
     # The function currently returns None even when saving fails.
     with pytest.raises(OSError):
