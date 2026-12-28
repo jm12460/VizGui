@@ -5,6 +5,8 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from unittest.mock import Mock
+
 import pytest
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication
@@ -200,6 +202,22 @@ def test_server_shares_never_offer_this_computers_login_or_a_local_test(server):
     assert [o["label"] for o in auth["options"]] == ["User name and password", "Guest (no sign-in)"]
     model._flows.submitForm({"server": "nas", "share": "music", "auth": 1})
     assert model._flows.kind == "done"              # straight to saving: no connection test here
+
+
+def test_without_the_admin_code_it_says_so_and_loads_once_its_entered(server):
+    """Not that the server can't be reached: it can."""
+    from vizgui.server_client import AdminPairingRequired
+    model, fake, _ = server
+    answer = fake.manage_sources
+    fake.manage_sources = Mock(side_effect=AdminPairingRequired("Enter this server's admin code"))
+    model.load()
+    assert "enter its admin code" in model.status and not model.loaded and not model.busy
+    fake.manage_sources = Mock(side_effect=OSError("no route"))
+    model.load()
+    assert model.status == "Couldn't reach the server"
+    fake.manage_sources = answer
+    model.load()
+    assert model.loaded and model.status == ""
 
 
 def test_someone_elses_change_reloads_the_list(server):

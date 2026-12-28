@@ -12,6 +12,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from ..qtasync import run_async
 from ..setupflows import shares
+from ..server_client import AdminPairingRequired
 from ..setupflows.flow import Done, Field, Form
 from .setup import source_row
 
@@ -85,6 +86,8 @@ class ServerSourcesModel(QObject):
         def work():
             try:
                 return controller.client.manage_sources(server, action, **payload)
+            except AdminPairingRequired:
+                return {"error": "To see or change this server's folders, enter its admin code"}
             except Exception:                         # noqa: BLE001 - the outcome is unknown
                 return ({"error": "Couldn't reach the server"} if action == "list" else
                         {"outcome": "uncertain", "error": "The connection dropped; check the list before trying again"})

@@ -137,6 +137,7 @@ Glass {
                 anchors.centerIn: parent
                 width: 70; height: 70
                 enabled: playback.tvKeys
+                opacity: enabled ? 1 : 0.5
                 hoverEnabled: true
                 Accessible.name: "OK"
                 onClicked: playback.sendKey("ok")

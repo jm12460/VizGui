@@ -498,6 +498,9 @@ class PhoneCommands:
                     and not (p.get("cmd") in self.VOLUME_KEYS and self.volume_via_target())):
                 return {"ok": False, "error": access.PRIVATE}
             return None
+        if (kind == "key" and p.get("cmd") not in self.VOLUME_KEYS
+                and self.tv_index() is not None and access.may_use(self.tv_index(), who, sure)):
+            return None                      # the remote of a TV they do get to
         if kind != "target":
             return {"ok": False, "error": "Pick a screen first"}
         if self._now_path or self._is_starting():        # picking another would pause it

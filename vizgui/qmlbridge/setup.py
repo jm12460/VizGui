@@ -35,7 +35,7 @@ def target_row(target, everybody=()):
     if target.get("addr"):
         parts.append(str(target["addr"]))
     parts.append(f"remote keys: {remote}" if remote else
-                 "remote keys not paired" if kind == "cast" else "")
+                 "remote keys not paired" if kind == "cast" and not target.get("only_listed") else "")
     return {"name": target.get("name") or KIND_LABELS.get(kind, kind), "kind": kind,
             "hidden": target.get("hidden") is True,
             "people": access.people(target, list(everybody)) or [],      # [] is everyone
@@ -58,6 +58,7 @@ def source_row(source):
 class SetupModel(QObject):
     changed = Signal()
     saved = Signal()
+    codeEntered = Signal()                # the server's admin code: what else needed it loads too
 
     def __init__(self, backend, parent=None, run=run_async, discover=None,
                  pair_calls=None, save_config=None, flows=None, airplay_calls=None,
@@ -227,7 +228,8 @@ class SetupModel(QObject):
             name = re.sub(r"( \((Cast|VLC|DLNA/UPnP|AIRPLAY|unavailable)\))+$", "",
                           str(t.get("name") or ""))
             out.append({"type": t.get("type") or "cast", "name": name,
-                        "addr": str(t.get("addr") or ""), "hidden": t.get("hidden") is True})
+                        "addr": str(t.get("addr") or ""), "hidden": t.get("hidden") is True,
+                        "only_listed": True})      # (whether its remote is paired isn't said)
         return out
 
     def _people_changed(self, status):
@@ -284,7 +286,7 @@ class SetupModel(QObject):
         if self._flows is None or client is None:
             return
         self._flows.start(f"Manage {client.host}", server_flows.admin_flow(client),
-                          lambda _: self.load(then))
+                          lambda _: (self.load(then), self.codeEntered.emit()))
 
     def _server_call(self, action, callback, **payload):
         controller = getattr(self._backend, "controller", None)

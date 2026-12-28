@@ -10,6 +10,8 @@ ColumnLayout {
     property bool compact: false          // first-run: no Browse / Edit / Remove
     property var store: setup
     readonly property bool server: store === serverSources
+    // (A server's folders need its admin code first, on another computer.)
+    readonly property bool canAdd: !store.busy && !flow.active && (!server || store.loaded)
     signal browse(int source)
     spacing: 12
 
@@ -54,9 +56,9 @@ ColumnLayout {
         spacing: 10
         PillButton { text: list.server ? "Add a server folder" : "Add a folder"; glyph: "folder"
                      primary: list.compact; pillHeight: 42
-                     enabled: !list.store.busy && !flow.active; onClicked: list.store.chooseFolder() }
+                     enabled: list.canAdd; onClicked: list.store.chooseFolder() }
         PillButton { text: "Network share"; outlined: true; pillHeight: 42
-                     enabled: !list.store.busy && !flow.active; onClicked: list.store.addShare() }
+                     enabled: list.canAdd; onClicked: list.store.addShare() }
         Item { Layout.fillWidth: true }
     }
     Text { textFormat: Text.PlainText;

@@ -429,3 +429,4 @@ def test_without_the_admin_code_a_private_screen_stays_out_of_the_list():
     model = SetupModel(backend, run=sync)
     model.load()
     assert [(t["name"], t["hidden"]) for t in model.targets] == [("Private screen", True), ("Den TV", False)]
+    assert "remote keys" not in model.targets[1]["detail"]     # (its status doesn't say)

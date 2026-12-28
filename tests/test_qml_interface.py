@@ -140,6 +140,23 @@ def test_glass_switch_reaches_the_theme(interface):
     assert ui.state.glass is False and warnings == []
 
 
+def test_the_admin_code_loads_everything_that_waited_for_it(interface):
+    """Wherever it was entered: the TVs, the server's folders, the devices."""
+    ui, _, _ = interface
+    loaded = []
+    ui.server_sources._call = lambda action, done, **payload: loaded.append(action)
+    ui.phone._show_devices = lambda result: loaded.append("devices")
+    ui.setup.load, before = lambda *args: loaded.append("TVs"), ui.setup.load
+    try:
+        ui.setup.codeEntered.emit()
+        assert sorted(loaded) == ["devices", "list"]         # (it loads its own TVs)
+        loaded.clear()
+        ui.server.codeEntered.emit()
+        assert sorted(loaded) == ["TVs", "devices", "list"]
+    finally:
+        ui.setup.load = before
+
+
 def test_one_source_menu_narrows_home_shows_and_movies(interface):
     from PySide6.QtCore import QObject
     ui, root, warnings = interface

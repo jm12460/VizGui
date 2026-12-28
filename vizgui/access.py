@@ -115,7 +115,8 @@ def shown(status, who, asking):
     hidden = {t["i"] for t in status.get("targets") or [] if not may_use(t["i"], who, asking["sure"])}
     if not hidden:
         return out
-    if status.get("tv_index") in hidden:         # (VLC has the remote of the TV before it)
+    # VLC has the remote of the TV before it: whoever gets to that TV may use it.
+    if status.get("tv_index") is None or status["tv_index"] in hidden:
         out.update(tv="", tv_keys=False, tv_problem=False, volume=status.get("volume_here", False))
     if (status.get("taken") or {}).get("i") in hidden:
         out["taken"] = None
@@ -129,7 +130,7 @@ def shown(status, who, asking):
                       for s in status.get("screens") or []]
     if status.get("target_index") in hidden:     # picked on a device that does get to it
         out.update({key: None for key in ("playback_request", "interrupted", "handoff")},
-                   target_index=-1, chapters=[], tv="", tv_keys=False, tv_problem=False, volume=False,
+                   target_index=-1, chapters=[], volume=False,
                    other_sender=None, still_playing="", started_by=[], receiver_unreachable=False,
                    audio={"tracks": [], "current": None}, subs={"tracks": [], "current": None},
                    now={"title": "", "name": "", "path": "", "pos": 0, "dur": 0, "state": "",

@@ -32,7 +32,7 @@ Item {
             id: sourceButton
             objectName: "sourceMenu"
             readonly property bool several: library.sources.length > 1
-            visible: library.sources.length > 0
+            visible: library.sources.length > 0 && (several || !bar.compact)      // (no room for one's name)
             Layout.leftMargin: 6
             implicitHeight: 40
             // Fixed, so the tabs don't shift when the source name changes.

@@ -59,6 +59,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   went on to the next episode by itself.
 - **Continue watching** could show an old place when the same video also played
   on another TV.
+- **On a computer without the server's admin code**, Settings said it couldn't
+  reach the server, and that the TV's remote wasn't paired. It says what's
+  missing now, and entering the code fills in everything at once.
 - **Turning off "Play VLC on the server computer"** paused what played there
   right away, not from the next start as it says.
 - **Play on "VLC on this PC" right after picking it again** could start something

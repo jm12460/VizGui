@@ -12,6 +12,7 @@ from ..setupflows import server as shared
 
 class ServerModel(QObject):
     changed = Signal()
+    codeEntered = Signal()                # as SetupModel's
 
     def __init__(self, backend, flows=None, parent=None, run=run_async, service=None,
                  local_admin=None):
@@ -202,4 +203,4 @@ class ServerModel(QObject):
         client = self._client()
         if self._flows is not None and client is not None and self.needsAdmin:
             self._flows.start(f"Manage {client.host}", shared.admin_flow(client),
-                              lambda _: (self.changed.emit(), self._backend.refresh()))
+                              lambda _: (self.changed.emit(), self._backend.refresh(), self.codeEntered.emit()))

@@ -107,6 +107,11 @@ class QmlInterface(QObject):
         self.setup.saved.connect(self.library.reload)
         self.setup.saved.connect(self.files.reload)
         self.settings.restartRequested.connect(lambda: self.restart())
+        for entered in (self.setup.codeEntered, self.server.codeEntered):
+            entered.connect(lambda: self.server_sources.load())
+            entered.connect(self.phone.loadDevices)
+        self.setup.codeEntered.connect(self.server.changed)
+        self.server.codeEntered.connect(lambda: self.setup.load())
         self.server_sources.saved.connect(lambda _: self.library.reload())
         self.server_sources.saved.connect(lambda _: self.files.reload())
         # A setup change that worked is said in the status card, which also

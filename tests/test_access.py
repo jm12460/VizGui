@@ -292,6 +292,21 @@ def test_the_remote_of_a_private_tv_isnt_shared_along_with_vlc(home, pressed):
     assert not home.ask("bob")["tv_keys"] and not home.ask("ann")["tv_keys"]
 
 
+def test_the_remote_of_a_tv_for_everyone_works_while_her_own_vlc_is_picked(home, pressed):
+    """On a tablet for anyone, as Ann: that VLC is kept from it, not the TV."""
+    config.CFG["targets"][0] = dict(DEN, smartcast_host="192.0.2.1")
+    home.ask("ann", "target", index=0)
+    home.ask("ann", "target", index=2)
+    seen = home.ask("tablet", says="main")
+    assert seen["target_index"] == -1 and seen["tv_keys"] and not seen["volume"]
+    assert home.ask("tablet", "key", says="main", cmd="power")["ok"] and pressed == ["Den TV"]
+    for cmd in ("volup", "mute"):                            # that would be VLC's
+        assert not home.ask("tablet", "key", says="main", cmd=cmd)["ok"]
+    config.CFG["targets"][0]["people"] = "b0b"
+    assert not home.ask("tablet", says="main")["tv_keys"]
+    assert not home.ask("tablet", "key", says="main", cmd="power")["ok"] and pressed == ["Den TV"]
+
+
 def test_a_private_tv_isnt_found_or_added_by_others(home, monkeypatch):
     from vizgui import chromecast
     config.CFG["targets"][1] = dict(BED, uuid="AB-12", people="main")
