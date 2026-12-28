@@ -98,9 +98,8 @@ class QmlInterface(QObject):
         self.recent.forgotten.connect(self.library.reload)
         self.people = PeopleModel(backend, self)
         self.in_use = InUseModel(backend, self)
-        self.people.switched.connect(self.library.reload)
-        self.people.switched.connect(self.recent.load)
-        for one in (self.notices.someone_else, self.in_use.leave, backend.refresh):
+        for one in (self.library.someone_else, self.recent.someone_else, self.playback.someone_else,
+                    self.notices.someone_else, self.in_use.leave, backend.refresh):
             self.people.switched.connect(one)
         self.notices.restartRequested.connect(lambda: self.restart())
         self.notices.connectRequested.connect(lambda: self.restart(connect=True))
@@ -128,6 +127,7 @@ class QmlInterface(QObject):
                                           self.setup, self.server, self)
 
         backend.message.connect(self.status.add)
+        self.playback.picking.connect(self.status.picks)
         backend.connectionChanged.connect(self.status.set_server)
         self._went_on_to = (None, None)
         backend.statusChanged.connect(self._went_on)

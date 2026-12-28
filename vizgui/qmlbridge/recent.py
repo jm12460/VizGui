@@ -23,16 +23,28 @@ class RecentModel(QObject):
         super().__init__(parent)
         self._backend = backend
         self._items = []
+        self._loads = 0                  # an answer to an older question doesn't count
 
     items = Property("QVariantList", lambda self: self._items, notify=changed)
 
     @Slot()
     def load(self):
+        self._loads += 1
+        load = self._loads
+
         def got(items):
+            if load != self._loads:
+                return
             self._items = [recent_row(i) for i in items or [] if isinstance(i, dict)
                            and i.get("path") and not i.get("playing")]
             self.changed.emit()
         self._backend.history(got)
+
+    def someone_else(self):
+        """Another person sits here now: it's their list."""
+        self._items = []
+        self.changed.emit()
+        self.load()
 
     @Slot(str)
     def forget(self, path):

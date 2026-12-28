@@ -8,9 +8,10 @@ from PySide6.QtWidgets import QApplication, QDialog, QMainWindow, QListWidget, Q
 from vizgui.ui import mainwindow as module
 
 
-def whose(connected):
-    """Who it's for: said here, but by the connection to a server."""
-    return {} if connected else {"who": "main"}
+def whose(connected, saved=True):
+    """Who it's for: said here, but by the connection to a server, which
+    knows best where they are with it (``saved``)."""
+    return {"saved": saved} if connected else {"who": "main"}
 
 
 @pytest.fixture
@@ -22,6 +23,7 @@ def window(monkeypatch):
     win.engine = Mock()
     win.engine._cast_observer.return_value = False
     win.engine._now_path = ""
+    win.engine.saved_place = lambda path, who: 0 if entries[0].get("finished") else 42
     win.remote_controller = Mock()
     win._status = Mock()
     entries = [{"path": "/media/movie.mp4", "title": "Movie", "pos": 42, "dur": 100}]
@@ -97,7 +99,7 @@ def test_finished_item_replays_from_start(window, connected):
     listing.setCurrentRow(0)
     button(dialog, "Play / Resume").click()
     owner = win.remote_controller if connected else win.engine
-    owner.cast.assert_called_once_with("/media/movie.mp4", 0, **whose(connected))
+    owner.cast.assert_called_once_with("/media/movie.mp4", 0, **whose(connected, saved=False))
 
 
 @pytest.mark.parametrize("connected", [False, True])
@@ -161,7 +163,7 @@ def test_resume_prompt_waits_for_explicit_choice(window, monkeypatch, connected,
         owner.cast.assert_not_called()
     else:
         owner.cast.assert_called_once_with("/media/movie.mp4", 42 if answer == "Resume" else 0,
-                                           **whose(connected))
+                                           **whose(connected, saved=answer == "Resume"))
 
 
 @pytest.mark.parametrize("connected", [False, True])

@@ -8,6 +8,7 @@ import time
 
 from PySide6.QtCore import QObject, Signal, QTimer
 
+from .helpers import screen_id
 from .qtasync import run_async
 
 
@@ -127,6 +128,10 @@ class RemoteController(QObject):
         who = getattr(self.client, "profile", None)      # who pressed: someone else may be
         if who:                                          # picked here before it's sent
             payload.setdefault("who", who)
+        for number, name in (("index", "screen"), ("move_from", "from_screen")):
+            said = screen_id(self.snapshot, payload.get(number))
+            if said and kind in ("target", "cast", "take"):      # its list may have changed since
+                payload.setdefault(name, said)
 
         def send():
             # A queued worker may start after a disconnect or window close.

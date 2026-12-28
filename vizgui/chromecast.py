@@ -24,6 +24,22 @@ def remember_discovered(devices, clock=time.monotonic):
             _discovered[dev["addr"]] = (dict(dev), now)
 
 
+def same_tv(a, b):
+    """The same Cast device, whatever its address is by now."""
+    def number(device):
+        return str(device.get("uuid") or "").replace("-", "").lower()
+    return bool(number(a)) and number(a) == number(b)
+
+
+def moved_to(target, device):
+    """``target`` as it is at the address ``device`` was found at: its own
+    settings stay (whom it's for, its paired remote)."""
+    old, new = str(target.get("addr") or ""), device["addr"]
+    out = {k: new + v[len(old):] if old and isinstance(v, str) and (v == old or v.startswith(old + ":"))
+           else v for k, v in target.items()}
+    return {**out, "addr": new, "cast_port": device.get("cast_port") or out.get("cast_port") or "8009"}
+
+
 def discovered(addr, clock=time.monotonic):
     """The device a recent scan found at ``addr``, or None."""
     with _discovered_lock:

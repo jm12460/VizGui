@@ -41,11 +41,23 @@ deferred if they are not worth pursuing.
   86067, 86488 (Windows app: VLC plays on after Stop), 86470 (a place
   goes back to the start), 88008, 88047, 88054, 89034, and with a private screen 88526
   (nothing saved yet after 50 seconds on a TV that nobody has picked anymore).
+  89760 (a place goes back from the end), and with a
+  private screen 89360, 89379 and 89556 (a place goes back), all four the same
+  before the fixes for two people at once.
 - **A place that couldn't be sent is lost** — Open (2026-12-28, evenings 87084
   and 89234 with a private screen). A computer that plays in its own VLC and loses its
   connection until after the video ended never tells the server where it got to:
   up to then is saved, the rest isn't. It could send the last one again once
   it's connected.
+- **The same TV as Cast and as AirPlay counts as two screens** — Open
+  (2026-12-28). Two people can each start something on it, and the second one
+  replaces the first without being asked.
+- **A TV that someone left** — As meant (2026-12-28). It plays on, and VizGui
+  keeps saving their place there. If someone uses the TV's own remote to go on
+  with it, that counts for whoever started it.
+- **Whoever picks a name on a device for anyone sees that person's history** —
+  As meant (2026-12-28): that's what "Anyone" is. Pair a device for someone to
+  keep theirs apart.
 - **Subtitles "Off" doesn't stick in the server's own VLC** — Open (found
   2026-12-27 while adding the choice to "VLC on this PC"). VLC shows a video's
   default subtitles by itself, and VizGui's Off then changes nothing: it

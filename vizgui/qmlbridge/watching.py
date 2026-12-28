@@ -2,7 +2,7 @@
 and the question when someone else is watching where you pressed Play."""
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-from ..helpers import fmt_time
+from ..helpers import fmt_time, screen_id
 from ..history import FIRST
 
 
@@ -70,7 +70,8 @@ class InUseModel(QObject):
         screen = {} if nowhere else result.get("screen")
         if ((nowhere or result.get("reason") == "in_use") and isinstance(screen, dict)
                 and result.get("path")):
-            self._asked = {"screen": screen, "nowhere": nowhere, "play": {
+            self._asked = {"screen": screen, "nowhere": nowhere,
+                           "name": screen_id(self._status, screen.get("i")), "play": {
                 "path": result["path"], "resume": int(result.get("resume") or 0),
                 **({"saved": True} if result.get("saved") is True else {}),
                 **({"move_from": result["move_from"]} if result.get("move_from") is not None else {})}}
@@ -123,18 +124,18 @@ class InUseModel(QObject):
                            and not self._asked["screen"].get("protected"), notify=changed)
 
     def _play(self, index, **how):
+        """There, in one go: another of their devices may pick a screen, or
+        this one be refused, in between."""
         asked, self._asked = self._asked, None
         self.changed.emit()
-        if asked is None:
-            return
-        if self._status.get("target_index") != index:
-            self._backend.command("target", index=index)
-        self._backend.command("cast", **asked["play"], **how)
+        if asked is not None:
+            self._backend.command("cast", index=index, **asked["play"], **how)
 
     @Slot()
     def takeOver(self):
         if self.canTakeOver:
-            self._play(self._asked["screen"].get("i"), take_over=True)
+            name = {"screen": self._asked["name"]} if self._asked["name"] else {}
+            self._play(self._asked["screen"].get("i"), take_over=True, **name)
 
     @Slot(int)
     def playOn(self, index):

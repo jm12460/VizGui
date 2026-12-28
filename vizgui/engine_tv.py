@@ -28,6 +28,10 @@ class TvRemote:
         return next((i for i, t in enumerate(config.CFG.get("targets", [])) if t.get("type") == "cast"
                      and self.tv.get("addr") and t.get("addr") == self.tv["addr"]), None)
 
+    def _remote(self, who):
+        """The engine whose TV's remote ``who`` has (a server has several)."""
+        return self
+
     def _tv_remote(self):
         """The paired remote of a TV that isn't a Vizio, or None."""
         return tvremote.for_target(self.tv)

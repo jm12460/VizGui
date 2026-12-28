@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from vizgui import access, config, devices, profiles, webremote
+from vizgui.screens import ScreenEngine
 from test_screens import BED, DEN, Server, episodes, place  # noqa: F401 - episodes is a fixture
 
 VLC = {"type": "vlc", "name": "Study PC"}
@@ -172,13 +173,14 @@ def test_continue_here_doesnt_take_it_from_there(anns_vlc, episodes):  # noqa: F
     assert ("Den TV", "start", "Show S01E01.mkv", 10) in home.s.said      # not from its 5:00
 
 
-def test_a_computer_doesnt_take_it_from_there_either(anns_vlc, episodes):  # noqa: F811
+def test_a_computer_doesnt_take_it_from_there_either(anns_vlc, episodes, monkeypatch):  # noqa: F811
     """"Continue here" into that computer's own VLC: server.py, on this home."""
     from vizgui import server
     home, controller = anns_vlc, server.HeadlessController.__new__(server.HeadlessController)
     controller.call, controller.screens = lambda fn: fn(), home.s.screens
     ask, taken = {"path": episodes[0], "sure": False, "locked": False}, []
-    controller._take = lambda payload: taken.append(payload["index"]) or {"ok": True, "pos": 300}
+    monkeypatch.setattr(ScreenEngine, "take_left", lambda self, p, reply: (
+        taken.append(p["index"]), reply({"ok": True, "pos": 300})))
     for more in ({"who": "main", "index": 2}, {"who": "main", "index": 2.0}, {"who": "main", "index": "2"},
                  {"who": "b0b", "index": 2, "sure": True}, {"who": "main"}):
         assert controller.web_dispatch("take", {**ask, **more}) == {"ok": True} and taken == [], more

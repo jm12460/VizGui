@@ -15,6 +15,7 @@ from copy import deepcopy
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from .. import access, tvremote
+from ..chromecast import moved_to, same_tv
 from ..helpers import discovery_plan
 from ..qtasync import run_async
 from ..setupflows import airplay as airplay_flow
@@ -134,8 +135,8 @@ class SetupModel(QObject):
                 self._say("The server's settings aren't loaded yet")
                 return
             server, revision, _, server_vlc = self._server
-            self._server = (server, revision, key, server_vlc)
-            self._commit(self._targets, "Saved the TMDB key. Posters fill in as the library rescans.")
+            self._commit(self._targets, "Saved the TMDB key. Posters fill in as the library rescans.",
+                         server=(server, revision, key, server_vlc))
             return
         from .. import artwork, config, devices
         from ..config import save_config
@@ -207,6 +208,13 @@ class SetupModel(QObject):
                     log.info("TVs: without the server's admin code they're shown, not changed here")
                 else:
                     log.warning("TVs: couldn't load the server's settings: %s", error)
+                    if self._loaded:
+                        # What was loaded before stays. The status's list says less
+                        # about each TV: saved, it would erase the rest. (If the
+                        # settings changed since, the server refuses to save them.)
+                        self._say(f"Couldn't load the server's settings: {error}")
+                        return
+                self._loaded, self._server = False, None
                 self._targets = self._status_targets()
                 self._say("To add or change this server's TVs, enter its admin code"
                           if self._admin_needed else f"Couldn't load the server's settings: {error}")
@@ -235,7 +243,16 @@ class SetupModel(QObject):
                         "only_listed": True})      # (whether its remote is paired isn't said)
         return out
 
+    def _changed_elsewhere(self):
+        """Standalone: whether a phone added a TV, say, since they were read."""
+        from .. import config
+        return (self._backend.mode != "connected" and self._loaded
+                and (config.CFG.get("targets", []), config.CFG.get("sources", []))
+                != (self._targets, self._sources))
+
     def _people_changed(self, status):
+        if self._changed_elsewhere():
+            self.load()
         everybody = [p["id"] for p in people_rows(status, None)]
         if everybody != self._everybody:
             self._everybody = everybody
@@ -306,10 +323,14 @@ class SetupModel(QObject):
                 return {"ok": False, "error": str(exc) or "Server setup is unavailable"}
         self._run(work, callback)
 
-    def _commit(self, targets, done_text, sources=None, then=None):
+    def _commit(self, targets, done_text, sources=None, then=None, server=None):
         """Save ``targets`` (and, standalone, ``sources``); keep them only
         once saved, so a failed save leaves the lists as they were.
-        ``then()``: after it saved."""
+        ``then()``: after it saved. ``server``: its other settings, changed."""
+        if self._changed_elsewhere():
+            self.load()
+            self._say("Your TVs or folders were changed meanwhile, so nothing was saved. Try again")
+            return
         if self._backend.mode != "connected":
             from .. import config
             from ..config import save_config
@@ -337,7 +358,7 @@ class SetupModel(QObject):
             log.warning("TVs: not saved, the server's settings aren't loaded")
             self._say("The server's settings aren't loaded yet")
             return
-        server, revision, tmdb_key, server_vlc = self._server
+        server, revision, tmdb_key, server_vlc = server or self._server
         self._busy = True
         self._say("Saving to the server…")
 
@@ -373,6 +394,14 @@ class SetupModel(QObject):
         discover = self._discover
         if discover is None:
             from ..chromecast import discover
+        scan_there = getattr(getattr(getattr(self._backend, "controller", None), "client", None), "scan", None)
+        if self.readOnly and callable(scan_there) and any(t.get("hidden") for t in self._targets):
+            # Some of the server's screens are only for others. It knows which.
+            look = discover
+
+            def discover():
+                found = scan_there()
+                return found if isinstance(found, dict) and found.get("ok") is True else look()
 
         def done(scan):
             self._scanning = False
@@ -419,6 +448,18 @@ class SetupModel(QObject):
         addr = target["addr"]
         if any(t.get("type") == "cast" and t.get("addr") == addr for t in self._targets):
             self._say(f"{target['name']} is already in your TVs")
+            return
+        known = next((n for n, t in enumerate(self._targets)
+                      if t.get("type") == "cast" and same_tv(t, target)), None)
+        if known is not None:                # the router gave it a new address
+            targets = deepcopy(self._targets)
+            targets[known] = moved_to(targets[known], target)
+
+            def moved():
+                self._found = [dict(d, added=True) if d.get("addr") == addr else d for d in self._found]
+                self.changed.emit()
+            self._commit(targets, f"{targets[known].get('name') or 'The TV'} is at a new address: saved it",
+                         then=moved)
             return
 
         def added():

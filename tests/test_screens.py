@@ -869,7 +869,7 @@ def test_the_tv_remote_stays_the_last_tvs_while_vlc_plays(episodes):
     config.CFG["targets"] = [DEN, dict(BED, smartcast_host="192.0.2.2"), VLC]
     s = Server()
     s.do("target", index=2)
-    assert not s.screens.of().has_tv_keys()
+    assert not s.status()["tv_keys"]
     s.do("target", index=1)
     s.do("target", index=2)
-    assert s.screens.of().has_tv_keys() and s.screens.of().tv["name"] == "Bedroom TV"
+    assert s.status()["tv_keys"] and s.status()["tv_index"] == 1

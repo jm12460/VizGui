@@ -470,6 +470,9 @@ async function api(p,o,ms){o=o||{};o.headers=Object.assign({'X-Viz-Token':TOKEN}
    episode starts on the screen picked before. One that had to wait too long
    isn't sent at all, rather than arriving when nobody expects it any more. */
 let lastCmd=Promise.resolve();const CMD_LATE_MS=4000;
+/* What the server knows a screen by, besides its number: the list may have
+   changed since this page read it. */
+function screenId(i){const t=(LAST.targets||[]).find(t=>t.i===i);return t&&t.type?t.type+' '+(t.addr||''):'';}
 function cmd(b,quiet){const asked=Date.now(),who=WHO,       // who pressed: someone else may be picked before it's sent
  d=lastCmd.then(()=>sendCmd(b,quiet,asked,who));
  lastCmd=d.catch(()=>{});return d;}
@@ -512,7 +515,8 @@ async function pairWith(pin){const msg=$('pinmsg'),btn=$('pairbtn');pin=String(p
   ((d.used||d.whose)&&d.error)||(r.status>=500?"VizGui couldn't pair right now. Try again in a moment.":'Wrong PIN. Check \u2699 Settings \u2192 Server and phone \u2192 Pair a phone in VizGui and try again.');}
 function key(c){cmd({kind:'key',cmd:c});}
 function tr(a){cmd({kind:'transport',action:a});}
-function setTarget(i){cmd({kind:'target',index:+i});}
+function on(i,id){id=id||screenId(i);return id?{index:i,screen:id}:{index:i};}
+function setTarget(i){cmd(Object.assign({kind:'target'},on(+i)));}
 function tab(n){for(const v of ['remote','browse','library']){$('v-'+v).classList.toggle('on',v===n);$('t-'+v).classList.toggle('on',v===n);
   if(v===n)$('t-'+v).setAttribute('aria-current','page');else $('t-'+v).removeAttribute('aria-current');}if(n==='browse')loadSources();if(n==='library')loadLibrary(false);}
 function fmt(s){s=Math.max(0,s|0);let h=s/3600|0,m=(s%3600)/60|0,x=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0');}
@@ -586,7 +590,7 @@ function syncHandoff(d){
   return;}
  const it=n.path?n:starting?r:{}, mine=!n.who||(PEOPLE||[]).length<2||n.who===WHO;
  if(!free&&!mine)playedOn=null;                            // someone else's isn't offered
- else if(!free&&it.path&&i>=0)playedOn={index:i,path:it.path,name:it.name||it.title||'it',pos:it.pos|0,at,
+ else if(!free&&it.path&&i>=0)playedOn={index:i,screen:screen(i).type?screen(i).type+' '+(screen(i).addr||''):'',path:it.path,name:it.name||it.title||'it',pos:it.pos|0,at,
   loading:starting,running:n.state!=='PAUSED'||starting,type:screen(i).type,on:screen(i).name||'the other screen'};
 }
 /* ---- several people, several screens ----
@@ -610,9 +614,10 @@ function syncScreens(d){LAST=d;const many=(PEOPLE||[]).length>1,on=(d.screens||[
   $('taken-detail').textContent='Your place in '+(t.name||t.title||'it')+' is saved at '+fmt(t.pos|0)+'.'+(here?'':' Pick another screen to go on there.');
   $('taken-here').style.display=here?'':'none';}}
 function takenHere(){const t=LAST.taken;if(!t)return;takenSeen=t.id;$('taken').classList.remove('on');
- setTimeout(poll,400);cmd({kind:'cast',path:t.path,resume:t.pos|0});}
+ setTimeout(poll,400);cmd({kind:'cast',path:t.path,resume:t.pos|0,saved:true});}
 function takenOk(){takenSeen=(LAST.taken||{}).id;$('taken').classList.remove('on');cmd({kind:'taken_ok'});}
-function showInUse(d){const s=d.screen||{};inUse={i:s.i,play:{kind:'cast',path:d.path,resume:d.resume|0}};
+function showInUse(d){const s=d.screen||{};inUse={i:s.i,id:screenId(s.i),play:{kind:'cast',path:d.path,resume:d.resume|0}};
+ if(d.saved===true)inUse.play.saved=true;
  if(d.move_from!==undefined&&d.move_from!==null)inUse.play.move_from=d.move_from;
  $('inuse-head').textContent=personName(s.who)+(s.left?' left something paused on ':' is watching on ')+screenName(s.i);
  $('inuse-text').textContent=[s.name||s.title||'',progressText(s)].filter(Boolean).join(' \u00b7 ')+'. '+
@@ -630,14 +635,13 @@ function otherScreens(){const on=i=>(LAST.screens||[]).find(s=>s.i===i&&s.path);
 function listScreens(){$('inuse-other').style.display='none';
  $('inuse-list').replaceChildren(...otherScreens().map(({t,s})=>{const b=document.createElement('button');b.appendChild(document.createTextNode(t.name));
   if(s){const n=document.createElement('small');n.textContent=watchingText(s);b.appendChild(n);}
-  b.addEventListener('click',()=>playInstead(t.i,{}));return b;}));}
+  b.addEventListener('click',()=>playInstead(on(t.i)));return b;}));}
 function closeInUse(){inUse=null;$('inuse').classList.remove('on');}
-function takeOver(){if(inUse)playInstead(inUse.i,{take_over:true});}
-async function playInstead(i,how){const b=Object.assign({},inUse.play,how);closeInUse();
- if(LAST.target_index!==i&&!(await cmd({kind:'target',index:i})).ok)return;
- setTimeout(poll,400);cmd(b);}
+function takeOver(){if(inUse)playInstead(Object.assign({take_over:true},on(inUse.i,inUse.id)));}
+/* There, in one go: another of their phones may pick a screen in between. */
+function playInstead(how){const b=Object.assign({},inUse.play,how);closeInUse();setTimeout(poll,400);cmd(b);}
 async function continueHere(){const o=offer;if(!o)return;showOffer(null);
- const b={kind:'cast',path:o.path,resume:o.pos};if(o.from!==undefined)b.move_from=o.from;
+ const b={kind:'cast',path:o.path,resume:o.pos};if(o.from!==undefined){b.move_from=o.from;if((o.played||{}).screen)b.from_screen=o.played.screen;}
  setTimeout(poll,400);const d=await cmd(b);
  if(d.__net&&!offer)showOffer(o);                          // not sent: it can be tried again
 }
@@ -662,7 +666,7 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  if(d.__net){fails++;if(fails>=LOST_AFTER&&!lost)setLost(true,/restart/i.test(d.error)?'VizGui is restarting. Reconnecting\u2026':NET_MSG);return;}
  fails=0;if(lost){setLost(false);toast('Reconnected to VizGui.');}
  syncRecovery(d);if(!d.ok)return;
- ownDevice(d);syncPeople(d);syncScreens(d);
+ ownDevice(d);syncPeople(d);syncScreens(d);follow(d);
  const who=t=>{const s=(d.screens||[]).find(s=>s.i===t.i&&s.path);return s&&(PEOPLE||[]).length>1&&s.who!==WHO?' \u00b7 '+personName(s.who)+' is watching':'';};
  const tsel=$('target'),open=d.targets.filter(t=>!t.hidden),none=d.target_index<0,names=open.map(t=>t.name+(t.selectable===false&&t.note?' ('+t.note+')':who(t))),ts=JSON.stringify([open,names,none]);
  if(ts!==lastTargets){lastTargets=ts;tsel.replaceChildren(...(none?[opt(-1,open.length?'Pick a screen':'No screens for you yet',true)]:[]),...open.map((t,n)=>opt(t.i,names[n],t.selectable===false)));}
@@ -755,9 +759,9 @@ function dot(p){const s=document.createElement('span');s.className='dot';s.style
  s.setAttribute('aria-hidden','true');s.textContent=([...String(p.name||'?').trim()][0]||'?').toUpperCase();return s;}
 /* A phone that was paired for someone is always theirs (access.py): nobody else
    can be picked on it, or changed from it. */
-let OWNED=false,WASOWNED=false;try{WASOWNED=localStorage.getItem('vizowned')==='1';}catch(e){}
+let OWNED=false,MAYREMOVE=true,WASOWNED=false;try{WASOWNED=localStorage.getItem('vizowned')==='1';}catch(e){}
 /* The server says whose this phone is. For anyone again: it asks who's there. */
-function ownDevice(d){const id=(d.device||{}).who||'';if(OWNED!==!!id){OWNED=!!id;$('who').replaceChildren();if($('settings').classList.contains('on'))setTimeout(renderPeople);}
+function ownDevice(d){const id=(d.device||{}).who||'';MAYREMOVE=(d.device||{}).sure!==false;if(OWNED!==!!id){OWNED=!!id;$('who').replaceChildren();if($('settings').classList.contains('on'))setTimeout(renderPeople);}
  if(id&&id!==WHO){PEOPLE=Array.isArray(d.profiles)?d.profiles:null;pickWho(id);}
  if(d.device&&WASOWNED!==!!id){WASOWNED=!!id;try{localStorage.setItem('vizowned',id?'1':'');}catch(e){}if(!id)setWho('');}}
 function setWho(id){WHO=id;try{localStorage.setItem('vizwho',id);}catch(e){}}
@@ -774,7 +778,8 @@ function openWho(){$('wholist').replaceChildren(...(PEOPLE||[]).map(p=>{const b=
  b.appendChild(dot(p));b.appendChild(document.createTextNode(p.name));b.addEventListener('click',()=>pickWho(p.id));return b;}));
  $('whobox').classList.add('on');}
 function pickWho(id){const other=id!==WHO;setWho(id);$('whobox').classList.remove('on');$('who').replaceChildren();syncPeople({profiles:PEOPLE});
- if(!other)return;closeDetail();LIB=null;
+ if(!other)return;closeDetail();LIB=null;libSeq++;recentSeq++;playSeq++;      // (answers that are still out, too)
+ renderLibrary();$('clist').replaceChildren();$('cclear').style.display='none';$('pmsg').replaceChildren();
  showOffer(null);playedOn=offeredTo=null;closeInUse();$('taken').classList.remove('on');poll();     // those were the last one's
  if($('v-library').classList.contains('on'))loadLibrary(false);if($('continue').classList.contains('on'))loadContinue();}
 function field(label,value){const i=document.createElement('input');i.type='text';i.maxLength=24;i.placeholder=label;i.value=value||'';
@@ -805,7 +810,8 @@ function editPerson(p){let color=p.color;const name=field('Name',p.name);
  small.textContent="While they're watching, or paused for up to 30 minutes, others can only pick another screen.";
  const acts=box('pact',act('Cancel',()=>renderPeople()),act('Save',async()=>{if(await changePeople({kind:'profile_edit',id:p.id,name:name.value,color,no_takeover:keep.checked}))renderPeople();},true));
  const all=box('pedit',name,cols,label,acts);
- if(p.id!=='main'&&!OWNED){const rm=act('Remove '+p.name,()=>{all.replaceChildren(note('Remove '+p.name+" and everything they've watched? Phones and computers paired for them are signed out. This can't be undone."),
+ if(p.id!=='main'&&!OWNED&&!MAYREMOVE)all.appendChild(note('People are removed in VizGui\'s Settings, on the computer it runs on.'));
+ if(p.id!=='main'&&!OWNED&&MAYREMOVE){const rm=act('Remove '+p.name,()=>{all.replaceChildren(note('Remove '+p.name+" and everything they've watched? Phones and computers paired for them are signed out. This can't be undone."),
    box('pact',act('Keep',()=>renderPeople()),act('Remove',async()=>{if(await changePeople({kind:'profile_remove',id:p.id}))renderPeople();},true)));});
   rm.style.cssText='width:100%;padding:12px;margin-top:8px';all.appendChild(rm);}
  return all;}
@@ -942,9 +948,9 @@ async function playFile(path,name){const seq=++playSeq,d=await api('/api/history
  if(it)return offerResume(path,it.pos,name);
  if(onPhone())return playHere(path,0,name);
  toast('Starting '+name+' on '+targetName());return castTo(path,0,name);}
-function offerResume(path,pos,name){detailSeq++;const d=$('dbody'),t=document.createElement('h2');t.textContent=name;
+function offerResume(path,pos,name){OPEN=null;detailSeq++;const d=$('dbody'),t=document.createElement('h2');t.textContent=name;
  const a=document.createElement('div');a.className='dact';
- a.appendChild(actBtn('Resume '+fmt(pos),'ac',()=>playItem(path,pos,name)));
+ a.appendChild(actBtn('Resume '+fmt(pos),'ac',()=>goOn(path,pos,name)));
  a.appendChild(actBtn('Start over','',()=>playItem(path,0,name)));
  d.replaceChildren(t,screenNote(),a);$('detail').classList.add('on');$('detail').scrollTop=0;}
 const PHONE_FILES=['mp4','m4v','mov'];
@@ -973,7 +979,17 @@ async function playHere(path,resume,name,saved){const seq=++playSeq,m=$('pmsg'),
  v.onerror=()=>{if(seq===playSeq)notHere("This phone can't play "+name+'.',path,resume,name,saved);};
  v.src=d.url;v.load();$('phoneplayer').hidden=false;
  m.textContent=(resume?'Going to '+fmt(resume)+' in '+name+'. ':name+' is ready. ')+'Press play above, then choose AirPlay.';}
-function closeDetail(){detailSeq++;$('detail').classList.remove('on');}
+/* Something started, stopped or went on to the next: the lists and the open
+   show or movie say where they are with it now. Where they are on the page stays. */
+let PLAYS=null,OPEN=null,followT=null;
+function follow(d){const n=d.now||{},plays=JSON.stringify([n.state?n.path:null,(d.screens||[]).map(s=>[s.i,s.who,s.path])]),first=PLAYS===null;
+ if(plays===PLAYS)return;PLAYS=plays;if(first)return;clearTimeout(followT);followT=setTimeout(catchUp,1500);}
+async function catchUp(){if(!LIB||!$('v-library').classList.contains('on')||document.hidden)return;
+ const o=OPEN,seq=detailSeq;await loadLibrary(false);
+ if(!o||seq!==detailSeq||!$('detail').classList.contains('on'))return;
+ const at=$('detail').scrollTop;if(o.show)return openShow(o.show,true);
+ const m=((LIB||{}).movies||[]).find(m=>m.key===o.movie);if(m){openMovie(m);$('detail').scrollTop=at;}}
+function closeDetail(){OPEN=null;detailSeq++;$('detail').classList.remove('on');}
 function detailHead(it,meta,overview){const h=document.createElement('div');h.className='dhead';h.appendChild(posterBox(it,0,''));
  const r=document.createElement('div');const t=document.createElement('h2');t.textContent=it.title;r.appendChild(t);
  const m=document.createElement('div');m.className='dmeta';m.textContent=meta;r.appendChild(m);h.appendChild(r);
@@ -981,15 +997,17 @@ function detailHead(it,meta,overview){const h=document.createElement('div');h.cl
  if(overview){const o=document.createElement('div');o.className='dover';o.textContent=overview;o.onclick=()=>o.classList.toggle('open');f.appendChild(o);}
  return f;}
 function actBtn(label,cls,fn){const b=document.createElement('button');b.textContent=label;if(cls)b.className=cls;b.addEventListener('click',fn);return b;}
-function openMovie(m){detailSeq++;const d=$('dbody');d.replaceChildren(detailHead(m,[m.year,srcName(m.src),m.finished?'Watched':(m.pos?'Stopped at '+fmt(m.pos):'')].filter(Boolean).join(' · '),''));
+function openMovie(m){OPEN={movie:m.key};detailSeq++;const d=$('dbody');d.replaceChildren(detailHead(m,[m.year,srcName(m.src),m.finished?'Watched':(m.pos?'Stopped at '+fmt(m.pos):'')].filter(Boolean).join(' · '),''));
  const a=document.createElement('div');a.className='dact';
  if(m.pos&&!m.finished){a.appendChild(actBtn('Resume '+fmt(m.pos),'ac',()=>goOn(m.path,m.pos,m.title)));a.appendChild(actBtn('Start over','',()=>playItem(m.path,0,m.title)));}
  else a.appendChild(actBtn('Play','ac',()=>goOn(m.path,0,m.title)));
  d.appendChild(screenNote());d.appendChild(a);$('detail').classList.add('on');$('detail').scrollTop=0;}
-let SHOW=null;
-async function openShow(key){const seq=++detailSeq;const d=$('dbody');d.replaceChildren(msgDiv('Loading…'));$('detail').classList.add('on');$('detail').scrollTop=0;
+let SHOW=null,SEASON=0;
+async function openShow(key,again){const seq=++detailSeq;const d=$('dbody');OPEN={show:key};
+ if(!again){d.replaceChildren(msgDiv('Loading…'));$('detail').classList.add('on');$('detail').scrollTop=0;}
  const s=await api('/api/library/show?key='+encodeURIComponent(key));
- if(seq!==detailSeq)return;                         // closed, or another title opened since
+ if(seq!==detailSeq||(again&&!s.ok))return;         // closed, or another title opened since
+ const at=$('detail').scrollTop,season=again&&SHOW&&SHOW.seasons[SEASON]?SHOW.seasons[SEASON].season:null;
  if(!s.ok){d.replaceChildren(msgDiv(s.error||'Could not load show.'));return;}
  SHOW=s;const meta=[s.year,s.seasons.length+(s.seasons.length===1?' season':' seasons'),s.source||srcName(s.src),s.watched+'/'+s.total+' watched'].filter(Boolean).join(' · ');
  d.replaceChildren(detailHead({key:s.key,title:s.title},meta,s.overview));
@@ -1000,11 +1018,11 @@ async function openShow(key){const seq=++detailSeq;const d=$('dbody');d.replaceC
  d.appendChild(screenNote());d.appendChild(a);
  const chips=document.createElement('div');chips.id='seasons';d.appendChild(chips);
  const list=document.createElement('div');list.id='eplist';d.appendChild(list);
- const nextSeason=n?s.seasons.findIndex(x=>x.season===n.season):0;
+ const nextSeason=again?s.seasons.findIndex(x=>x.season===season):n?s.seasons.findIndex(x=>x.season===n.season):0;
  s.seasons.forEach((se,i)=>{const b=document.createElement('button');b.textContent=se.label+(se.watched===se.total?' ✓':'');
   b.addEventListener('click',()=>showSeason(i));chips.appendChild(b);});
- showSeason(Math.max(0,nextSeason));}
-function showSeason(i){const s=SHOW;if(!s)return;const chips=$('seasons').children;
+ showSeason(Math.max(0,nextSeason));if(again)$('detail').scrollTop=at;}
+function showSeason(i){const s=SHOW;if(!s)return;SEASON=i;const chips=$('seasons').children;
  for(let j=0;j<chips.length;j++)chips[j].classList.toggle('on',j===i);
  const list=$('eplist');list.replaceChildren();if(chips[i])chips[i].scrollIntoView({inline:'center',block:'nearest'});
  for(const e of s.seasons[i].episodes){const b=document.createElement('button');b.className='ep'+(s.next&&s.next.path===e.path?' next':'');

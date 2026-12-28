@@ -72,9 +72,11 @@ def target_for(device, credentials, mode="auto"):
 
 def with_target(targets, target):
     """``targets`` with ``target`` added, replacing an earlier pairing of
-    the same TV."""
-    return [t for t in targets if not (t.get("type") == "airplay"
-                                       and t.get("identifier") == target["identifier"])] + [target]
+    the same TV (which stays for whom it was)."""
+    before = [t for t in targets if t.get("type") == "airplay"
+              and t.get("identifier") == target["identifier"]]
+    kept = {"people": t["people"] for t in before if "people" in t}
+    return [t for t in targets if t not in before] + [{**kept, **target}]
 
 
 def default_calls():

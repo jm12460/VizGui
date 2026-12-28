@@ -278,7 +278,7 @@ class PhoneCommands:
         if found and (found["protected"] or p.get("take_over") is not True):
             log.info("play refused: someone else is watching on %s", screen)
             return {"ok": False, "reason": "in_use", "screen": found,
-                    **{k: p.get(k) for k in ("path", "resume", "move_from")},
+                    **{k: p.get(k) for k in ("path", "resume", "saved", "move_from")},
                     "error": f"{profiles.person(found['who'])['name']} "
                              + (f"left {found['name']} paused on" if found.get("left")
                                 else f"is watching {found['name']} on")
@@ -289,8 +289,19 @@ class PhoneCommands:
             if found and not found.get("left"):
                 log.info("taken over at %ss: %s", found["pos"], screen)
                 taken[found["who"]] = {"id": secrets.token_hex(8), "by": who, "on": screen,
-                                       **{k: found[k] for k in ("i", "path", "title", "name", "pos")}}
+                                       "screen": self.places.key,
+                                       **{k: found[k] for k in ("path", "title", "name", "pos")}}
         return answer
+
+    def _taken_from(self, who):
+        """What someone else took over from ``who``, and the number that screen
+        has by now (-1: it was removed)."""
+        taken = self._common.taken.get(who)
+        if not taken:
+            return None
+        i = next((n for n, t in enumerate(config.CFG.get("targets", []))
+                  if places.screen_key(places.screen_of(t)) == taken["screen"]), -1)
+        return {**{k: v for k, v in taken.items() if k != "screen"}, "i": i}
 
     def _play(self, who, p):
         path = p.get("path", "")
@@ -298,7 +309,7 @@ class PhoneCommands:
             log.warning("web cast refused (outside sources): %s", path)
             return {"ok": False, "error": "Media is unavailable or outside configured sources"}
         by, resume = self._starters(p, path), int(p.get("resume", 0) or 0)
-        resume = self._place_left(path, resume, p.get("move_from"))
+        resume = self._place_left(path, resume, p.get("move_from"), who)
         if self._move_here(path, resume, p.get("move_from"), by, who):
             return {"ok": True, "state": "accepted"}
         if self._cast_for(by, path, resume, who):
@@ -332,6 +343,7 @@ class PhoneCommands:
                                 "Controlled by the server"
                                 if self._server_has(target.get("type", "cast")) else ""),
                             "selectable": not why_not})
+        remote = self._remote(who)
         sources = [{"i": i, "name": s.get("name") or s.get("path", "?")}
                    for i, s in enumerate(config.CFG.get("sources", []))]
         capabilities = getattr(self.active, "capabilities", None)
@@ -357,18 +369,18 @@ class PhoneCommands:
                             and profiles.resolve(history.whose(self._interrupted_playback)) == who
                             and self._receiver_idle
                             and not self._casting and not self._cast_observer() else None),
-            "tv": self._tv_text if self.has_tv_keys() else "",
-            "tv_keys": self.has_tv_keys(),
-            "tv_index": self.tv_index() if self.has_tv_keys() else None,
-            "tv_problem": self._tv_text.startswith("TV: ") and self.has_tv_keys(),
+            "tv": remote._tv_text if remote.has_tv_keys() else "",
+            "tv_keys": remote.has_tv_keys(),
+            "tv_index": remote.tv_index() if remote.has_tv_keys() else None,
+            "tv_problem": remote._tv_text.startswith("TV: ") and remote.has_tv_keys(),
             "remote_playing": self.remote_playing(),
             "screens": self.screens_playing(),
             "still_playing": self._still_playing,
             "handoff": self.handoff(who),
-            "taken": self._common.taken.get(who),
+            "taken": self._taken_from(who),
             "started_by": list(self._started_by),
             "tvs_at": self.server_label() if self.playback_role == "observer" else "",
-            "volume": self.has_tv_keys() or self.volume_via_target(),
+            "volume": remote.has_tv_keys() or self.volume_via_target(),
             "volume_here": self.volume_via_target(),         # (without the TV's remote)
             # source_dur: the file's own length. A live (converted) stream's
             # receiver reports only what it has buffered as "dur".
@@ -393,6 +405,7 @@ class PhoneCommands:
         if not addr:
             return
         targets = config.CFG.setdefault("targets", [])
+        previous = list(targets)
         if not any(t.get("type") == "cast" and t.get("addr") == addr for t in targets):
             # Only a device this server's own recent scan found; its address,
             # port and id come from the scan, not from the phone.
@@ -405,17 +418,27 @@ class PhoneCommands:
                       "addr": found["addr"], "cast_port": found.get("cast_port") or "8009"}
             if isinstance(found.get("uuid"), str) and found["uuid"]:
                 target["uuid"] = found["uuid"]
-            targets.append(target)
+            known = next((i for i, t in enumerate(targets)
+                          if t.get("type") == "cast" and chromecast.same_tv(t, target)), None)
+            if known is None:
+                targets.append(target)
+            else:                        # the router gave it a new address
+                log.info("%s is at a new address", targets[known].get("name"))
+                targets[known] = chromecast.moved_to(targets[known], target)
             try:
                 save_config(config.CFG)
             except Exception as e:
                 log.warning("save after web add-cast failed: %s", e)
+            self._targets_changed(previous)
         for i, t in enumerate(config.CFG.get("targets", [])):
             if t.get("type") == "cast" and t.get("addr") == addr:
                 self.pick(i, who)
                 break
         self._status(f"Added {dev.get('name') or addr}")
         self._changed()                  # target list grew -> view rebuilds the picker
+
+    def _targets_changed(self, previous):
+        """A TV was added, or is at a new address."""
 
     def _remote_player(self, kind, p):
         """For a desktop playing a stream from this server in its own VLC
@@ -429,6 +452,13 @@ class PhoneCommands:
         if kind == "progress":
             if self.playback_role == "observer":
                 return {"ok": False, "error": "This VizGui doesn't keep the history"}
+            if p.get("other") is True:
+                # Started for someone else, before this computer was given to
+                # its owner of now: it's in neither one's history.
+                report = self._remote_plays.get(self._remote_player_key(p, path))
+                if report is not None:
+                    report.update(at=time.monotonic(), playing=bool(p.get("playing")))
+                return {"ok": True, "stale": True}
             title = str(p.get("title") or "")[:200]
             try:
                 pos, dur = max(0, int(p.get("pos") or 0)), max(0, int(p.get("dur") or 0))
@@ -483,8 +513,36 @@ class PhoneCommands:
         return {"ok": True}
 
     # What isn't about the screen that's picked.
-    ANY_SCREEN = ("progress", "neighbor", "arrive", "forget", "clear", "addcast", "autonext",
-                  "taken_ok")
+    ANY_SCREEN = ("progress", "neighbor", "arrive", "forget", "clear", "autonext", "taken_ok")
+
+    def _stops_when_left(self):
+        """Picking another screen would stop or pause what plays here."""
+        return bool(self._now_path) and self.target != "cast" or self._is_starting()
+
+    def _kept_here(self, who, sure):
+        """A refusal to pick another screen, when that would pause what plays
+        on this one, and it isn't for whoever asks."""
+        if access.may_use(self.target_index, who, sure) or not self._stops_when_left():
+            return None
+        return {"ok": False, "error": "Something is playing on a screen that's only for some "
+                                      "people. Stop it there first"}
+
+    @staticmethod
+    def named(p):
+        """The list of screens may have changed since a page read it. Where a
+        command says which one it means (``screen``, ``from_screen``), its
+        number is looked up again. -> (the command, what's wrong or "")."""
+        targets = config.CFG.get("targets", [])
+        for number, name in (("index", "screen"), ("move_from", "from_screen")):
+            said, i = p.get(name), p.get(number)
+            if not isinstance(said, str) or not said or i is None:
+                continue
+            found = next((n for n, t in enumerate(targets)
+                          if places.screen_key(places.screen_of(t)) == said), None)
+            if found is None and number == "index":
+                return p, "That screen isn't there anymore"
+            p = {**p, number: found}
+        return p, ""
 
     def kept_from(self, kind, p):
         """A refusal when the screen isn't for whoever asks (access.py)."""
@@ -494,41 +552,44 @@ class PhoneCommands:
             if access.hides(tv, who, sure) or access.hides(
                     chromecast.discovered(tv["addr"]) or tv, who, sure):
                 return {"ok": False, "error": access.PRIVATE}
+            return self._kept_here(who, sure)
+        if kind == "profile_remove" and not sure:
+            # (With one person left, nothing would be kept from anyone.)
+            return {"ok": False, "error": "People are removed in VizGui's Settings, on the "
+                                          "computer it runs on"}
         if kind in self.ANY_SCREEN or kind.startswith("profile_"):
             return None
-        if kind == "target":
+        if kind == "target" or kind == "cast" and p.get("index") is not None:
             try:
                 index = int(p["index"])          # (read as web_do does)
             except (KeyError, TypeError, ValueError):
                 return {"ok": False, "error": "Unknown screen"}
             if not access.may_use(index, who, sure):
                 return {"ok": False, "error": access.PRIVATE}
+            return self._kept_here(who, sure) if index != self.target_index else None
         if kind == "take" and not access.may_use(p.get("index"), who, sure):
             return {"ok": False, "error": access.PRIVATE}
+        tv_index = self._remote(who).tv_index()
         if access.may_use(self.target_index, who, sure):
-            if (kind == "key" and not access.may_use(self.tv_index(), who, sure)
+            if (kind == "key" and not access.may_use(tv_index, who, sure)
                     and not (p.get("cmd") in self.VOLUME_KEYS and self.volume_via_target())):
                 return {"ok": False, "error": access.PRIVATE}
             return None
         if (kind == "key" and p.get("cmd") not in self.VOLUME_KEYS
-                and self.tv_index() is not None and access.may_use(self.tv_index(), who, sure)):
+                and tv_index is not None and access.may_use(tv_index, who, sure)):
             return None                      # the remote of a TV they do get to
-        if kind != "target":
-            nowhere = {"ok": False, "error": "Pick a screen first"}
-            if kind == "cast":                   # they're asked where, and it plays there
-                nowhere.update(reason="no_screen",
-                               **{k: p.get(k) for k in ("path", "resume", "saved", "move_from")})
-            return nowhere
-        if self._now_path or self._is_starting():        # picking another would pause it
-            return {"ok": False, "error": "Something is playing on a screen that's only for some "
-                                          "people. Stop it there first"}
-        return None
+        nowhere = {"ok": False, "error": "Pick a screen first"}
+        if kind == "cast":                   # they're asked where, and it plays there
+            nowhere.update(reason="no_screen",
+                           **{k: p.get(k) for k in ("path", "resume", "saved", "move_from")})
+        return nowhere
 
     def web_do(self, kind, p):
         """Apply a remote action on the GUI thread or headless owner queue.
         ``who`` asks; ``sure``: that's known, not just what the device says;
         ``locked``: it can't be anyone else (webremote.py sets both)."""
-        kept = self.kept_from(kind, p)
+        p, gone = self.named(p)
+        kept = {"ok": False, "error": gone} if gone else self.kept_from(kind, p)
         if kept:
             log.info("%s refused: %s", kind, kept["error"])
             return kept
@@ -554,7 +615,8 @@ class PhoneCommands:
         who = profiles.resolve(p.get("who"))
         try:
             if kind == "key":
-                self.send_key(p["cmd"])
+                own = p["cmd"] in self.VOLUME_KEYS and self.volume_via_target()
+                (self if own else self._remote(who)).send_key(p["cmd"])
             elif kind == "transport":
                 act = p.get("action")
                 if act == "next":
@@ -577,8 +639,9 @@ class PhoneCommands:
                     return refused
             elif kind == "autonext":
                 self.set_autonext(bool(p.get("on")))
-            elif kind == "cast":
-                return self._play_for(who, p)
+            elif kind == "cast":             # ``index``: there, whatever is picked by now
+                here = p.get("index") is None or int(p["index"]) == self.target_index
+                return (self if here else self.pick(int(p["index"]), who))._play_for(who, p)
             elif kind == "taken_ok":             # they've seen that it was taken over
                 self._common.taken.pop(who, None)
             elif kind == "forget":

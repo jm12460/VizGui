@@ -627,7 +627,8 @@ class MainWindow(QMainWindow):
             )
 
             if resume > 0:
-                self._offer_resume(path, resume, self.remote_controller.cast)
+                self._offer_resume(path, resume, lambda path, at: self.remote_controller.cast(
+                    path, at, saved=at > 0))
             else:
                 self.remote_controller.cast(path, 0)
 
@@ -682,7 +683,8 @@ class MainWindow(QMainWindow):
                 if entry:
                     dlg.accept()
                     self.remote_controller.cast(
-                        entry["path"], 0 if entry.get("finished") else int(entry.get("pos", 0)))
+                        entry["path"], 0 if entry.get("finished") else int(entry.get("pos", 0)),
+                        saved=not entry.get("finished"))
 
             def forget():
                 entry = selected()
@@ -1051,12 +1053,14 @@ class MainWindow(QMainWindow):
             self.library.refresh_progress()
 
     def _library_play(self, path, resume):
-        """Library already shows progress, so play without a resume prompt."""
+        """Library already shows progress, so play without a resume prompt:
+        from where they are with it by now (``resume`` is what the page said),
+        unless it's to start over (-1)."""
         if self.connected_mode:
-            self.remote_controller.cast(path, resume, saved=resume > 0)
+            self.remote_controller.cast(path, max(resume, 0), saved=resume >= 0)
         else:
             who = profiles.mine()
-            self.engine.cast(path, self.engine.saved_place(path, who) if resume else 0, who=who)
+            self.engine.cast(path, self.engine.saved_place(path, who) if resume >= 0 else 0, who=who)
         QTimer.singleShot(4000, self._refresh_library_progress)
 
     def _play(self, path):
@@ -1067,7 +1071,7 @@ class MainWindow(QMainWindow):
         resume = history.resume_pos(path, profiles.mine())
         if resume > 0:
             self._offer_resume(path, resume, lambda path, at: self.engine.cast(
-                path, at, who=profiles.mine()))
+                path, at and self.engine.saved_place(path, profiles.mine()), who=profiles.mine()))
         else:
             self.engine.cast(path, 0, who=profiles.mine())
 
@@ -1374,7 +1378,7 @@ class MainWindow(QMainWindow):
             if w:
                 d = w.data(Qt.UserRole)
                 dlg.accept()
-                self.engine.cast(d["path"], 0 if d.get("finished") else int(d.get("pos", 0)),
+                self.engine.cast(d["path"], self.engine.saved_place(d["path"], profiles.mine()),
                                  who=profiles.mine())
 
         def forget():

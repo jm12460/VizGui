@@ -90,6 +90,16 @@ def discovery_plan(scan, targets, button="Scan for Cast devices", add_hint=""):
                 "to add the one you want.")
 
 
+def screen_id(status, index):
+    """What a server knows the screen at ``index`` of its status by, besides
+    that number (places.screen_key), or ""."""
+    targets = (status or {}).get("targets") or []
+    target = targets[index] if type(index) is int and 0 <= index < len(targets) else None
+    if not isinstance(target, dict) or target.get("type") in (None, "", "local_vlc"):
+        return ""
+    return f"{target['type']} {target.get('addr') or ''}"
+
+
 def parse_status(line):
     """Parse a go-chromecast status line into {state, pos, dur, file}.
     Example: 'Default Media Receiver (PAUSED), [http://...media_file=/p/x.mp4&...],

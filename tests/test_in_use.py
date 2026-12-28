@@ -72,7 +72,7 @@ def test_the_window_asks_and_plays_on_another_screen(bobs):
     settle(100)
     made.in_use.playOn(2)
     settle(300)
-    assert made.backend.sent == [("target", {"index": 2}), ("cast", {"path": "/m/c.mkv", "resume": 90})]
+    assert made.backend.sent == [("cast", {"index": 2, "path": "/m/c.mkv", "resume": 90})]     # in one go
     assert not dialog.property("visible")
 
 
@@ -95,8 +95,7 @@ def test_without_a_screen_picked_the_window_asks_where_and_plays_there(bobs):
     assert made.backend.sent == [] and [o["name"] for o in made.in_use.others] == ["VLC on this PC", "Den TV"]
     made.in_use.playOn(2)
     settle(300)
-    assert made.backend.sent == [("target", {"index": 2}),
-                                 ("cast", {"path": "/m/c.mkv", "resume": 90, "saved": True})]
+    assert made.backend.sent == [("cast", {"index": 2, "path": "/m/c.mkv", "resume": 90, "saved": True})]
     assert not dialog.property("visible") and made.status.latest == {}
 
 
@@ -148,7 +147,8 @@ def test_the_window_takes_over(bobs):
     made.backend.refused.emit({**REFUSED, "move_from": 1})
     settle(100)
     root.findChild(QObject, "inUseTakeOver").clicked.emit()
-    assert made.backend.sent == [("cast", {"path": "/m/c.mkv", "resume": 90, "move_from": 1, "take_over": True})]
+    assert made.backend.sent == [
+        ("cast", {"index": 0, "path": "/m/c.mkv", "resume": 90, "move_from": 1, "take_over": True})]
 
 
 def test_the_window_offers_no_take_over_when_they_dont_want_it(bobs):
@@ -187,7 +187,7 @@ def test_the_window_goes_on_with_it_on_the_screen_thats_picked(ui):  # noqa: F81
     made.backend._set_status(status(target_index=1, taken={
         "id": "t1", "by": "b0b", "on": "Den TV", "i": 0, "path": "/m/a.mkv", "title": "a.mkv", "pos": 300}))
     made.notices.act("taken", "continue")
-    assert made.backend.sent[-1] == ("cast", {"path": "/m/a.mkv", "resume": 300})
+    assert made.backend.sent[-1] == ("cast", {"path": "/m/a.mkv", "resume": 300, "saved": True})
 
 
 def test_the_window_offers_only_ones_own_on_another_screen(bobs):
@@ -242,7 +242,7 @@ assert.ok(h.shown('inuse')); assert.equal(h.shown('toast'),false);
 assert.equal(h.$('inuse-head').textContent,'Ann is watching on Den TV');
 assert.equal(h.$('inuse-text').textContent,'Show A \\u00b7 17 min left. If you take over, their place is saved.');
 h.run('listScreens()'); find(h.$('inuse-list'),'Loft TV').click(); await h.advance(50);
-assert.deepEqual(cmds().slice(1),[{kind:'target',index:2},{kind:'cast',path:'/m/c.mkv',resume:90}]);
+assert.deepEqual(cmds().slice(1),[{kind:'cast',path:'/m/c.mkv',resume:90,index:2}]);
 assert.equal(h.shown('inuse'),false);
 """)
 
@@ -258,7 +258,7 @@ assert.equal(h.$('inuse-head').textContent,'Where should it play?');
 assert.equal(h.$('inuse-over').style.display,'none'); assert.equal(h.$('inuse-other').style.display,'none');
 assert.equal(h.$('inuse-list').children.length,2);
 find(h.$('inuse-list'),'Loft TV').click(); await h.advance(50);
-assert.deepEqual(cmds().slice(1),[{kind:'target',index:2},{kind:'cast',path:'/m/c.mkv',resume:90,saved:true}]);
+assert.deepEqual(cmds().slice(1),[{kind:'cast',path:'/m/c.mkv',resume:90,saved:true,index:2}]);
 assert.equal(h.shown('inuse'),false);
 await set({target_index:-1,targets:[]});
 h.server.routes['/api/cmd']=()=>({status:409,body:NOWHERE});
@@ -273,14 +273,14 @@ await refuse({screen:Object.assign({},ANNS,{state:'PAUSED',paused_s:60,left:true
 assert.equal(h.$('inuse-head').textContent,'Ann left something paused on Den TV');
 assert.equal(h.$('inuse-text').textContent,'Show A \\u00b7 paused 1 min ago, 17 min left. If you take over, their place is saved.');
 h.run('takeOver()'); await h.advance(50);
-assert.deepEqual(cmds(),[{kind:'cast',path:'/m/c.mkv',resume:90,take_over:true}]);
+assert.deepEqual(cmds(),[{kind:'cast',path:'/m/c.mkv',resume:90,take_over:true,index:0}]);
 """)
 
 
 def test_the_phone_takes_over_unless_they_dont_want_it():
     bobs_phone("""
 await refuse({move_from:1}); h.run('takeOver()'); await h.advance(50);
-assert.deepEqual(cmds(),[{kind:'cast',path:'/m/c.mkv',resume:90,move_from:1,take_over:true}]);
+assert.deepEqual(cmds(),[{kind:'cast',path:'/m/c.mkv',resume:90,move_from:1,take_over:true,index:0}]);
 await refuse({screen:Object.assign({},ANNS,{protected:true,state:'PAUSED',paused_s:720})});
 assert.equal(h.$('inuse-over').style.display,'none');
 assert.equal(h.$('inuse-text').textContent,"Show A \\u00b7 paused 12 min ago, 17 min left. Ann doesn't want others to take over.");

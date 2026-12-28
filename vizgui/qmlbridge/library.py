@@ -251,6 +251,7 @@ class LibraryModel(QObject):
         self._show_seq = 0
         self._movie = {}
         self._movie_seq = 0
+        self._turn, self._caught_up = 0, {}      # see catch_up
         self._playing = ""                 # the playing file's path, from the playback status
         self._up_next = []
         self._up_next_seq = 0
@@ -313,6 +314,20 @@ class LibraryModel(QObject):
     def reload(self):
         self.load(refresh=False)
 
+    def someone_else(self):
+        """Another person sits here now. What's listed is the last one's: gone
+        at once, also when theirs can't be loaded."""
+        self._data = {key: rows if key == "sources" else [] for key, rows in self._data.items()}
+        show, movie = self._show.get("key"), self._movie.get("key")
+        self._show, self._movie = {}, {}
+        self.showChanged.emit()
+        self.movieChanged.emit()
+        if show:
+            self.openShow(show)
+        if movie:
+            self.openMovie(movie)
+        self.load()
+
     # ── after playing ──────────────────────────────────────────────────────
 
     def follow(self, status):
@@ -331,6 +346,8 @@ class LibraryModel(QObject):
         """Read the lists and the open show or movie again, without a sign of
         loading, and without touching a page where nothing changed."""
         self.load(quiet=not self._loading)
+        self._turn += 1
+        turn = self._turn
         for name, seq_name, ask, shaped, changed in (
                 ("_show", "_show_seq", self._provider.show, show_page, self.showChanged),
                 ("_movie", "_movie_seq", self._provider.movie, movie_page, self.movieChanged)):
@@ -339,8 +356,10 @@ class LibraryModel(QObject):
                 continue
 
             def done(result, name=name, seq_name=seq_name, seq=seq, shaped=shaped, changed=changed):
-                if seq != getattr(self, seq_name) or not isinstance(result, dict) or not result.get("ok"):
-                    return
+                if (seq != getattr(self, seq_name) or turn < self._caught_up.get(name, 0)
+                        or not isinstance(result, dict) or not result.get("ok")):
+                    return                       # (or an answer to an older question)
+                self._caught_up[name] = turn
                 page = getattr(self, name)
                 new = dict(page, **shaped(result))
                 if new != page:

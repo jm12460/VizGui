@@ -34,8 +34,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   then shows a code for that person, which works once. From then on nobody else
   can be picked on it, and it can't change other people. "Anyone" is for a
   shared tablet: it still asks who's watching, but doesn't get to private
-  screens. The list of paired devices shows whose each one is, and that can be
-  changed there. Removing a person signs out their devices.
+  screens, and can't remove people. The list of paired devices shows whose each
+  one is, and that can be changed there. Removing a person signs out their
+  devices.
 - **Play asks where, when no screen is picked.** The window and the phone page
   show the screens you can use, and it plays on the one you choose, instead of
   only saying "Pick a screen first".
@@ -101,8 +102,27 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   one. Each now has its own place in Movies.
 - **Your place wasn't saved** when VizGui restarted while VLC played on: it
   still showed as playing, but VizGui no longer knew which file it was.
+- **Stop halfway through a converted video** could mark it as watched, if the
+  TV didn't say how long it is.
+- **Skipping while paused** wasn't saved until it played again.
+- **A TV that got a new address from the router** was added a second time, and
+  its remote had to be paired again. "Find TVs", the phone and adding it by
+  address now update the one that's there.
+- **A phone or window that had an older list of screens** could pick or play on
+  the wrong one after a TV was removed. It says which one it means now.
+- **Changing a TV's name after the connection dropped** could lose its paired
+  remote. The settings that were loaded before now stay until they can be read
+  again.
+- **Removing the only TV** left the server playing on it. It now says that
+  there's no screen, until you add one.
+- **A failed AirPlay start** could save the place of the video before it in the
+  new one.
+- **The phone's Library and the page of a show or movie** update when something
+  starts or stops, as in the window.
 
 ### Security
+- **A phone or computer that's signed out** while its request is still arriving
+  gets no answer to it anymore.
 - **VLC's control password** was the same for everyone. Each VLC that VizGui
   opens now gets a random one, and if another program already uses its port,
   VizGui picks another instead of talking to that program.

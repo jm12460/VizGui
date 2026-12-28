@@ -340,7 +340,8 @@ def test_the_banner_says_when_the_old_screen_still_plays(was, to, state, still):
     body = ids(m, "handoff")[0]["body"]
     assert ("still playing on" in body) is still and ("stops it there" in body) is still
     m.act("handoff", "continue")
-    assert b.sent[-1] == ("cast", {"path": EP, "resume": 820, "move_from": was})
+    assert b.sent[-1] == ("cast", {"path": EP, "resume": 820, "move_from": was,
+                                  **({} if was == 2 else {"from_screen": ["cast ", "vlc "][was]})})
 
 
 def test_a_tv_that_couldnt_be_stopped_gets_a_banner_until_it_clears():

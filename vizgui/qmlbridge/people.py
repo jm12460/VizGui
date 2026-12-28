@@ -22,18 +22,20 @@ class PeopleModel(QObject):
         super().__init__(parent)
         self._backend, self._status = backend, {}
         self._people, self._watcher, self._supported, self._locked = [], "", False, False
+        self._sure = True
         self._mine = backend.picked()
         backend.statusChanged.connect(self._read)
 
     def _read(self, status):
         self._status = status or {}
-        before = (self._people, self._watcher, self._supported, self._locked)
-        self._locked = bool((self._status.get("device") or {}).get("who"))
+        before = (self._people, self._watcher, self._supported, self._locked, self._sure)
+        device = self._status.get("device") or {}
+        self._locked, self._sure = bool(device.get("who")), device.get("sure") is not False
         self._people = rows(self._status, self._backend.picked())
         self._supported = "profiles" in self._status      # (a server from before 0.11 has none)
         who = (self._status.get("now") or {}).get("who")
         self._watcher = next((p["name"] for p in self._people if p["id"] == who and not p["mine"]), "")
-        if before != (self._people, self._watcher, self._supported, self._locked):
+        if before != (self._people, self._watcher, self._supported, self._locked, self._sure):
             self.changed.emit()
         if self._mine != self._backend.picked():          # the server said whose this computer is
             self._mine = self._backend.picked()
@@ -47,6 +49,9 @@ class PeopleModel(QObject):
                        notify=changed)
     # This computer was paired for someone: nobody else can be picked on it.
     locked = Property(bool, lambda self: self._locked, notify=changed)
+    # From a phone or computer for anyone, people aren't removed: with one left,
+    # no screen would be private anymore.
+    canRemove = Property(bool, lambda self: not self._locked and self._sure, notify=changed)
     # Nobody is picked on this computer yet, or that person was removed.
     asking = Property(bool, lambda self: len(self._people) > 1
                       and not any(p["mine"] for p in self._people), notify=changed)

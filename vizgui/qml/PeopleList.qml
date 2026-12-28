@@ -65,7 +65,7 @@ ColumnLayout {
                              onClicked: { nameField.text = person.modelData.name; person.doing = "edit"
                                           nameField.forceActiveFocus(); nameField.selectAll() } }
                 // (Nothing to press for the first person, but the buttons stay in line.)
-                IconButton { visible: person.doing === "" && !people.locked; enabled: person.modelData.id !== "main"; opacity: enabled ? 1 : 0
+                IconButton { visible: person.doing === "" && people.canRemove; enabled: person.modelData.id !== "main"; opacity: enabled ? 1 : 0
                              glyph: "close"; flat: true
                              tip: "Remove " + person.modelData.name; onClicked: person.doing = "remove" }
                 PillButton { visible: person.doing === "edit"; text: "Save"; primary: true; pillHeight: 40

@@ -250,6 +250,8 @@ class _WebHandler(BaseHTTPRequestHandler):
                 return self._unauthorized()
             try:
                 body = self._body()
+                if not self._authed():           # (it can take a while to arrive)
+                    return self._unauthorized()
                 path = body.get("path") if isinstance(body, dict) else None
                 if not isinstance(path, str) or not web_path_ok(path):
                     return self._json({"ok": False, "error": "File is not available"}, 400)
@@ -297,14 +299,20 @@ class _WebHandler(BaseHTTPRequestHandler):
             return self._json({"ok": False, "error": "bad body"}, 400)
         if not isinstance(body, dict):
             return self._json({"ok": False, "error": "bad body"}, 400)
+        if not self._authed():                   # signed out, or someone else's, while it arrived
+            return self._unauthorized()
         if str(body.get("kind", "")).startswith("source_"):
             return self._json({"ok": False, "error": "Source management requires local administration"}, 403)
         # A computer's report says who pressed Play there: someone else may have
         # been picked on it since. What's known of the device itself comes last,
         # whatever the request says.
-        if self.asking["who"] or body.get("who") or self.headers.get("X-Viz-Profile"):
-            body["who"] = self._who(body.get("who"))
-        body.update(sure=self.asking["sure"], locked=bool(self.asking["who"]))
+        said, owner = body.get("who"), self.asking["who"]
+        if owner or said or self.headers.get("X-Viz-Profile"):
+            body["who"] = self._who(said)
+        body.update(sure=self.asking["sure"], locked=bool(owner))
+        body.pop("other", None)
+        if owner and said != owner and isinstance(said, str) and profiles.known(said):
+            body["other"] = True                 # it was someone else's at the time
         dispatch = getattr(self.win, "web_dispatch", None)
         if dispatch is not None:
             result = dispatch(body.get("kind", ""), body)

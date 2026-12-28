@@ -184,15 +184,10 @@ class SourceManager:
             return {"ok": False, "error": "Server configuration cannot be verified"}
         if not isinstance(disk_config, dict):
             return {"ok": False, "error": "Server configuration cannot be verified"}
-        # load_config backfills these fields in memory for older installations.
-        disk_config.setdefault("sources", [])
-        disk_config.setdefault("targets", [])
-        disk_config.setdefault("web", {"enabled": True, "port": 8950})
-        disk_config.setdefault("auto_next", True)
-        # A desktop app on this computer may have changed these two. They aren't
-        # edited here, and save_config keeps them.
-        elsewhere = {key: disk_config.get(key) for key in ("web", "auto_next")}
-        if disk_config != {**config.CFG, **elsewhere}:
+        # A desktop app on this computer may have changed the rest (who's
+        # watching on it, say). That isn't edited here, and save_config keeps it.
+        if any(disk_config.get(key, empty) != config.CFG.get(key, empty) for key, empty in (
+                ("sources", []), ("targets", []), ("library", {}), ("server", {}))):
             return {"ok": False, "error": "Server configuration changed on disk; no changes were saved"}
         updated = copy.deepcopy(config.CFG)
         if action == "add" and source is not None:

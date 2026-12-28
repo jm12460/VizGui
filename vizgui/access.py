@@ -13,6 +13,7 @@ With one person there's nothing to keep apart, and all of this is off.
 import copy
 
 from . import config, devices, profiles
+from .chromecast import same_tv
 from .history import FIRST
 
 EVERYONE = "everyone"
@@ -82,10 +83,8 @@ def may_use(index, who, sure=True):
 def hides(tv, who, sure=True):
     """Whether this Cast device, found on the network, is a screen that isn't
     for them: the one at its address, or the same TV at a new address."""
-    def number(device):
-        return str(device.get("uuid") or "").replace("-", "").lower()
     return any(t.get("type") == "cast" and not open_to(t, who, sure)
-               and (t.get("addr") == tv.get("addr") or number(tv) and number(t) == number(tv))
+               and (t.get("addr") == tv.get("addr") or same_tv(t, tv))
                for t in config.CFG.get("targets", []))
 
 
@@ -111,7 +110,9 @@ def shown(status, who, asking):
     doesn't get to keeps its place in the list, without what it is or plays."""
     out = {**status, "device": dict(asking)}
     if status.get("remote_playing") and profiles.listing():      # someone's own computer: only that
-        out["remote_playing"] = {**status["remote_playing"], "title": ""}
+        out["remote_playing"] = {"title": "", "pos": 0, "dur": 0}
+    if (status.get("taken") or {}).get("i") == -1 and not asking["sure"]:
+        out["taken"] = None                      # that screen was removed: whose it was isn't known
     hidden = {t["i"] for t in status.get("targets") or [] if not may_use(t["i"], who, asking["sure"])}
     if not hidden:
         return out

@@ -226,6 +226,10 @@ class Places:
     def has_played(self, who):
         self.turns[who] = self.turns.get(who, 0) + 1
 
+    def has_played_on(self, target):
+        """Whether this server ever had something playing on ``target``."""
+        return screen_key(screen_of(target)) in self._book.writers
+
     def moved_by_hand(self, path, pos):
         """Someone skips or jumps to ``pos`` in what this engine has: that's
         the place that counts, also if it was watched further elsewhere."""

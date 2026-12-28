@@ -10,6 +10,7 @@ import time
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .. import access, config, history, profiles
+from ..helpers import screen_id
 from ..qtasync import run_async
 
 _PROBLEM_WORDS = ("fail", "error", "couldn", "can't", "cannot", "unreachable",
@@ -187,6 +188,12 @@ class RemoteBackend(Backend):
 
     def command(self, kind, **payload):
         left = self._left_here() if kind == "target" else None
+        if kind == "cast" and payload.get("index") is not None and self.local is not None:
+            there = int(payload["index"])
+            if (there == self._local_index()) != self._local_on:
+                self.command("target", index=there)      # to the VLC here, or away from it
+            if self._local_on:
+                payload = {k: v for k, v in payload.items() if k not in ("index", "screen")}
         if self.local is not None and self._local_command(kind, payload):
             return
         if self.local is not None and kind == "cast":
@@ -229,8 +236,9 @@ class RemoteBackend(Backend):
         if not self._local_on:
             return False
         if kind == "cast":
-            self.local.play(payload.get("path"), *self._take_over(payload),
-                            saved=payload.get("saved") is True)
+            resume, take = self._take_over(payload)
+            self.local.play(payload.get("path"), resume, take, saved=payload.get("saved") is True,
+                            on=payload.get("from_screen") or screen_id(self._server_status, take))
         elif kind == "transport":
             self.local.transport(payload.get("action"))
         elif kind == "jump":
@@ -260,8 +268,8 @@ class RemoteBackend(Backend):
             return resume, None
         if index != self._server_status.get("target_index"):
             return resume, index
-        if now.get("path") != path:
-            return resume, None
+        if now.get("path") != path or now.get("who") not in (None, "", self.picked() or history.FIRST):
+            return resume, None                  # (someone else watches it there by now)
         # path: only if that's still what it plays when the server gets this
         self.controller.command("transport", action="stop", path=path)
         return int(now.get("pos") or 0) or resume, None
@@ -373,7 +381,8 @@ class EngineBackend(Backend):
     def web_refused(self, kind, payload):
         """The phone's answer comes before what it asked for is done; this much
         can be said right away (reads only: HTTP-thread safe)."""
-        return self.engine.kept_from(kind, payload)
+        payload, gone = self.engine.named(payload)
+        return {"ok": False, "error": gone} if gone else self.engine.kept_from(kind, payload)
 
     def _phone_do(self, kind, payload):
         self.engine.web_do(kind, payload)

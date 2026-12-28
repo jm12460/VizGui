@@ -99,7 +99,7 @@ def test_external_config_change_and_save_failure_do_not_overwrite(admin, tmp_pat
     folder = tmp_path / "media"
     folder.mkdir()
     external = copy.deepcopy(config.CFG)
-    external["unknown"]["keep"] = "changed elsewhere"
+    external["targets"][0]["name"] = "changed elsewhere"
     config.save_config(external)
     result = source_admin.request("localhost", identity, "add", revision=0,
                                   source={"path": str(folder)})

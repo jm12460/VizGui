@@ -107,6 +107,7 @@ def test_playback_command_cannot_persist_arbitrary_cast_endpoint(monkeypatch):
     patch_engine(monkeypatch, "save_config", lambda data: None)
     playback = engine.Engine.__new__(engine.Engine)
     playback.playback_role = "owner"
+    playback.target_index = 0
     playback.set_target_index = Mock()
     playback._status = Mock()
     playback._changed = Mock()

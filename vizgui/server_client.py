@@ -149,12 +149,13 @@ class ServerClient:
 
     TAKE_S = 15
 
-    def take(self, path, index):
+    def take(self, path, index, screen=""):
         """Stop ``path`` on the TV at ``index``, left playing there, to go on
         with it here. -> {"ok", "pos": the place it had reached, if known}"""
         return self._request(
             f"/api/sessions/{self.session_id}/cmd",
-            {"kind": "take", "path": path, "index": index}, timeout=self.TAKE_S,
+            {"kind": "take", "path": path, "index": index, **({"screen": screen} if screen else {})},
+            timeout=self.TAKE_S,
         )
 
     def connection_status(self):
@@ -295,6 +296,11 @@ class ServerClient:
         return self._request(
             f"/api/sessions/{self.session_id}/history"
         )
+
+    def scan(self):
+        """The TVs the server finds on its network, without those that are
+        only for others."""
+        return self._request("/api/scan", timeout=30)
 
     def browse(self, source_index=0, sub=""):
         query = urllib.parse.urlencode({

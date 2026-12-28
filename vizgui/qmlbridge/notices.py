@@ -7,7 +7,7 @@ import logging
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from . import watching
-from ..helpers import fmt_time
+from ..helpers import fmt_time, screen_id
 from ..history import FIRST
 from ..qtasync import run_async
 
@@ -195,7 +195,7 @@ class NoticesModel(QObject):
         if (busy or starting) and not mine:
             self._playing = None
         elif (busy or starting) and item.get("path") and index >= 0:
-            self._playing = {"index": index, "path": item["path"],
+            self._playing = {"index": index, "screen": screen_id(status, index), "path": item["path"],
                              "title": item.get("title") or item["path"],
                              "running": state != "PAUSED" or starting, "loading": starting,
                              "type": targets[index].get("type") if index < len(targets) else "",
@@ -344,7 +344,8 @@ class NoticesModel(QObject):
             self._taken_ok = self._taken["id"]
             self._drop(bid)
             if action == "continue":
-                self._backend.command("cast", path=self._taken["path"], resume=self._taken["pos"])
+                self._backend.command("cast", path=self._taken["path"], resume=self._taken["pos"],
+                                      saved=True)
             else:
                 self._backend.command("taken_ok")
         elif bid == "tools" and action == "tools_help":
@@ -359,8 +360,9 @@ class NoticesModel(QObject):
         elif bid == "handoff" and action == "continue" and self._handoff:
             offer, self._handoff = self._handoff, None
             self._drop("handoff")
+            was = (offer["played"] or {}).get("screen")      # (its number may have changed)
             self._backend.command("cast", path=offer["path"], resume=offer["pos"],
-                                  move_from=offer["from"])
+                                  move_from=offer["from"], **({"from_screen": was} if was else {}))
         elif bid == "server_tv" and self._refusal:
             refusal, self._refusal = self._refusal, None
             self._drop(bid)

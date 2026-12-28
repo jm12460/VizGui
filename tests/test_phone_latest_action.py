@@ -199,8 +199,8 @@ const pick={
 def test_on_the_tv_every_place_resumes_there(place):
     page(PLAY + f"""
 await pick.{place}(); await h.flush();
-// (where it says 13:40 just before, it's 13:40; a list may be older than the server's place)
-const b={{kind:'cast',path:P,resume:820}}; if('{place}'!=='browse')b.saved=true;
+// (saved: the page may be older than where the server knows it is)
+const b={{kind:'cast',path:P,resume:820,saved:true}};
 assert.deepEqual(h.sent('cast'),[b]); assert.equal(media(),0);
 assert.ok(h.shown('v-remote')); assert.equal(h.shown('detail'),false); assert.equal(h.shown('continue'),false);
 """)

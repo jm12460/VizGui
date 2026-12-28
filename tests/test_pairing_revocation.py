@@ -178,6 +178,7 @@ def owner(monkeypatch):
     monkeypatch.setattr(chromecast, "_discovered", {})
     eng = engine.Engine.__new__(engine.Engine)
     eng.playback_role = "owner"
+    eng.target_index = 0
     eng.set_target_index = Mock()
     eng._status = Mock()
     eng._changed = Mock()

@@ -20,8 +20,10 @@ Popup {
         function onResumeOffer(path, position, name) {
             dialog.path = path; dialog.position = position; dialog.name = name; dialog.open()
         }
+        function onResumeOver() { dialog.close() }
     }
-    function choose(from) { close(); playback.play(path, from); window.go("nowplaying") }
+    function startOver() { close(); playback.play(path, 0); window.go("nowplaying") }
+    function resume() { close(); playback.goOn(path, position); window.go("nowplaying") }
     contentItem: ColumnLayout {
         spacing: 16
         Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: "Resume where you left off?"; color: Theme.text; wrapMode: Text.WordWrap
@@ -34,8 +36,8 @@ Popup {
             spacing: 10
             Item { Layout.fillWidth: true }
             PillButton { text: "Cancel"; outlined: true; pillHeight: 44; onClicked: dialog.close() }
-            PillButton { text: "Start over"; pillHeight: 44; onClicked: dialog.choose(0) }
-            PillButton { text: "Resume"; primary: true; glyph: "play"; pillHeight: 44; onClicked: dialog.choose(dialog.position) }
+            PillButton { text: "Start over"; pillHeight: 44; onClicked: dialog.startOver() }
+            PillButton { text: "Resume"; primary: true; glyph: "play"; pillHeight: 44; onClicked: dialog.resume() }
         }
     }
 }

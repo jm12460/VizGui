@@ -163,6 +163,8 @@ class PlaybackModel(QObject):
     changed = Signal()
     # A file with a saved position was asked for: path, seconds, display name.
     resumeOffer = Signal(str, int, str)
+    resumeOver = Signal()
+    picking = Signal()
     playStarted = Signal()            # requestPlay started without asking
 
     def __init__(self, backend, parent=None, clock=time.monotonic):
@@ -263,6 +265,7 @@ class PlaybackModel(QObject):
 
     @Slot(int)
     def selectTarget(self, index):
+        self.picking.emit()
         self._backend.command("target", index=int(index))
 
     @Slot(bool)
@@ -292,6 +295,11 @@ class PlaybackModel(QObject):
     def resetQuality(self):
         if self._values["canResetQuality"]:
             self._backend.command("compatibility_reset", request_id=self._values["requestId"])
+
+    def someone_else(self):
+        """Another person sits here now: the last one's place isn't theirs."""
+        self._asked += 1
+        self.resumeOver.emit()
 
     @Slot(str)
     def requestPlay(self, path):

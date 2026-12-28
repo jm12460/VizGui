@@ -81,7 +81,7 @@ def test_continue_here_moves_it():
     page(f"""
 await step({json.dumps(at(0, E1, 820))}); assert.ok(await step({json.dumps(at(1))}));
 h.run('continueHere()'); await h.flush();
-assert.deepEqual(JSON.parse(JSON.stringify(h.sent('cast'))),[{{kind:'cast',path:'/m/{E1}',resume:820,move_from:0}}]);
+assert.deepEqual(JSON.parse(JSON.stringify(h.sent('cast'))),[{{kind:'cast',path:'/m/{E1}',resume:820,move_from:0,from_screen:'vlc '}}]);
 assert.equal(offered(),null);
 assert.equal(await step({json.dumps(at(1))}),null);          // not offered again
 """)

@@ -97,7 +97,7 @@ class HeadlessController:
         self.events = queue.Queue()
         self.stop_event = threading.Event()
         self.workers = Workers()
-        self.screens = Screens(self._new_engine)
+        self.screens = Screens(self._new_engine, self._managed)
         # One manager (and revision) for local-socket and network administration.
         self.source_manager = source_admin.SourceManager(self)
         self._admin_attempts = AttemptLimiter()
@@ -169,8 +169,8 @@ class HeadlessController:
         web = config.CFG.get("web") or {}
         if kind == "pin":
             # Each desktop gets its own token, made only when pairing succeeds.
-            code, limiter = web.get("pin"), self.engine._pair_attempts
-            secret = lambda name: self.call(self.engine.pair_desktop, name, str(code))
+            code, limiter = web.get("pin"), self.screens.common.pair_attempts
+            secret = lambda name: self.call(lambda: self.engine.pair_desktop(name, str(code)))
         elif kind == "admin":
             code, secret, limiter = (web.get("admin_code"), web.get("admin_token"),
                                      self._admin_attempts)
@@ -182,7 +182,8 @@ class HeadlessController:
 
     def pairing_refused(self, kind):
         """Why nothing can pair with the PIN right now, or ""."""
-        return devices.WHOSE if kind == "pin" and self.engine.pairing_for() is None else ""
+        return (devices.WHOSE if kind == "pin" and self.call(lambda: self.engine.pairing_for()) is None
+                else "")
 
     def reset_admin_lockout(self):
         self._admin_attempts.reset()
@@ -206,24 +207,26 @@ class HeadlessController:
         return self.call(lambda: self.screens.of(who).saved_place(path, who))
 
     def web_pair(self, pin, name="Phone"):
-        return self.call(self.engine.web_pair, pin, name)
+        return self.call(lambda: self.engine.web_pair(pin, name))
 
     def web_dispatch(self, kind, payload):
         # Commands may schedule device I/O, but never block the HTTP thread on it.
-        if kind == "target":
-            try:
-                idx = int(payload.get("index", -1))
-                target = config.CFG.get("targets", [])[idx]
-                adapter = self.engine.targets.get(target.get("type"))
-                if idx < 0 or not _server_managed_target(target, adapter, self.vlc_on):
-                    return
-            except (ValueError, TypeError, IndexError):
-                return
         if kind == "take":
-            if self.call(lambda: self._screen_for(payload).kept_from(kind, payload)):
-                return {"ok": True}              # (nothing is stopped there)
             return self._take(payload)
-        return self.call(lambda: self._screen_for(payload).web_do(kind, payload))
+        return self.call(self._do, kind, payload)
+
+    def _do(self, kind, payload):
+        payload, gone = ScreenEngine.named(payload)
+        if gone:
+            return {"ok": False, "error": gone}
+        if kind == "target" or kind == "cast" and payload.get("index") is not None:
+            try:
+                index = int(payload.get("index", -1))
+            except (ValueError, TypeError):
+                index = -1
+            if index not in self._managed():
+                return {"ok": False, "error": "The server can't play on that screen"}
+        return self._screen_for(payload).web_do(kind, payload)
 
     def _screen_for(self, payload):
         return self.screens.of(profiles.resolve(payload.get("who")))
@@ -234,7 +237,14 @@ class HeadlessController:
         """The one command whose answer comes from a device: the TV is stopped,
         and says where it had got to. Only this request's thread waits."""
         answer = queue.Queue(maxsize=1)
-        self.call(lambda: self._screen_for(payload).take_left(payload, answer.put))
+
+        def take():
+            asked, _ = ScreenEngine.named(payload)
+            screen = self._screen_for(asked)
+            if screen.kept_from("take", asked):
+                return answer.put({"ok": True})  # (nothing is stopped there)
+            screen.take_left(asked, answer.put)
+        self.call(take)
         try:
             return answer.get(timeout=self.TAKE_S)
         except queue.Empty:

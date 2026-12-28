@@ -32,6 +32,7 @@ class StatusFeed(QObject):
         self._tv = "none"
         self._tv_detail = ""
         self._media = "ok"
+        self._picked_at = 0.0
 
     def add(self, tone, text, now=None):
         text = (text or "").strip()
@@ -47,13 +48,19 @@ class StatusFeed(QObject):
             self.toast.emit(tone, text)
         self.changed.emit()
 
+    def picks(self):
+        """Another screen is being picked: what went wrong until now was on
+        the last one (see went_on)."""
+        self._picked_at = self._now()
+
     def went_on(self):
         """Another screen was picked, or something else plays: errors from
         before were about something that was tried then, and are over. Not a
         lost connection, and not one from just now: its status may still come."""
         if self._server != "ok":
             return
-        before = self._now() - self.JUST_NOW_S
+        before = max(self._now() - self.JUST_NOW_S, self._picked_at)
+        self._picked_at = 0.0
         for event in self._events:
             if event["tone"] == "error" and event["ts"] < before:
                 event["over"] = True

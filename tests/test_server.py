@@ -51,6 +51,7 @@ def test_server_vlc_setting_adds_a_saved_vlc_target(monkeypatch):
 @pytest.mark.parametrize("on", [True, False])
 def test_vlc_here_is_turned_on_and_off_by_a_restart(monkeypatch, tmp_path, on):
     """Not right away: that would pause what plays in it."""
+    from types import SimpleNamespace
     from vizgui import config, history, server
     vlc = {"type": "vlc", "name": "VLC (server)"}
     monkeypatch.setattr(config, "CFG", {"targets": [{"type": "cast", "addr": "192.0.2.1"}, vlc],
@@ -65,8 +66,11 @@ def test_vlc_here_is_turned_on_and_off_by_a_restart(monkeypatch, tmp_path, on):
         assert managed == ([0, 1] if on else [0])
         config.CFG["server"]["vlc"] = not on
         assert controller._managed() == managed
-        monkeypatch.setattr(controller, "call", lambda fn, *args: "picked")
-        assert controller.web_dispatch("target", {"index": 1}) == ("picked" if on else None)
+        monkeypatch.setattr(controller, "call", lambda fn, *args: fn(*args))
+        monkeypatch.setattr(controller, "_screen_for", lambda payload: SimpleNamespace(
+            web_do=lambda kind, payload: {"ok": True}))
+        for kind in ("target", "cast"):          # (an answer that says so: nothing was picked)
+            assert controller.web_dispatch(kind, {"index": 1})["ok"] is on
     finally:
         controller.screens.shutdown()
         controller.workers.shutdown(wait=False, cancel_futures=True)

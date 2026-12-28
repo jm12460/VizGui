@@ -242,7 +242,15 @@ A computer connected to the server and a phone.
 - [ ] With a paired TV remote: make that TV private, pick it, then the server's
       VLC. The second person, on the same VLC, has no TV remote; you do.
 - [ ] Say that the phone is for anyone, in the list of paired devices: it asks
-      who's watching, and the server's VLC is gone from its list.
+      who's watching, and the server's VLC is gone from its list. Its Settings
+      no longer offer to remove anyone.
+- [ ] Switch to the other person while the Library, a show's page or Recent is
+      open: what's shown is theirs at once.
+- [ ] Watch something on a TV, pick another screen, and have the other person
+      take over the first one with the same episode from the start. Press
+      **Continue here**: it goes on from your place, not theirs.
+- [ ] Remove a TV in Settings while a phone still shows it, then pick it there:
+      it says that the screen isn't there anymore.
 - [ ] Remove the second person: their history is gone, the first one's isn't,
       and their phone has to be paired again.
 

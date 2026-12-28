@@ -635,13 +635,13 @@ class Client:
         answer = server.of(payload.get("who") or history.FIRST).web_do(kind, payload)
         return answer if isinstance(answer, dict) else {"ok": True}
 
-    def take(self, path, index):
+    def take(self, path, index, screen=""):
         server, answer = self._server(), []
         if server is None:
             return {"error": "Cannot communicate with VizGui"}
         gone = self._house.clock.now + 12
-        server.of(self._who).take_left({"path": path, "index": index, "who": self._who},
-                                       answer.append)
+        server.of(self._who).take_left(server.of(self._who).named(
+            {"path": path, "index": index, "screen": screen, "who": self._who})[0], answer.append)
         self._house.clock.until(lambda: answer or self._house.clock.now >= gone)
         return answer[0] if answer else {"ok": True}
 

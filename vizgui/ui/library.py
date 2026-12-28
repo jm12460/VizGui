@@ -290,7 +290,7 @@ def scan_note(result):
 
 class LibraryView(QWidget):
     """Home (rows + grids) and show page in a stack."""
-    play_requested = Signal(str, int)      # path, resume seconds
+    play_requested = Signal(str, int)      # path, resume seconds (-1: start over)
     status = Signal(str)
     add_media = Signal()                   # the empty state's "add a folder" button
 
@@ -848,9 +848,9 @@ class LibraryView(QWidget):
 
     def _play_from_start(self):
         if self._movie:
-            self.play_requested.emit(self._movie["path"], 0)
+            self.play_requested.emit(self._movie["path"], -1)
         elif self.show_data and self.show_data.get("next"):
-            self.play_requested.emit(self.show_data["next"]["path"], 0)
+            self.play_requested.emit(self.show_data["next"]["path"], -1)
 
     def _play_selected(self):
         w = self.episodes.currentItem()

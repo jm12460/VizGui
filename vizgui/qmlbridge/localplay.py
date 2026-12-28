@@ -117,9 +117,10 @@ class LocalPlayer(QObject):
 
     # ── playing ───────────────────────────────────────────────────────────
 
-    def play(self, path, resume=0, take=None, audio=None, sub=None, who=None, saved=False):
-        """``take``: the server's TV it was left playing on. The server stops
-        it there, and it goes on from where that had got to. ``audio``,
+    def play(self, path, resume=0, take=None, audio=None, sub=None, who=None, saved=False, on=""):
+        """``take``: the server's TV it was left playing on (``on``: what that
+        one is, besides its number). The server stops it there, and it goes on
+        from where that had got to. ``audio``,
         ``sub``: the tracks picked (see select_audio). ``who``: whose playback
         goes on; else it's for the person picked on this computer now.
         ``saved``: from the place the server has by now; ``resume`` is what a
@@ -159,7 +160,7 @@ class LocalPlayer(QObject):
             at = int(resume or 0)
             if take is not None:
                 try:
-                    at = int(client.take(path, take).get("pos") or at)
+                    at = int(client.take(path, take, **({"screen": on} if on else {})).get("pos") or at)
                 except Exception as exc:     # noqa: BLE001 - then from where it was last seen
                     log.warning("VLC on this PC: the server couldn't take it over (%s)", exc)
             media = client.request_media(path, **({"saved": True} if saved else {}))
