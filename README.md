@@ -25,7 +25,7 @@ One command installs the dependencies, go-chromecast, the app, a `viz-gui`
 launcher and an app-menu entry (it detects `pacman`, `apt` or `dnf`):
 
 ```
-bash <(curl -fsSL https://raw.githubusercontent.com/jm12460/VizGui/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/jm12460/VizGui/stable/install.sh)
 ```
 
 Or clone first and run the script:

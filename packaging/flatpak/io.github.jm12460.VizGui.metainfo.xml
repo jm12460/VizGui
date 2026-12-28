@@ -63,6 +63,15 @@
   <url type="bugtracker">https://github.com/jm12460/VizGui/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.11.0" date="2026-12-28">
+      <description>
+        <p>Each person has a history of their own, and two people can watch
+        different things at the same time, each on their own screen. A screen
+        can be for some people only, and every paired phone and computer is
+        someone's. Keys for everything you do while watching: press ? for the
+        list.</p>
+      </description>
+    </release>
     <release version="0.10.2" date="2026-12-27">
       <description>
         <p>The time and the sound are right again after skipping in a video

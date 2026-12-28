@@ -6,6 +6,20 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-28
+
+A history for each person, two people watching different things at the same
+time, screens that are only for some people, and keys for everything you do
+while watching.
+
+**Updating:** nothing changes until you add a second person. If VizGui runs as
+a server, update it there and in the app on every computer. Phones that were
+paired long ago have to pair once more when you add someone (see Changed).
+
+**Known problem:** a TV that's in the list both as a Cast and as an AirPlay
+screen counts as two, so a second person can start something on it without
+being asked.
+
 ### Added
 - **A history for each person.** Settings → People, in the app or on the phone:
   add someone, and each of you has your own history and Continue watching, with

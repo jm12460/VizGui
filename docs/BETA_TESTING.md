@@ -10,7 +10,7 @@ install, what to try and how to tell us what went wrong. It takes about
   with the install script: Arch, Debian 13, Ubuntu 25.10 or newer, or Fedora.
   The [Flatpak](../README.md#flatpak-any-distro) and the
   [Windows installer](../README.md#windows-experimental) from the latest
-  release (v0.10.2) work too, but are newer; Windows, and its NAS support in
+  release (v0.11.0) work too, but are newer; Windows, and its NAS support in
   particular, is experimental.
 - A Chromecast, a Google TV or a Vizio SmartCast TV. Without one you can still
   play to VLC on the computer.
@@ -22,7 +22,7 @@ install, what to try and how to tell us what went wrong. It takes about
 Use the install script from [Install](../README.md#install) in the README:
 
 ```
-bash <(curl -fsSL https://raw.githubusercontent.com/jm12460/VizGui/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/jm12460/VizGui/stable/install.sh)
 ```
 
 It installs the latest release, the same as the Flatpak and the Windows

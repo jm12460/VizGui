@@ -193,11 +193,11 @@ does not.
 | A7 | The pairing attempt limiter is global, so a LAN host can delay legitimate pairing | Confirmed by design | Deliberate trade-off; note only |
 | A8 | The server certificate has a 100-year validity, no SAN and no EKU | Confirmed | Fine for pinned desktops; unusable for browsers (§5) |
 | A9 | Linux `find_mount` matched `server=`/`share=` as substrings, so share `media` could resolve to a mounted `media2` (and `nas` to `mynas`) | Confirmed; **fixed in 0007** | Wrong folder, not a credential issue |
-| A10 | VLC's HTTP interface is started with the fixed password `vizgui` on `127.0.0.1:9099` | Confirmed; **fixed for 0.10.3** | See below |
+| A10 | VLC's HTTP interface is started with the fixed password `vizgui` on `127.0.0.1:9099` | Confirmed; **fixed in 0.11.0** | See below |
 
 #### A10: the VLC control interface
 
-**Implemented (2026-12-27, for 0.10.3):** steps 1 to 3 and 5 below, in
+**Implemented (2026-12-27, released with 0.11.0):** steps 1 to 3 and 5 below, in
 `vlc.py`: a random password for each VLC, kept with its port and pid in
 `vlc-control.json` (0600, in the log folder), and a free port when 9099 is
 taken. Step 4 on Linux: the port must be held by VizGui's own account, checked

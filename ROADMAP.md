@@ -4,14 +4,14 @@ Where vizgui is headed: from a working single-user Linux app to something
 **anyone can download and use, cross-platform, with ease-of-use and
 functionality out of the box.**
 
-Current release: **v0.10.2** · Linux daily-driven, with a redesigned interface
+Current release: **v0.11.0** · Linux daily-driven, with a redesigned interface
 (Qt Quick, now the default; the classic window stays available), a
 streaming-style Library, an optional headless server, connected GUI with full Setup, TV remote
 keys for Vizio, Samsung, LG and Google TV, an encrypted link for desktops on
 other computers, a Flatpak (signed repository on GitHub Pages), an
 experimental Windows installer, and experimental native SMB mounting on
-Windows and macOS (checked on GitHub's runners). `main` has **2260 passing
-tests** (full isolated run: 2026-12-27), covering the Library scanner and API, reconnect,
+Windows and macOS (checked on GitHub's runners). `main` has **2730 passing
+tests** (full isolated run: 2026-12-28), covering the Library scanner and API, reconnect,
 interrupted-playback recovery, playback-request feedback, HDR tone mapping,
 guarded 4K compatibility fallback, SPAKE2 pairing, and the TV remote protocols
 (against fake TVs). The `dev` branch is `main` plus experimental
@@ -51,14 +51,14 @@ can change with what testers find. The phases further down keep the detail.
   Remote tab that fits its screen, and converted videos counted from where they
   really begin, with their sound from there too. The simulated TVs began
   exactly where asked, which real ones don't, so no test had noticed.
-- **Next:** installs and updates that follow releases instead of `main` (the
-  `stable` branch), and a random password for VLC's control interface. Both
-  done, for the next release.
+- **Released with 0.11.0:** installs and updates that follow releases instead of
+  `main` (the `stable` branch), and a random password for VLC's control
+  interface.
 - **From 0.10.0 on, outside testers.** Other people's TVs, networks and
   libraries, before 1.0 rather than during it, with a short redacted
   bug-report path.
 - **Right after 0.10.0, before profiles: make `engine.py` smaller.** Done
-  2026-12-27, for the next release: from 2,504 lines to about 1,970, with no
+  2026-12-27, released with 0.11.0: from 2,504 lines to about 1,970, with no
   change in behavior. The phone and desktop commands, the format fallback and the TV's
   own remote have files of their own (`engine_phone.py`, `engine_formats.py`,
   `engine_tv.py`), "whose place is it" is in `places.py` and explained in
@@ -75,10 +75,8 @@ can change with what testers find. The phases further down keep the detail.
   `VIZGUI_HOUSE_EVENINGS` after any change to playback. Next: what real TVs do
   wrong, such as reporting PLAYING with no picture, and replaying a session
   recorded from a real one. It can't prove what a real TV's decoder or
-  firmware does. Known and left for later: a computer that loses the network
-  just as an episode ends in its own VLC doesn't tell the server afterwards,
-  so that episode isn't marked watched.
-- **0.11, whose place and which screen.** First, soft local profiles (built
+  firmware does.
+- **0.11, whose place and which screen.** Released 2026-12-28. First, soft local profiles (built
   2026-12-27, `profiles.py`): a name and color, no password, email or account;
   each with its own history and Continue watching; a device remembers its
   profile, and playback counts for whoever started it, with no "watching
@@ -87,7 +85,8 @@ can change with what testers find. The phases further down keep the detail.
   Then two people watching different things at once (asked for 2026-12-27): a
   playback of its own for each screen, where the server had one for all of
   them, and each phone or window following the screen it picked. Two converted
-  videos at once need measuring.
+  videos at once were measured (BACKLOG.md): fine up to 4K, but not when one of
+  them is HDR kept at 4K.
   Decided 2026-12-27: anyone can pick any screen and control it. Play on a
   screen someone else is using asks first, saying what's on and how long is
   left, with "Pick another screen" as the main button and "Take over" as the
@@ -103,16 +102,16 @@ can change with what testers find. The phases further down keep the detail.
   the phone page and the app; (4) two people on two real screens: tried
   2026-12-28 with a Vizio TV and the server's VLC, and all of it worked, but
   what someone had left paused in VLC was replaced without asking. It asks too
-  now; to be tried once more.
+  now.
   Asked for 2026-12-28, before others at home use it: someone's own computer
-  isn't a screen for everyone, as a TV is. Built the same day (`access.py`), to
-  be tried: each paired phone and computer is someone's, or anyone's, and each
+  isn't a screen for everyone, as a TV is. Built the same day (`access.py`):
+  each paired phone and computer is someone's, or anyone's, and each
   screen says who can use it. The server's own VLC starts as the first
   person's, TVs as everyone's. What isn't yours isn't shown. It doesn't stop
   someone sitting at the server's computer, or listening in on the Wi-Fi: the
   phone page is plain HTTP.
-  Then playing on another computer's VLC, picked by its name (rules in
-  BACKLOG.md).
+  Next, after 0.11.0: playing on another computer's VLC, picked by its name
+  (rules in BACKLOG.md).
   Added 2026-12-28 at the user's request: keys for playback and the window,
   with a list (?) and a place to change them (`qmlbridge/keybinds.py`).
 - **0.12, first use and keyboard.** First-run setup, every main action
@@ -309,7 +308,7 @@ makes manual testing untenable.
       and cuts a GitHub release (AUR & Flatpak can reference these tags).
 - [x] **`CHANGELOG.md`** (keep-a-changelog style).
 - [x] Cut tags **`v0.1.0`**, **`v0.2.0`**, **`v0.3.0`**,
-      **`v0.4.0`**, **`v0.4.1`**, **`v0.5.0`**, **`v0.6.0`**, **`v0.6.1`**, **`v0.7.0`**, **`v0.8.0`**, **`v0.8.1`**, **`v0.9.0`**, **`v0.10.0`**, **`v0.10.1`**, and **`v0.10.2`**. The release workflow builds
+      **`v0.4.0`**, **`v0.4.1`**, **`v0.5.0`**, **`v0.6.0`**, **`v0.6.1`**, **`v0.7.0`**, **`v0.8.0`**, **`v0.8.1`**, **`v0.9.0`**, **`v0.10.0`**, **`v0.10.1`**, **`v0.10.2`**, and **`v0.11.0`**. The release workflow builds
       sdist/wheel artifacts and creates GitHub Releases from version tags.
 - [x] Add a stable `vizgui` PKGBUILD targeting v0.5.0
       (`packaging/vizgui/`), alongside the rolling `vizgui-git`

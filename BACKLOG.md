@@ -38,10 +38,6 @@ deferred if they are not worth pursuing.
 - **Whoever picks a name on a device for anyone sees that person's history** —
   As meant (2026-12-28): that's what "Anyone" is. Pair a device for someone to
   keep theirs apart.
-- **README's install command runs `main`'s `install.sh`** — Open (2026-12-27).
-  It installs the newest release, but the script itself is the development one:
-  the one in 0.10.2 would still install `main`. Once 0.10.3 is out, change
-  `main` to `stable` in the command (README, docs/BETA_TESTING.md).
 - **Direct 4K Cast showed a black screen** — Partially mitigated. HDR tone mapping
   now plays successfully on the tested Vizio 4K receiver, and its 1080p fallback
   works. Direct 4K H.264 and HEVC samples previously failed to show picture.

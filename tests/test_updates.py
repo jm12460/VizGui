@@ -223,7 +223,7 @@ def test_git_clone_updates_when_clean(clone, monkeypatch):
 
 
 def test_git_clone_moves_to_the_release_not_to_newer_work(clone, monkeypatch):
-    """Clones follow main (every copy installed before 0.10.3 does), but the
+    """Clones follow main (every copy installed before 0.11.0 does), but the
     Update button stops at the newest release."""
     user, publish = clone
     work = user.parent / "work"

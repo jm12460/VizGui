@@ -10,10 +10,18 @@ VizGui is a Python/PySide6 local media caster for Chromecast/SmartCast and VLC.
 It supports local and SMB media sources, a streaming-style Library (posters,
 per-show progress, next-up), a phone remote, continue-watching,
 subtitle/audio/chapter controls, and an optional persistent headless playback
-server with connected desktop clients. The server owns one playback session;
+server with connected desktop clients. The server owns a playback session for each screen;
 standalone observer mode must not seize or stop server-owned Cast playback.
 
-The latest release is **v0.10.2** (2026-12-27): repackaged videos counted from
+The latest release is **v0.11.0** (2026-12-28): people with a history each
+(`vizgui/profiles.py`), an engine for every screen so two people can watch
+different things (`vizgui/screens.py`), whose each device is and who gets to
+which screen (`vizgui/access.py`, `vizgui/devices.py`), the window's keys
+(`vizgui/qmlbridge/keybinds.py`), and a random password for each VLC. Whose
+place counts is explained in [WHOSE_PLACE.md](WHOSE_PLACE.md); what three
+reviews found is in `tests/test_two_people.py`, `test_private_changes.py`,
+`test_changed_meanwhile.py` and `test_last_review.py`.
+v0.10.2 (2026-12-27): repackaged videos counted from
 the keyframe they begin at (`transcode.stream_began`, `Engine._stream_begins`),
 with their sound from there; tracks for "VLC on this PC"
 (`vizgui/qmlbridge/localtracks.py`); the phone's position bar and fitting Remote
@@ -137,7 +145,7 @@ hasn't run on a Windows 11 PC, a Mac or a real NAS
 
 ## Verification and open checks
 
-The isolated clone's full test run of `main` passed 2260 tests on 2026-12-27;
+The isolated clone's full test run of `main` passed 2730 tests on 2026-12-28;
 the count is also recorded in
 [`ROADMAP.md`](../ROADMAP.md). Automated tests use mocks and temporary state;
 they do not validate TV firmware or codecs. See
