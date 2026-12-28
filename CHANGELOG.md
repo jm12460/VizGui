@@ -20,6 +20,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Covers from before the TMDB key was added** never changed: only shows and
   movies without any picture were looked up. The others now are too, when
   they're next shown. If TMDB has nothing or doesn't answer, the old one stays.
+- **A folder with several movies**, such as a trilogy, showed only the largest
+  one. Each now has its own place in Movies.
 - **Your place wasn't saved** when VizGui restarted while VLC played on: it
   still showed as playing, but VizGui no longer knew which file it was.
 

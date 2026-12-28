@@ -425,7 +425,7 @@ def poster_path(item, tmdb=None, download=None, frame=None, now=time.time):
             if os.path.isfile(dest):           # TMDB's, or still the one from before
                 return dest
         folder = item.get("folder")
-        img = local_image(folder) if folder else None
+        img = local_image(folder) if folder and not item.get("shared") else None
         if img:
             try:
                 shutil.copyfile(img, dest)

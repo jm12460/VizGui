@@ -115,6 +115,59 @@ def test_scan_groups_shows_and_movies(media):
     assert all(len(k) == 16 for k in list(shows) + list(movies))
 
 
+@pytest.mark.parametrize("folder, videos, movies", [
+    # a trilogy, as downloaded
+    ("Some Tale Trilogy 1984-1994 REMASTERED 1080p BluRay", {
+        "Some Tale 1984 EXTENDED 1080p.mkv": 220, "Some Tale II The Next Part 1990 1080p.mkv": 196,
+        "Some Tale III 1994 1080p.mkv": 208, "Some Tale 1984 Sample.mkv": 4},
+     [("Some Tale", 1984), ("Some Tale II The Next Part", 1990), ("Some Tale III", 1994)]),
+    ("Boxer Collection", {"Boxer.mkv": 90, "Boxer II.mkv": 80, "Boxer III.mkv": 85, "Extras.mkv": 60},
+     [("Boxer", None), ("Boxer II", None), ("Boxer III", None)]),
+    ("Remakes", {"Big Ape 1933.mkv": 20, "Big Ape 1976.mkv": 80, "Big Ape 2005.mkv": 120},
+     [("Big Ape", 1933), ("Big Ape", 1976), ("Big Ape", 2005)]),
+    ("Two Films", {"First Film (1990)/film.mkv": 80, "Second Film (1995)/film.mkv": 80},
+     [("First Film", 1990), ("Second Film", 1995)]),
+    ("Saga 2010-2011", {"Saga Part 1 2010.mkv": 80, "Saga Part 2 2011.mkv": 90},
+     [("Saga Part 1", 2010), ("Saga Part 2", 2011)]),
+    # one movie and what came with it
+    ("Film (1999)", {"Film.1999.CD1.avi": 70, "Film.1999.CD2.avi": 69}, [("Film", 1999)]),
+    ("Old Film", {"Old Film CD1.avi": 70, "Old Film CD2.avi": 69}, [("Old Film", None)]),
+    ("Film (1982)", {"Film Final Cut.mkv": 90, "Film Workprint.mkv": 80}, [("Film", 1982)]),
+    ("Film (1982) [1080p]", {"Film 1982 Theatrical.mkv": 90, "Film 1982 Director's Cut.mkv": 95},
+     [("Film", 1982)]),
+    ("Film 2004", {"Film 2004.mkv": 90, "Making of Film 2003.mkv": 40, "Old Short 1987.mkv": 3,
+                   "Film-trailer.mkv": 1, "ETRG.mp4": 1}, [("Film", 2004)]),
+    ("Disc", {"BDMV/STREAM/00001.m2ts": 90, "BDMV/STREAM/00002.m2ts": 80}, [("Disc", None)]),
+    ("Ripped", {"title_t00.mkv": 90, "title_t01.mkv": 80}, [("Ripped", None)]),
+])
+def test_a_movie_folder_with_several_movies(tmp_path, folder, videos, movies):
+    for name, size in videos.items():
+        touch(tmp_path, f"Movies/{folder}/{name}", size)
+    shows, found = L.scan_source(0, str(tmp_path))
+    assert not shows
+    assert sorted((m["title"], m["year"] or 0) for m in found.values()) == sorted(
+        (t, y or 0) for t, y in movies)
+    assert len({m["path"] for m in found.values()}) == len(movies)
+
+
+def test_movies_that_share_a_folder_do_not_share_its_poster(tmp_path, monkeypatch):
+    for name in ("One Film 1990.mkv", "Two Film 1995.mkv", "Sub/Three Film 1999.mkv"):
+        touch(tmp_path, f"Movies/Set/{name}", 80)
+    touch(tmp_path, "Movies/Set/poster.jpg", 7)
+    touch(tmp_path, "Movies/Set/Sub/poster.jpg", 9)
+    (tmp_path / "Movies/Set/One Film 1990.nfo").write_text(
+        "<movie><title>One Film: Its Real Name</title></movie>")
+    from vizgui import artwork
+    monkeypatch.setattr(artwork, "POSTER_DIR", str(tmp_path / "posters"))
+    monkeypatch.setattr(artwork, "tmdb_key", lambda: "")
+    _, found = L.scan_source(0, str(tmp_path))
+    by = {m["title"]: m for m in found.values()}
+    assert by["One Film"]["nfo"]["title"] == "One Film: Its Real Name" and "nfo" not in by["Two Film"]
+    pictures = {t: artwork.poster_path(m, frame=lambda video, dest: False) for t, m in by.items()}
+    assert pictures["One Film"] is None and pictures["Two Film"] is None
+    assert os.path.getsize(pictures["Three Film"]) == 9
+
+
 def test_keys_stable_across_scans(media):
     first = L.scan_source(0, media)
     second = L.scan_source(0, media)

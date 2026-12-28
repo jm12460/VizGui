@@ -164,8 +164,9 @@ Appearance), or `viz-gui --ui=classic` for one start.
   [TMDB](https://www.themoviedb.org/) key in Settings → Library → **TMDB key**,
   TMDB fills in what's missing and supplies posters and episode pictures (only
   titles, TMDB ids and season numbers are sent). Without one, posters come from
-  `poster.jpg` / `folder.jpg` / `cover.jpg` or a frame of the video. Shows and movies whose names were read
-  wrong can be renamed.
+  `poster.jpg` / `folder.jpg` / `cover.jpg` or a frame of the video. A folder
+  with several movies in it, such as a trilogy, shows each of them. Shows and
+  movies whose names were read wrong can be renamed.
 - **Files and Search:** browse each source's folders, and search shows,
   movies, episodes and files at once (Ctrl+F).
 - **Plays almost anything on Cast:** H.264 MP4 is sent directly, H.264 MKV is

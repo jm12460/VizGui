@@ -7,7 +7,8 @@ and unit-testable with temporary directories. Artwork lives in ``artwork.py``.
 Layout heuristics, chosen to cope with real-world download names:
 
 * Leading category folders (``TV``, ``Movies``, ``Anime`` ...) are skipped.
-* Under a movie category every entry is one movie (largest video in a folder).
+* Under a movie category every entry is one movie (largest video in a folder),
+  unless its videos have the names of several ("Trilogy").
 * Elsewhere, a folder is a show when it holds several videos or any episode
   marker (``S01E02``, ``1x02``, ``EP12``); a folder with one plain video is a
   movie. Loose files with an episode marker are grouped by their parsed title and
@@ -260,6 +261,44 @@ def _largest(paths):
     return max(paths, key=size)
 
 
+# "Film CD1" and "Film CD2" are one film; so are "Part 1" and "Part 2" of the
+# same year.
+_PART = re.compile(r"(?<![a-z0-9])(?:cd|dis[ck]|dvd|part|pt)[ ._-]?\d{1,2}(?![a-z0-9])", re.I)
+_BONUS = re.compile(r"making of|behind the scenes|deleted scenes|"
+                    r"(?:bonus|extras?|featurettes?|trailers?|interviews)$", re.I)
+# Names discs and rippers give: "00001.m2ts", "title_t00.mkv".
+_NO_NAME = re.compile(r"(?:title|track|video|movie|film|clip|chapter)?t?\d*")
+
+
+def _several_movies(vids, folder):
+    """[(video, title, year)] when a movie's folder holds several movies, such
+    as a trilogy; [] when it's one, with other cuts, parts or bonus videos."""
+    # "Film (1982)" is one film, whatever its videos are called.
+    one_film = len(set(_YEAR.findall(os.path.basename(folder)))) == 1
+    sizes = {}
+    for v in vids:
+        try:
+            sizes[v] = os.path.getsize(v)
+        except OSError:
+            sizes[v] = 0
+    films = {}
+    for v in vids:
+        title, year = clean_title(os.path.basename(v))
+        if year is None and os.path.dirname(v) != folder:      # "Film 2 (1990)/film.mkv"
+            t, y = clean_title(os.path.basename(os.path.dirname(v)))
+            title, year = (t, y) if y else (title, year)
+        name = re.sub(r"[\W_]+", "", _PART.sub(" ", title).casefold())
+        if _BONUS.search(title) or sizes[v] < max(sizes.values()) / (10 if year else 3):
+            continue
+        if year is None and (one_film or _NO_NAME.fullmatch(name)):
+            continue
+        films.setdefault((name, year), []).append((v, title, year))
+    if len(films) < 2:
+        return []
+    return sorted((max(same, key=lambda f: sizes[f[0]]) for same in films.values()),
+                  key=lambda f: natural_key(f[0]))
+
+
 def _with_nfo(item, nfo):
     """Keep what an .nfo says beside the parsed name: ``title`` stays the
     parsed one (it groups loose episodes), the .nfo's title is shown instead
@@ -299,12 +338,15 @@ class SourceScan:
     def run(self, on_unit=None):
         self._visit(self.root, False, on_unit or (lambda: None))
 
-    def _add_movie(self, path, ident, title, year, folder, nfo=None):
+    def _add_movie(self, path, ident, title, year, folder, nfo=None, shared=False):
+        """``shared``: other movies are in ``folder`` too, so a poster there
+        isn't this one's."""
         key = make_key(self.src, "m:" + ident)
         self.movies[key] = _with_nfo({"key": key, "kind": "movie", "title": title, "year": year,
                                       "path": path, "folder": folder, "src": self.src,
                                       "added": _mtime(path),
-                                      "oid": os.path.join(self.root, ident)}, nfo)
+                                      "oid": os.path.join(self.root, ident),
+                                      **({"shared": True} if shared else {})}, nfo)
         return key
 
     def _add_show(self, folder, eps, title, year, ident, into=None, nfo=None):
@@ -359,7 +401,17 @@ class SourceScan:
                 title, year = clean_title(nm)
                 marked = any(parse_episode(os.path.basename(v))[1] is not None
                              for v in vids)
-                if in_movies or (len(vids) == 1 and not marked):
+                several = _several_movies(vids, full) if in_movies and len(vids) > 1 else []
+                if several:
+                    folders = [os.path.dirname(v) for v, _, _ in several]
+                    for (video, title, year), where in zip(several, folders):
+                        alone = where != full and folders.count(where) == 1
+                        nfo = _item_nfo(nfos, [os.path.splitext(video)[0],
+                                               *([os.path.join(where, "movie")] if alone else [])],
+                                        "movie")
+                        keys.append(self._add_movie(video, os.path.relpath(video, self.root),
+                                                    title, year, where, nfo, shared=not alone))
+                elif in_movies or (len(vids) == 1 and not marked):
                     video = _largest(vids)
                     nfo = _item_nfo(nfos, [os.path.splitext(video)[0],
                                            os.path.join(os.path.dirname(video), "movie"),
