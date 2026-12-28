@@ -302,7 +302,7 @@ def test_controls_and_a_refused_file():
 class Controller(QObject):
     status_changed = Signal(dict)
     connection_changed = Signal(bool)
-    error = Signal(str)
+    error, refused = Signal(str), Signal(dict)
     server_restarted = Signal()
 
     def __init__(self, client):

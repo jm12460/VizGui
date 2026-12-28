@@ -47,6 +47,12 @@ Flickable {
                     Text { textFormat: Text.PlainText; text: playback.statusText + (people.watcher && playback.hasMedia ? " · for " + people.watcher : "")
                            color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 14 }
                 }
+                Repeater {
+                    model: playback.elsewhere
+                    delegate: Text { textFormat: Text.PlainText; required property string modelData
+                                     Layout.fillWidth: true; text: modelData; elide: Text.ElideRight
+                                     color: Theme.textDim; font.family: Theme.font; font.pixelSize: 13 }
+                }
             }
         }
 

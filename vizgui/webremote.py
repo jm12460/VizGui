@@ -176,7 +176,7 @@ class _WebHandler(BaseHTTPRequestHandler):
         if u.path == "/api/sessions":
             return self._json(sessions_info())
         if u.path in ("/api/status", "/api/sessions/default/status"):
-            return self._json({**self.win.web_status(), "server": server_info()})
+            return self._json({**self.win.web_status(self._who()), "server": server_info()})
         if u.path == "/api/browse":
             q = urllib.parse.parse_qs(u.query)
             return self._json(web_browse(int(q.get("src", ["0"])[0]), q.get("sub", [""])[0]))

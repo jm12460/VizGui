@@ -39,6 +39,7 @@ ColumnLayout {
             required property var modelData
             property string doing: ""            // "", "edit" or "remove"
             property string color: modelData.color
+            property bool keep: modelData.noTakeover
             Layout.fillWidth: true
             spacing: 10
             RowLayout {
@@ -69,8 +70,8 @@ ColumnLayout {
                              enabled: nameField.text.trim() !== ""; onClicked: person.save() }
                 IconButton { visible: person.doing === "edit"; glyph: "close"; tip: "Cancel"; flat: true; onClicked: person.stop() }
             }
-            function save() { people.edit(modelData.id, nameField.text, color); doing = "" }
-            function stop() { color = modelData.color; doing = "" }
+            function save() { people.edit(modelData.id, nameField.text, color, keep); doing = "" }
+            function stop() { color = modelData.color; keep = modelData.noTakeover; doing = "" }
             Flow {
                 visible: person.doing === "edit"
                 Layout.fillWidth: true
@@ -89,6 +90,20 @@ ColumnLayout {
                         background: Rectangle { radius: 16; color: swatch.modelData
                                                 border.width: swatch.checked || swatch.visualFocus ? 3 : 0; border.color: Theme.text }
                     }
+                }
+            }
+            RowLayout {
+                visible: person.doing === "edit" && people.several
+                Layout.leftMargin: 52
+                spacing: 14
+                Toggle { objectName: "personKeep"; checked: person.keep; label: "Don't let others take over"
+                         onToggled: person.keep = checked }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 1
+                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: "Don't let others take over"; wrapMode: Text.WordWrap
+                           color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Label_ { text: "While they're watching, or paused for up to 30 minutes, others can only pick another screen." }
                 }
             }
             RowLayout {

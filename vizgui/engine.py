@@ -118,6 +118,7 @@ class Common:
         self.sources_revision = 0
         self.pair_attempts, self.used_pin = AttemptLimiter(), None
         self.remote_plays = {}           # each desktop player's "VLC on this PC" from here
+        self.taken = {}                  # person -> what someone else took over from them
 
 
 class Engine(PhoneCommands, FormatFallback, TvRemote):
@@ -216,6 +217,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self.places = places or Places(keep=playback_role == "owner")
         self._parked = None              # the item VLC here was paused at when left
         self._gone_since = 0.0           # when the TV was found unreachable
+        self._paused_at = None           # when it was paused, while it is
         self._awaiting = None            # [place a start asked for, since when]: see _settled
         self._started_by = ()            # the computers whose session this playback is
         self._handoff = None             # what a computer's own VLC was left at, to go on here
@@ -344,8 +346,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         elif self.target == "airplay":
             self.active.configure(t)
 
-    def pick(self, i):
-        """Someone picked this target. -> the engine it plays with."""
+    def pick(self, i, who=history.FIRST):
+        """``who`` picked this target. -> the engine it plays with."""
         self.set_target_index(i)
         return self
 
@@ -479,8 +481,14 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
     def _park(self):
         if self._now_path:
             self._parked = dict(self._ended_at(self.playback_position()),
-                                by=self._started_by, turn=self.places.turn, hidden=False,
+                                by=self._started_by, turn=self._played_since(self.places.writer),
+                                hidden=False,
                                 opening=self._awaiting is not None)
+
+    def _played_since(self, writer):
+        """A number that's another one once something else has played (for an
+        engine that has its screen to itself: for the same person)."""
+        return self.places.turn
 
     def _back_to_parked(self):
         """VLC is picked again. If anything played since, what it was paused
@@ -490,7 +498,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         parked = self._parked
         if self.target != "vlc" or parked is None:
             return
-        parked["hidden"] = parked["hidden"] or parked["turn"] != self.places.turn
+        parked["hidden"] = parked["hidden"] or parked["turn"] != self._played_since(parked["writer"])
         self._move_parked_on()
 
     def _move_parked_on(self, pos=None):
@@ -684,16 +692,21 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
 
     HANDOFF_TTL = 600         # an offer to go on here is forgotten after this long
 
-    def _take_handoff(self, left):
+    def _take_handoff(self, left, who=history.FIRST):
         """A computer switched here from its own VLC ("VLC on this PC"), which
         this server only hears about: keep its place, so every window can
-        offer to go on from there."""
+        offer to go on from there. So does what someone else took over from
+        ``who``: they can go on with it here."""
+        taken = self._common.taken.get(who)
+        if taken and not self._now_path:
+            self._offer_taken(self._common.taken.pop(who), who)
         if not isinstance(left, dict) or self.playback_role == "observer":
             return
         path, pos = left.get("path"), left.get("pos")
         if not isinstance(path, str) or type(pos) is not int or pos < 0 or not web_path_ok(path):
             return
-        if self.target == "vlc" and self._now_path and self._np_state == "PAUSED":
+        if (self.target == "vlc" and self._now_path and self._np_state == "PAUSED"
+                and self.places.who == who):
             self._park()                         # VLC here was left behind
             self._let_go()
         if self._now_path:
@@ -702,17 +715,25 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             self._parked["hidden"] = True
             self._move_parked_on(pos if _same_file(path, self._parked["path"]) else None)
         self._handoff = {"id": secrets.token_hex(8), "path": path, "pos": pos,
-                         "player": self._player_id(left),
+                         "player": self._player_id(left), "who": who,
                          "title": os.path.basename(path), "at": time.monotonic()}
         self._changed()
 
-    def handoff(self):
-        """{id, path, pos, title, name} to offer on the current target, or None."""
+    def _offer_taken(self, taken, who):
+        newest = history.place(taken["path"], who)
+        self._handoff = {**{k: taken[k] for k in ("id", "path", "title", "on")}, "who": who,
+                         "pos": newest["pos"] if newest else taken["pos"], "player": "",
+                         "at": time.monotonic()}
+        self._changed()
+
+    def handoff(self, who=history.FIRST):
+        """{id, path, pos, title, name} to offer ``who`` on this target, or
+        None. ``on``: the screen it was on, unless that was a computer's VLC."""
         offer = self._handoff
-        if (offer is None or self._now_path
+        if (offer is None or self._now_path or offer["who"] != who
                 or time.monotonic() - offer["at"] > self.HANDOFF_TTL):
             return None
-        return {**{k: offer[k] for k in ("id", "path", "pos", "title")},
+        return {**{k: offer.get(k, "") for k in ("id", "path", "pos", "title", "on")},
                 "name": _display(offer["title"])}
 
     def active_target_name(self):
@@ -1828,6 +1849,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._np_dur = st.get("dur", 0)
         self._np_state = st.get("state", "")
         self._np_playing = self._np_state in ("PLAYING", "")
+        self._paused_at = (None if self._np_state != "PAUSED" else
+                           time.monotonic() if self._paused_at is None else self._paused_at)
         self._settled()
         self._seeks.reported(self.active_target_name(), self._np_state, self.playback_position())
         if type(st.get("pos")) is int and st["pos"] >= 0:

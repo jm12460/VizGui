@@ -99,9 +99,9 @@ can change with what testers find. The phases further down keep the detail.
   Steps: (1) nothing shared between two TVs, done: address, remote, served
   files, burned-in subtitles and log are each TV's own; (2) an engine for each
   screen, done (`screens.py`): a TV that isn't picked is still followed, with
-  its place, next episode and recovery after a restart; (3) each device picks its own screen, in the API, the phone page and
-  the app; (4) two people on two screens in the simulated house, then on real
-  ones.
+  its place, next episode and recovery after a restart; (3) everyone picks a screen of their own, the same one on
+  all their devices, and a screen that's in use asks first, done: on the server,
+  the phone page and the app; (4) two people on two real screens.
   Then playing on another computer's VLC, picked by its name (rules in
   BACKLOG.md).
 - **0.12, first use and keyboard.** First-run setup, every main action

@@ -173,8 +173,9 @@ Item {
                             implicitHeight: 48
                             enabled: modelData.selectable
                             hoverEnabled: true
-                            Accessible.name: modelData.name + (modelData.note ? ", " + modelData.note : "")
-                            onClicked: { playback.selectTarget(index); picker.close() }
+                            Accessible.name: modelData.name + (below ? ", " + below : "")
+                            readonly property string below: modelData.note || modelData.watching
+                            onClicked: { picker.close(); playback.selectTarget(index) }   // (that may replace this row)
                             background: Rectangle { radius: 10; color: choice.index === playback.targetIndex ? Theme.hover
                                                                    : choice.hovered ? Theme.subtle : "transparent" }
                             contentItem: RowLayout {
@@ -185,7 +186,7 @@ Item {
                                     spacing: 1
                                     Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: choice.modelData.name; color: Theme.text
                                            font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold; elide: Text.ElideRight }
-                                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; visible: text !== ""; text: choice.modelData.note
+                                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; visible: text !== ""; text: choice.below
                                            color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12; elide: Text.ElideRight }
                                 }
                                 Icon { Layout.rightMargin: 10; visible: choice.index === playback.targetIndex

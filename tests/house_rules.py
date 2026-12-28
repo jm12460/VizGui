@@ -18,8 +18,12 @@ Everyone has places of their own (profiles.py). What plays counts for whoever
 picked it, also after Next or a jump by someone else, so all of this is held
 against that person's history, and nobody else's may change.
 
-The server follows every TV something was started on, whichever screen is picked.
-The desktop app on Windows follows only the one that's picked.
+    in use         where someone else is watching, Play asks first, and only
+                   then; whoever is taken over from is told
+
+Everyone has a screen picked of their own (screens.py), the same one on all their
+computers. The server follows every TV something was started on, picked or not.
+The desktop app on Windows has one for everybody, and follows only that one.
 
 Accepted on purpose, so not reported: a TV left for another screen plays on,
 and is only stopped by "Continue here"; a TV stopped with its own remote in
@@ -55,9 +59,12 @@ class Rules(logging.Handler):
         self.reach = {}                                  # (screen, path) -> (furthest, when)
         self.plays = collections.defaultdict(list)       # screen -> (when, path)
         self.hands = set()                               # VLCs played by hand while left
-        self.server_screen = house.tvs["192.0.2.1"]      # the last one picked for the server
+        self.picks = {self._slot(who): house.tvs["192.0.2.1"] for who in house.people}
+        self.pickers = {}                                # who picked -> the computer they did it on
         self.unknown = set()                             # TVs with something on them that's forgotten
-        self.picker, self._previous = None, -1e9
+        self.vlc_left = False                            # whoever watched on the server's VLC left it
+        self.told = {}                                   # computer -> when it was last refused
+        self._previous = -1e9
         app_log.addHandler(self)
 
     now = property(lambda self: self.house.clock.now)
@@ -83,14 +90,36 @@ class Rules(logging.Handler):
 
     # ── what people did ────────────────────────────────────────────────────
 
+    def _slot(self, who):
+        """Whose pick counts for ``who``: their own, or everybody's."""
+        return "" if self.house.on_windows else who
+
     def _screen_of(self, computer):
         """The screen a button there is meant for; None if it's not sure:
-        someone else has just picked another one for the server."""
+        another one has just been picked, on another computer."""
         if computer.on_own_vlc:
             return computer.vlc
-        if computer is self.picker or computer.screen is self.server_screen:
-            return self.server_screen
+        slot = self._slot(computer.person)
+        if computer is self.pickers.get(slot) or computer.screen is self.picks[slot]:
+            return self.picks[slot]
         return None
+
+    def _theirs(self, screen, who):
+        """Whether someone else than ``who`` is watching there: True, False,
+        or None when VizGui may not agree, as something has just changed. (A
+        computer's own VLC is for whoever sits there.)"""
+        if any(c.vlc is screen for c in self.house.computers):
+            return False
+        if (screen is None or not getattr(screen, "reachable", True) or getattr(screen, "foreign", False)
+                or screen in self.unknown or screen in self.hands
+                or screen.path and (screen not in self.whose or screen.state not in ("PLAYING", "PAUSED"))
+                or self.now - max(self._previous, self.house.disturbed, screen.since) < 15
+                or self.now - (screen.last or (None, 0, "", -1e9))[3] < 15):
+            return None
+        if screen is self.house.server_vlc and screen.state == "PAUSED" and self.vlc_left:
+            # Paused, as they went somewhere else. (Back there, it may be theirs again.)
+            return False if self.picks[self._slot(self.watcher(screen))] is not screen else None
+        return screen.path is not None and self.watcher(screen) != who
 
     def _put(self, screen, path, pos, who=None):
         """A person put it at ``pos``. Whose is only sure when they picked it:
@@ -99,13 +128,16 @@ class Rules(logging.Handler):
         for one in whose or self.house.people:
             self.puts[one, path].append((self.now, pos))
 
-    def _meant_for(self, screen, asks):
+    def _meant_for(self, screen, asks, began=False):
         """Whoever picked something for this screen last. (One that's not sure
-        was for some screen of the server's, or its own computer's.)"""
+        was for some screen of the server's, or its own computer's; ``began``:
+        only if it did start here.)"""
+        played = {path for when, path in self.plays[screen] if self.now - when < 120}
         since = self.decided.get(screen, -1e9)
         found = [a["who"] for a in asks if a["who"] and a["when"] > since
                  and self.now - a["when"] < 120 and (a["screen"] is screen or a["screen"] is None and (
-                     a["by"].vlc is screen or all(c.vlc is not screen for c in self.house.computers)))]
+                     a["by"].vlc is screen or all(c.vlc is not screen for c in self.house.computers))
+                     and (not began or a["paths"] & played))]
         return found[-1] if found else self.whose.get(screen)
 
     def watcher(self, screen):
@@ -137,20 +169,24 @@ class Rules(logging.Handler):
             return
         self.later(45 if screen in self.house.tvs.values() else 20, lambda: any(
             when >= asked and played == path for when, played in self.plays[screen]
-        ) or self.broken("no answer", f"{screen.name} never played {self.house.label(path)}"))
+        ) or self.told.get(computer, -1e9) >= asked                      # (someone else is watching there)
+            or self.broken("no answer", f"{screen.name} never played {self.house.label(path)}"))
 
     def picked(self, computer, target):
         for ask in self.asks:
-            if self.now - ask["when"] < 5:
+            by = ask["by"] and self._slot(ask["by"].person)
+            if self.now - ask["when"] < 5 and by in (None, self._slot(computer.person)):
                 ask["screen"] = None                     # may well be meant for this one
         was = computer.vlc if computer.on_own_vlc else None
         touched = self.touched                           # by hand, just before: VizGui can't know yet
         if target < 3 and computer.client.online and self.house.server is not None:
-            before, self.picker = self.server_screen, computer
-            self.server_screen = (self.house.server_vlc if target == 2
-                                  else list(self.house.tvs.values())[target])
-            if before is self.house.server_vlc and self.server_screen is not before:
-                was = was or before
+            slot = self._slot(computer.person)
+            before, self.pickers[slot] = self.picks[slot], computer
+            self.picks[slot] = (self.house.server_vlc if target == 2
+                                else list(self.house.tvs.values())[target])
+            if (before is self.house.server_vlc and self.picks[slot] is not before
+                    and (self.house.on_windows or self.watcher(before) == computer.person)):
+                was, self.vlc_left = was or before, True
         if was is not None and was.state == "PLAYING" and (was, True) != (touched[0], self.now - touched[1] < 5):
             self.later(12, lambda: was.state == "PLAYING" and self.broken(
                 "unwatched", f"{was.name} plays on after another screen was picked"))
@@ -160,10 +196,46 @@ class Rules(logging.Handler):
         pos = 0 if over or saved.get("finished") or saved.get("pos", 0) <= 30 else saved["pos"]
         screen = self._screen_of(computer)
         live = [s.pos for s in self.house.screens if s.path == path]    # or where it is by now
-        self._ask(screen, {path}, pos, slack=25 if pos else 1, where=[] if over else live,
+        theirs = self._theirs(screen, computer.person)
+        if theirs and computer.client.online:
+            asked = self.now
+            self.later(5, lambda: self.told.get(computer, -1e9) >= asked or self.broken(
+                "in use", f"{computer.name} wasn't asked about {screen.name}, "
+                          f"where {self.watcher(screen)} is watching"))
+        self._ask(screen, {path}, pos, slack=25 if pos else 3 if live else 1, where=[] if over else live,
                   by=computer)
-        if screen is not None:
+        self.asks[-1].update(theirs=theirs, refused=False)
+        if screen is not None and theirs is False:
             self._expect_play(screen, path, computer)
+
+    def refused(self, computer, result):
+        """The server didn't start it, as someone else is watching there."""
+        self.told[computer] = self.now
+        ask = next((a for a in reversed(self.asks) if a["by"] is computer), None)
+        if ask is None or result.get("path") not in ask["paths"]:
+            return
+        self.asks.remove(ask)
+        self.house.log(f"{computer.name}: {result['screen']['who']} is watching there")
+        if ask.get("theirs") is False:
+            self.broken("in use", f"{computer.name} was asked, but nobody else is watching "
+                                  f"on {ask['screen'].name}")
+
+    def instead(self, computer, target, path, pos, take_over):
+        """Another screen after all, or this one all the same."""
+        if target != computer.target:
+            self.picked(computer, target)
+        screen = computer.vlc if target == 3 else self.picks[self._slot(computer.person)]
+        watched, theirs = self.watcher(screen), self._theirs(screen, computer.person)
+        self._ask(screen, {path}, pos, slack=25 if pos else 1, by=computer,
+                  where=[s.pos for s in self.house.screens if s.path == path])
+        self.asks[-1].update(theirs=None)
+        if theirs is False or take_over:
+            self._expect_play(screen, path, computer)
+        if theirs and take_over:
+            there = next((c for c in self.house.computers if c.person == watched), None)
+            self.later(12, lambda: there is None or not there.client.online or there.person != watched
+                       or (there.status.get("taken") or {}).get("by") == computer.person
+                       or self.broken("in use", f"{watched} wasn't told that {screen.name} was taken over"))
 
     def pressed(self, computer, button):
         screen = self._screen_of(computer)
@@ -230,12 +302,17 @@ class Rules(logging.Handler):
         if any(s.path == path and s not in (screen, source) for s in self.house.screens):
             where += [(history.load(who).get(path) or {}).get("pos", 0)      # someone else is further
                       for who in self.house.people]
+        since = next((at for at, p in reversed(self.plays[source]) if p == path), self.now) if source else 0
+        where += [to for (s, p), (to, at) in self.reach.items()                  # or was meanwhile
+                  if p == path and s is not source and at > since > 0]
         self._ask(screen, {path}, where[0], slack=15 if real else 25, source=source, where=where[1:],
                   by=computer)
         if screen is None or not computer.client.online:
             return
-        self._expect_play(screen, path)
-        if real and source is not screen and source not in self.hands:     # (played on by hand)
+        self.asks[-1].update(theirs=self._theirs(screen, computer.person))
+        self._expect_play(screen, path, computer)
+        by_hand = source in self.hands or (self.touched[0] is source and self.now - self.touched[1] < 5)
+        if real and source is not screen and not by_hand:
             self.later(20, lambda: source.state == "PLAYING" and source.path == path and self.broken(
                 "both", f"{self.house.label(path)} plays on on {source.name} after Continue here"))
 
@@ -262,8 +339,8 @@ class Rules(logging.Handler):
     def restarted(self):
         # The screen it was on, it's on again. A TV the app left playing for that is forgotten.
         self.unknown.update(tv for tv in self.house.tvs.values() if self.house.on_windows
-                            and tv.path and tv is not self.server_screen)
-        self.picker = None
+                            and tv.path and tv is not self.picks[""])
+        self.pickers = {}
 
     # ── what the screens did ───────────────────────────────────────────────
 
@@ -271,6 +348,7 @@ class Rules(logging.Handler):
         """Judged when it has lasted: one that's replaced at once was on its
         way already, and no one minds."""
         start = (self.now, path)
+        self.vlc_left = self.vlc_left and screen is not self.house.server_vlc
         self.plays[screen].append(start)
         self.truth.pop(path, None)
         last, asks = screen.last or (None, 0, "", -1e9), list(self.asks)
@@ -283,7 +361,9 @@ class Rules(logging.Handler):
                     and (a["screen"] is screen or a["screen"] is None and not (
                         follows and last[2] == "end"))), default=-1)
         if mine >= 0:
-            self.whose[screen] = self._meant_for(screen, asks[:mine + 1]) or history.FIRST
+            if asks[mine]["who"] and asks[mine]["screen"] is None:
+                asks[mine]["screen"] = screen            # now it's sure
+            self.whose[screen] = self._meant_for(screen, asks[:mine + 1], began=True) or history.FIRST
             self.decided[screen] = asks[mine]["when"]
         self.started_for[self.watcher(screen), path].add(screen)
         if follows:
@@ -305,6 +385,9 @@ class Rules(logging.Handler):
             return                                       # auto-next
         if here:
             ask = here[-1]
+            if ask.get("theirs"):
+                return self.broken("in use", f"{house.label(path)} started on {screen.name} while "
+                                             "someone else was watching there")
             if stopped > ask["when"] and now - stopped > 1:
                 return self.broken("after stop", f"{house.label(path)} started on {screen.name} "
                                                  f"{now - stopped:.0f}s after Stop")
@@ -344,7 +427,7 @@ class Rules(logging.Handler):
             return next(c for c in house.computers if c.vlc is screen).on_own_vlc
         if house.server is None or screen in self.unknown:
             return False
-        return self.server_screen is screen or (
+        return screen in self.picks.values() or (
             not house.on_windows and screen in house.tvs.values() and bool(self.plays[screen]))
 
     def saved(self, path, before, after, who=history.FIRST):
@@ -416,9 +499,9 @@ class Rules(logging.Handler):
         if self.now - s.since < CALM_S or (s.last and self.now - s.last[3] < CALM_S) \
                 or not getattr(s, "reachable", True) or s in self.hands or s in self.unknown:
             return
-        if s is not c.vlc and s is not self.server_screen:
-            return self.broken("shown", f"{c.name} shows {s.name}, but {self.server_screen.name} "
-                                        "was picked")
+        picked = self.picks[self._slot(c.person)]
+        if s is not c.vlc and s is not picked:
+            return self.broken("shown", f"{c.name} shows {s.name}, but {picked.name} was picked")
         now, house = c.status.get("now") or {}, self.house
         shown = f"{c.name} shows {house.label(now.get('path'))} {now.get('state') or 'idle'} at {now.get('pos')}"
         if s.state == "PLAYING":

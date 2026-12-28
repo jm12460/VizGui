@@ -1604,8 +1604,8 @@ class MainWindow(QMainWindow):
     def web_history(self, who=history.FIRST):
         return self.engine.web_history(who)
 
-    def web_status(self):
-        return self.engine.web_status()
+    def web_status(self, who=history.FIRST):
+        return self.engine.web_status(who)
 
     def web_add_cast(self, dev):
         self.engine.web_add_cast(dev)

@@ -48,6 +48,9 @@ header .t{font-weight:800;font-size:17px}
 #people .pcols button.on{border-color:#fff}
 #people .pact{display:flex;gap:8px}
 #people .pact button{flex:1;padding:12px 6px}
+#people .pkeep{display:flex;align-items:flex-start;gap:12px;margin:2px 0 12px;font-size:14px;line-height:1.35}
+#people .pkeep input{flex:none;width:22px;height:22px;margin:0;accent-color:var(--ac)}
+#people .pkeep small{display:block;margin-top:2px;color:var(--dim);font-size:12px}
 #people .pnote{color:var(--dim);font-size:13px;line-height:1.4;margin:0 2px 10px}
 #cont{flex:none;min-height:44px;padding:9px 12px;font-size:14px;white-space:nowrap}
 /* narrow phones: drop the name so the TV picker keeps room for its text */
@@ -74,12 +77,16 @@ header .t{font-weight:800;font-size:17px}
 #conn{display:none;margin:0 16px 8px;padding:10px 12px;border-radius:10px;background:#3a2f17;color:#f5cf7a;border:1px solid #6b5420;font-size:14px;line-height:1.35}
 #conn.on{display:block}
 /* "Continue here", after another screen was picked. */
-#handoff{display:none;margin:0 16px 10px;padding:12px;border-radius:14px;background:var(--card);border:1px solid var(--ac)}
-#handoff.on{display:block}
-#handoff b{display:block;font-size:15px;overflow-wrap:anywhere}
-#handoff p{margin:4px 0 10px;color:var(--dim);font-size:13px;line-height:1.35;overflow-wrap:anywhere}
-#handoff div{display:flex;gap:10px}
-#handoff button{flex:1;padding:11px}
+#handoff,#taken{display:none;margin:0 16px 10px;padding:12px;border-radius:14px;background:var(--card);border:1px solid var(--ac)}
+#handoff.on,#taken.on{display:block}
+#handoff b,#taken b{display:block;font-size:15px;overflow-wrap:anywhere}
+#handoff p,#taken p{margin:4px 0 10px;color:var(--dim);font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+#handoff div,#taken div{display:flex;gap:10px}
+#handoff button,#taken button{flex:1;padding:11px}
+/* what other people watch on other screens */
+#others{color:var(--dim);font-size:12px;line-height:1.5}
+#others div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#others:empty{display:none}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(90px + env(safe-area-inset-bottom));z-index:15;display:none;padding:12px 14px;border-radius:14px;background:#1c2230;border:1px solid #3a4250;color:var(--txt);font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.45)}
 #toast.on{display:block}
 .time{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums;text-align:right;min-height:14px}
@@ -231,6 +238,16 @@ nav .ico{display:block;width:56px;margin:0 auto 3px;padding:4px 0;border-radius:
 #recovery .recovery-card{background:var(--card);border:1px solid var(--bd);border-radius:22px;padding:20px;width:min(100%,400px)}
 #recovery p{color:var(--dim);overflow-wrap:anywhere}
 #recovery .recovery-actions{display:flex;gap:10px}
+/* someone else is watching where you pressed Play */
+#inuse{align-items:center;justify-content:center}
+#inuse>div{background:var(--card);border:1px solid var(--bd);border-radius:22px;padding:20px;width:min(100%,400px)}
+#inuse h2{overflow-wrap:anywhere}
+#inuse p{color:var(--dim);line-height:1.45;margin:0 0 16px;overflow-wrap:anywhere}
+#inuse button{width:100%;padding:13px;margin-top:8px}
+#inuse-list button{text-align:left}
+#inuse-list small{display:block;margin-top:2px;color:var(--dim);font-size:12px;font-weight:400}
+#inuse .less{display:flex;gap:10px}
+#inuse .less button{padding:11px;font-size:14px}
 #recovery .recovery-actions button{flex:1;padding:12px}
 </style></head><body>
 
@@ -249,6 +266,13 @@ nav .ico{display:block;width:56px;margin:0 auto 3px;padding:4px 0;border-radius:
  </div>
 </div>
 
+<div id="inuse" class="overlay" role="dialog" aria-modal="true" aria-labelledby="inuse-head"><div>
+ <h2 id="inuse-head"></h2><p id="inuse-text"></p>
+ <div id="inuse-list"></div>
+ <button id="inuse-other" class="ac" onclick="listScreens()">Pick another screen</button>
+ <div class="less"><button id="inuse-over" onclick="takeOver()">Take over</button><button onclick="closeInUse()">Cancel</button></div>
+</div></div>
+
 <div id="topbar">
  <div id="recovery-error" class="msg" role="status"></div>
  <header><div class="t">VizGui</div>
@@ -260,10 +284,13 @@ nav .ico{display:block;width:56px;margin:0 auto 3px;padding:4px 0;border-radius:
  <div id="conn" role="status" aria-live="polite"></div>
  <div id="handoff" role="status" aria-live="polite"><b id="handoff-title"></b><p id="handoff-detail"></p>
   <div><button onclick="showOffer(null)">Not now</button><button class="ac" onclick="continueHere()">Continue here</button></div></div>
+ <div id="taken" role="status" aria-live="polite"><b id="taken-title"></b><p id="taken-detail"></p>
+  <div><button onclick="takenOk()">OK</button><button id="taken-here" class="ac" onclick="takenHere()">Continue here</button></div></div>
  <div id="npbar">
   <div class="np-top"><div id="np" class="np-title">Nothing playing.</div><span id="badge" class="badge">● LIVE</span></div>
   <div class="bar" id="seek" role="slider" aria-label="Position" aria-valuemin="0" aria-disabled="true"><i id="prog"></i><b id="knob"></b><span id="bubble" aria-hidden="true"></span></div>
   <div id="time" class="time"></div>
+  <div id="others"></div>
   <div class="trow">
    <button onclick="tr('prev')" title="Previous" aria-label="Previous"><svg class="ti" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
    <button id="rplaypause" class="ac" onclick="tr('playpause')" title="Play / Pause" aria-label="Play or pause"><svg class="ti" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path id="ppath" d="M8 5v14l11-7z"/></svg></button>
@@ -445,7 +472,8 @@ function cmd(b,quiet){const asked=Date.now(),
  d=lastCmd.then(()=>sendCmd(b,quiet,asked));
  lastCmd=d.catch(()=>{});return d;}
 async function sendCmd(b,quiet,asked){const d=Date.now()-asked>CMD_LATE_MS?{ok:false,__net:true}:await api('/api/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
- if(!d.ok&&!d.__401&&!quiet)toast(d.__net?"Not sent \u2014 can't reach VizGui.":(d.error||"VizGui couldn't do that."));
+ if(d.reason==='in_use')showInUse(d);
+ else if(!d.ok&&!d.__401&&!quiet)toast(d.__net?"Not sent \u2014 can't reach VizGui.":(d.error||"VizGui couldn't do that."));
  return d;}
 function nextDelay(){return fails<LOST_AFTER?POLL_MS:BACKOFF_MS[Math.min(fails-LOST_AFTER,BACKOFF_MS.length-1)];}
 function stopPolling(){loopGen++;clearTimeout(pollTimer);pollTimer=null;}
@@ -544,19 +572,61 @@ function syncHandoff(d){
  if(g&&g.path&&g.id!==givenId&&i>=0&&free){                // a computer came here from its own VLC
   givenId=g.id;playedOn=null;
   if(!(offeredTo&&offeredTo.path===g.path))showOffer({path:g.path,pos:g.pos|0,name:g.name||g.title||'it',to:i,on:screen(i).name,at,
-   text:'From '+fmt(g.pos)+', where it was on another computer.'});
+   text:'From '+fmt(g.pos)+', where it was on '+(g.on||'another computer')+'.'});
   return;}
  if(playedOn&&i>=0&&i!==playedOn.index&&free&&!screen(i).note){
-  const p=playedOn;playedOn=null;offeredTo={path:p.path,to:i};
+  const p=playedOn,there=(d.screens||[]).find(s=>s.i===p.index&&s.path===p.path);playedOn=null;offeredTo={path:p.path,to:i};
   showOffer({path:p.path,pos:p.pos,name:p.name,to:i,on:screen(i).name,from:p.index,played:p,at,
-   text:p.loading?'It was still loading on '+p.on+'.':
+   text:there&&there.state==='LOADING'?"It's starting on "+p.on+'. Continuing here stops it there.':p.loading&&!there?'It was still loading on '+p.on+'.':
     p.running&&p.type==='cast'?"It's still playing on "+p.on+'. Continuing here stops it there and carries on from the same place.':
     'From '+fmt(p.pos)+', where it was on '+p.on+'.'});
   return;}
- const it=n.path?n:starting?r:{};
- if(!free&&it.path&&i>=0)playedOn={index:i,path:it.path,name:it.name||it.title||'it',pos:it.pos|0,at,
+ const it=n.path?n:starting?r:{}, mine=!n.who||(PEOPLE||[]).length<2||n.who===WHO;
+ if(!free&&!mine)playedOn=null;                            // someone else's isn't offered
+ else if(!free&&it.path&&i>=0)playedOn={index:i,path:it.path,name:it.name||it.title||'it',pos:it.pos|0,at,
   loading:starting,running:n.state!=='PAUSED'||starting,type:screen(i).type,on:screen(i).name||'the other screen'};
 }
+/* ---- several people, several screens ----
+   d.screens: what plays on each screen, and for whom. Play where someone else
+   is watching is refused with what they watch: then it's another screen, or
+   taking over (their place is saved, and they're told: d.taken). */
+let LAST={}, inUse=null, takenSeen=null;
+const personName=id=>((PEOPLE||[]).find(p=>p.id===id)||{}).name||'Someone';
+const screenName=i=>((LAST.targets||[]).find(t=>t.i===i)||{}).name||'that screen';
+function lengthText(s){const m=Math.max(1,Math.round(s/60)),h=Math.floor(m/60);return [h?h+' h':'',m%60?m%60+' min':''].filter(Boolean).join(' ');}
+function progressText(s){if(s.state==='LOADING')return 'starting';
+ const left=s.dur>0&&s.dur>s.pos?lengthText(s.dur-s.pos)+' left':'';if(s.state!=='PAUSED')return left;
+ return ['paused'+(s.paused_s>=60?' '+lengthText(s.paused_s)+' ago':''),left].filter(Boolean).join(', ');}
+function watchingText(s){const what=s.name||s.title||'something';
+ return (PEOPLE||[]).length>1&&s.who!==WHO?personName(s.who)+' is watching '+what:what+(s.state==='PAUSED'?' is paused':' is playing');}
+function syncScreens(d){LAST=d;const many=(PEOPLE||[]).length>1,on=(d.screens||[]).filter(s=>s&&s.path);
+ $('others').replaceChildren(...(many?on.filter(s=>s.i!==d.target_index&&s.who!==WHO):[]).map(s=>{const l=document.createElement('div');
+  l.textContent=watchingText(s)+' on '+screenName(s.i);return l;}));
+ const t=many&&d.taken;$('taken').classList.toggle('on',!!t&&t.id!==takenSeen);
+ if(t){const here=d.target_index!==t.i&&!(d.now||{}).title;$('taken-title').textContent=personName(t.by)+' took over '+(t.on||'your screen');
+  $('taken-detail').textContent='Your place in '+(t.name||t.title||'it')+' is saved at '+fmt(t.pos|0)+'.'+(here?'':' Pick another screen to go on there.');
+  $('taken-here').style.display=here?'':'none';}}
+function takenHere(){const t=LAST.taken;if(!t)return;takenSeen=t.id;$('taken').classList.remove('on');
+ setTimeout(poll,400);cmd({kind:'cast',path:t.path,resume:t.pos|0});}
+function takenOk(){takenSeen=(LAST.taken||{}).id;$('taken').classList.remove('on');cmd({kind:'taken_ok'});}
+function showInUse(d){const s=d.screen||{};inUse={i:s.i,play:{kind:'cast',path:d.path,resume:d.resume|0}};
+ if(d.move_from!==undefined&&d.move_from!==null)inUse.play.move_from=d.move_from;
+ $('inuse-head').textContent=personName(s.who)+' is watching on '+screenName(s.i);
+ $('inuse-text').textContent=[s.name||s.title||'',progressText(s)].filter(Boolean).join(' \u00b7 ')+'. '+
+  (s.protected?personName(s.who)+" doesn't want others to take over.":'If you take over, their place is saved.');
+ $('inuse-over').style.display=s.protected?'none':'';$('inuse-list').replaceChildren();
+ $('inuse-other').style.display=otherScreens().length?'':'none';$('inuse').classList.add('on');}
+function otherScreens(){const on=i=>(LAST.screens||[]).find(s=>s.i===i&&s.path);
+ return (LAST.targets||[]).filter(t=>t.i!==inUse.i&&t.selectable!==false&&!t.note).map(t=>({t,s:on(t.i)})).sort((a,b)=>!!a.s-!!b.s);}
+function listScreens(){$('inuse-other').style.display='none';
+ $('inuse-list').replaceChildren(...otherScreens().map(({t,s})=>{const b=document.createElement('button');b.appendChild(document.createTextNode(t.name));
+  if(s){const n=document.createElement('small');n.textContent=watchingText(s);b.appendChild(n);}
+  b.addEventListener('click',()=>playInstead(t.i,{}));return b;}));}
+function closeInUse(){inUse=null;$('inuse').classList.remove('on');}
+function takeOver(){if(inUse)playInstead(inUse.i,{take_over:true});}
+async function playInstead(i,how){const b=Object.assign({},inUse.play,how);closeInUse();
+ if(LAST.target_index!==i&&!(await cmd({kind:'target',index:i})).ok)return;
+ setTimeout(poll,400);cmd(b);}
 async function continueHere(){const o=offer;if(!o)return;showOffer(null);
  const b={kind:'cast',path:o.path,resume:o.pos};if(o.from!==undefined)b.move_from=o.from;
  setTimeout(poll,400);const d=await cmd(b);
@@ -583,11 +653,13 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
  if(d.__net){fails++;if(fails>=LOST_AFTER&&!lost)setLost(true,/restart/i.test(d.error)?'VizGui is restarting. Reconnecting\u2026':NET_MSG);return;}
  fails=0;if(lost){setLost(false);toast('Reconnected to VizGui.');}
  syncRecovery(d);if(!d.ok)return;
- const tsel=$('target'),ts=JSON.stringify(d.targets);
- if(ts!==lastTargets){lastTargets=ts;tsel.replaceChildren(...d.targets.map(t=>opt(t.i,t.name+(t.selectable===false&&t.note?' ('+t.note+')':''),t.selectable===false)));}
+ syncPeople(d);syncScreens(d);
+ const who=t=>{const s=(d.screens||[]).find(s=>s.i===t.i&&s.path);return s&&(PEOPLE||[]).length>1&&s.who!==WHO?' \u00b7 '+personName(s.who)+' is watching':'';};
+ const tsel=$('target'),names=d.targets.map(t=>t.name+(t.selectable===false&&t.note?' ('+t.note+')':who(t))),ts=JSON.stringify([d.targets,names]);
+ if(ts!==lastTargets){lastTargets=ts;tsel.replaceChildren(...d.targets.map((t,n)=>opt(t.i,names[n],t.selectable===false)));}
  tsel.value=d.target_index;
  const on=d.targets.find(t=>t.i===d.target_index);TARGET=on?on.name:'';
- syncHandoff(d);syncPeople(d);
+ syncHandoff(d);
  CAPS=d.capabilities||{};
  $('rplaypause').disabled=CAPS.pause===false;$('rstop').disabled=CAPS.stop===false;
  $('rrewind').disabled=CAPS.seek===false;$('rforward').disabled=CAPS.seek===false;
@@ -687,6 +759,7 @@ function openWho(){$('wholist').replaceChildren(...(PEOPLE||[]).map(p=>{const b=
  $('whobox').classList.add('on');}
 function pickWho(id){const other=id!==WHO;setWho(id);$('whobox').classList.remove('on');$('who').replaceChildren();syncPeople({profiles:PEOPLE});
  if(!other)return;closeDetail();LIB=null;
+ showOffer(null);playedOn=offeredTo=null;closeInUse();$('taken').classList.remove('on');poll();     // those were the last one's
  if($('v-library').classList.contains('on'))loadLibrary(false);if($('continue').classList.contains('on'))loadContinue();}
 function field(label,value){const i=document.createElement('input');i.type='text';i.maxLength=24;i.placeholder=label;i.value=value||'';
  i.setAttribute('aria-label',label);i.setAttribute('autocomplete','off');return i;}
@@ -710,8 +783,12 @@ function renderPeople(editing){const list=$('people'),many=(PEOPLE||[]).length>1
 function editPerson(p){let color=p.color;const name=field('Name',p.name);
  const cols=box('pcols',...WHO_COLORS.map((c,i)=>{const b=act('',()=>{color=c;[...cols.children].forEach((x,n)=>x.classList.toggle('on',WHO_COLORS[n]===c));});
   b.style.background=c;b.setAttribute('aria-label','Color '+(i+1));b.classList.toggle('on',c===color);return b;}));
- const acts=box('pact',act('Cancel',()=>renderPeople()),act('Save',async()=>{if(await changePeople({kind:'profile_edit',id:p.id,name:name.value,color}))renderPeople();},true));
- const all=box('pedit',name,cols,acts);
+ const keep=document.createElement('input');keep.type='checkbox';keep.checked=p.no_takeover===true;
+ const label=document.createElement('label'),words=document.createElement('span'),small=document.createElement('small');label.className='pkeep';
+ words.appendChild(document.createTextNode("Don't let others take over"));words.appendChild(small);label.appendChild(keep);label.appendChild(words);
+ small.textContent="While they're watching, or paused for up to 30 minutes, others can only pick another screen.";
+ const acts=box('pact',act('Cancel',()=>renderPeople()),act('Save',async()=>{if(await changePeople({kind:'profile_edit',id:p.id,name:name.value,color,no_takeover:keep.checked}))renderPeople();},true));
+ const all=box('pedit',name,cols,label,acts);
  if(p.id!=='main'){const rm=act('Remove '+p.name,()=>{all.replaceChildren(note('Remove '+p.name+" and everything they've watched? This can't be undone."),
    box('pact',act('Keep',()=>renderPeople()),act('Remove',async()=>{if(await changePeople({kind:'profile_remove',id:p.id}))renderPeople();},true)));});
   rm.style.cssText='width:100%;padding:12px;margin-top:8px';all.appendChild(rm);}

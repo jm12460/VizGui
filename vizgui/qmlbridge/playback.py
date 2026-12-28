@@ -4,6 +4,8 @@ import time
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from ..helpers import fmt_time
+from ..history import FIRST
+from . import watching
 from .names import display_name
 
 TV_KEYS = ("power", "input", "volup", "voldown", "mute", "up", "down", "left",
@@ -11,10 +13,11 @@ TV_KEYS = ("power", "input", "volup", "voldown", "mute", "up", "down", "left",
 TRANSPORT = ("playpause", "rewind", "forward", "stop", "next", "prev")
 
 
-def describe(status):
+def describe(status, me=FIRST):
     """Everything the player bar, dock and remote show, from one snapshot.
 
-    Pure function of the status dict, so it's tested without Qt."""
+    Pure function of the status dict, so it's tested without Qt. ``me``: who's
+    picked on this computer (profiles.py)."""
     status = status or {}
     now = status.get("now") or {}
     request = status.get("playback_request") or {}
@@ -102,8 +105,12 @@ def describe(status):
         "statusText": text,
         "tvsAt": status.get("tvs_at") or "",
         "targets": [{"name": t.get("name", "?"), "selectable": bool(t.get("selectable", True)),
-                     "note": t.get("note") or ""}
-                    for t in targets],
+                     "note": t.get("note") or "",
+                     "watching": watching.line(status, there, me) if there else ""}
+                    for i, t in enumerate(targets) for there in [watching.on(status, i)]],
+        # What other people watch on other screens.
+        "elsewhere": [watching.line(status, s, me, where=True) for s in watching.screens(status)
+                      if s.get("i") != index and s.get("who") != me],
         "targetIndex": index,
         "targetName": target,
         "tvText": status.get("tv") or "",
@@ -174,7 +181,7 @@ class PlaybackModel(QObject):
         backend.connectionChanged.connect(self._connection)
 
     def _update(self, status):
-        self._values = describe(status)
+        self._values = describe(status, self._backend.picked() or FIRST)
         self._reported = (self._values["position"], self._clock())
         if self._values["playing"]:
             self._ticker.start()
@@ -221,6 +228,7 @@ class PlaybackModel(QObject):
     statusText = Property(str, _get("statusText"), notify=changed)
     targets = Property("QVariantList", _get("targets"), notify=changed)
     tvsAt = Property(str, _get("tvsAt"), notify=changed)     # "" unless a server has the TVs
+    elsewhere = Property("QVariantList", _get("elsewhere"), notify=changed)
     targetIndex = Property(int, _get("targetIndex"), notify=changed)
     targetName = Property(str, _get("targetName"), notify=changed)
     tvText = Property(str, _get("tvText"), notify=changed)

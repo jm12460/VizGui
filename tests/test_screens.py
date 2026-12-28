@@ -126,14 +126,17 @@ class Server:
         self.settle()
 
     def do(self, kind, settle=True, **payload):
-        answer = self.screens.current.web_do(kind, payload)
+        answer = self.screens.of(payload.get("who") or "main").web_do(kind, payload)
         if settle:
             self.settle()
         return answer
 
-    def play(self, i, path, pos=0, **payload):
-        self.do("target", index=i)
-        return self.do("cast", path=path, resume=pos, **payload)
+    def play(self, i, path, pos=0, who="main", **payload):
+        self.do("target", index=i, who=who)
+        return self.do("cast", path=path, resume=pos, who=who, **payload)
+
+    def status(self, who="main"):
+        return self.screens.of(who).web_status(who)
 
     def tv(self, i):
         return self.screens.on(i).targets["cast"]
@@ -198,11 +201,31 @@ def test_the_status_says_what_plays_on_every_screen(episodes):
     s.play(1, episodes[2], who="b0b")
     s.tv(0).plays(episodes[0], 300)
     s.poll()
-    status = s.screens.current.web_status()
-    assert status["target_index"] == 1 and status["now"]["path"] == episodes[2]
+    mine, theirs = s.status(), s.status("b0b")
+    assert mine["target_index"] == 0 and mine["now"]["path"] == episodes[0]
+    assert theirs["target_index"] == 1 and theirs["now"]["path"] == episodes[2]
+    status = mine
+    assert status["screens"] == theirs["screens"]
     assert [(p["i"], p["who"], p["path"], p["state"]) for p in status["screens"]] == [
         (0, "main", episodes[0], "PLAYING"), (1, "b0b", episodes[2], "PLAYING")]
     assert status["screens"][0]["pos"] == 300 and status["screens"][0]["dur"] == 1300
+
+
+def test_the_history_has_the_place_by_now_of_every_screen_of_ones_own(episodes):
+    s = Server()
+    for i, path, who in ((0, episodes[0], "main"), (1, episodes[2], "main"), (2, episodes[1], "b0b")):
+        s.play(i, path, who=who)
+    s.tv(0).plays(episodes[0], 300)
+    s.tv(1).plays(episodes[2], 200)
+    s.poll()
+    for engine in s.screens.engines:
+        engine.remember()
+    s.tv(0).plays(episodes[0], 306)                          # since it was saved
+    s.poll()
+    items = {i["path"]: i for i in s.screens.of().web_history()}
+    assert items[episodes[2]]["pos"] == 200 and items[episodes[2]]["playing"]      # the one picked
+    assert items[episodes[0]]["pos"] == 306 and "playing" not in items[episodes[0]]
+    assert episodes[1] not in items
 
 
 def test_a_tv_that_isnt_picked_goes_on_to_the_next_episode_for_its_own_viewer(episodes):
@@ -273,19 +296,152 @@ def test_a_tv_thats_gone_is_asked_less_often(episodes):
         assert asked.count("Bedroom TV") == 10 and asked.count("Den TV") == times
 
 
+# ── someone else is watching there ────────────────────────────────────────
+
+@pytest.fixture
+def ann_in_the_den(episodes):
+    """Ann ("main") is at 5:00 of the first episode there; Bob picks that TV."""
+    s = Server()
+    s.play(0, episodes[0], who="main")
+    s.tv(0).plays(episodes[0], 300)
+    s.poll()
+    s.do("target", index=0, who="b0b")
+    s.said.clear()
+    return s
+
+
+def test_play_where_someone_else_is_watching_is_refused_with_what_they_watch(ann_in_the_den, episodes):
+    s = ann_in_the_den
+    answer = s.do("cast", path=episodes[2], who="b0b")
+    assert (answer["ok"], answer["reason"]) == (False, "in_use")
+    found = answer["screen"]
+    assert (found["who"], found["path"], found["pos"], found["dur"], found["state"]) == (
+        "main", episodes[0], 300, 1300, "PLAYING")
+    assert "Ann is watching" in answer["error"] and "Den TV" in answer["error"]
+    assert not s.told("start") and s.screens.on(0)._now_path == episodes[0]
+
+
+def test_taking_over_saves_their_place_and_tells_them(ann_in_the_den, episodes):
+    s = ann_in_the_den
+    s.tv(0).plays(episodes[0], 345)
+    s.poll()
+    assert s.do("cast", path=episodes[2], who="b0b", take_over=True)["ok"]
+    assert ("Den TV", "start", "Show S01E03.mkv", 0) in s.said
+    assert place(episodes[0]) == 345 and place(episodes[0], "b0b") is None
+    taken = s.status()["taken"]
+    assert (taken["by"], taken["on"], taken["path"], taken["pos"]) == ("b0b", "Den TV", episodes[0], 345)
+    assert s.status("b0b")["taken"] is None
+    s.do("taken_ok")
+    assert s.status()["taken"] is None
+
+
+def test_whoever_was_taken_over_can_go_on_on_another_screen(ann_in_the_den, episodes):
+    s = ann_in_the_den
+    s.do("cast", path=episodes[2], who="b0b", take_over=True)
+    s.do("target", index=1)
+    offer = s.status()["handoff"]
+    assert (offer["path"], offer["pos"], offer["on"]) == (episodes[0], 300, "Den TV")
+    assert s.status()["taken"] is None and s.status("b0b")["handoff"] is None
+    s.do("cast", path=offer["path"], resume=offer["pos"])
+    assert ("Bedroom TV", "start", "Show S01E01.mkv", 300) in s.said
+    assert s.screens.on(0)._now_path == episodes[2]          # Bob's goes on
+
+
+def test_it_goes_both_ways(ann_in_the_den, episodes):
+    s = ann_in_the_den
+    s.do("cast", path=episodes[2], who="b0b", take_over=True)
+    assert s.do("cast", path=episodes[0])["reason"] == "in_use"
+    assert s.do("cast", path=episodes[0], resume=300, take_over=True)["ok"]
+    assert s.status("b0b")["taken"]["by"] == "main" and s.status()["taken"] is None
+
+
+def test_your_own_and_a_free_screen_never_ask(ann_in_the_den, episodes):
+    s = ann_in_the_den
+    assert s.do("cast", path=episodes[1])["ok"]              # Ann, another episode
+    s.do("target", index=1, who="b0b")
+    assert s.do("cast", path=episodes[2], who="b0b")["ok"]   # Bob, on the other TV
+    s.do("transport", action="stop")
+    s.poll()
+    s.do("target", index=0, who="b0b")
+    assert s.do("cast", path=episodes[3], who="b0b")["ok"]   # she has stopped
+
+
+def test_anyone_can_still_pause_and_stop_it(ann_in_the_den, episodes):
+    s = ann_in_the_den
+    s.do("transport", action="stop", who="b0b")
+    s.poll()
+    assert s.told("stop") and s.screens.on(0)._now_path is None and place(episodes[0]) == 300
+
+
+def test_dont_let_others_take_over_counts_until_its_paused_for_half_an_hour(ann_in_the_den, episodes):
+    s = ann_in_the_den
+    assert s.do("profile_edit", id="main", no_takeover=True)["ok"]
+    refused = s.do("cast", path=episodes[2], who="b0b", take_over=True)
+    assert refused["reason"] == "in_use" and refused["screen"]["protected"]
+    s.tv(0).plays(episodes[0], 300, "PAUSED")
+    s.poll()
+    den = s.screens.on(0)
+    den._paused_at -= 29 * 60
+    assert s.status("b0b")["screens"][0]["protected"]
+    den._paused_at -= 2 * 60
+    shown = s.status("b0b")["screens"][0]
+    assert not shown["protected"] and shown["paused_s"] >= 31 * 60
+    assert s.do("cast", path=episodes[2], who="b0b", take_over=True)["ok"]
+
+
+def test_continue_here_doesnt_stop_what_someone_else_has_started_there(ann_in_the_den, episodes):
+    s, answers = ann_in_the_den, []
+    s.do("cast", path=episodes[0], who="b0b", take_over=True)    # the same episode
+    s.tv(0).plays(episodes[0], 20)
+    s.poll()
+    s.do("target", index=1)
+    s.said.clear()
+    s.do("cast", path=episodes[0], resume=300, move_from=0)
+    assert ("Bedroom TV", "start", "Show S01E01.mkv", 300) in s.said
+    s.screens.of().take_left({"path": episodes[0], "index": 0, "who": "main"}, answers.append)
+    assert answers == [{"ok": True}] and s.screens.on(0)._now_path == episodes[0]
+    assert not [said for said in s.said if said[0] == "Den TV" and said[1].startswith("stop")]
+
+
+def test_a_look_at_someones_vlc_doesnt_pause_it(episodes):
+    s = Server()
+    s.play(2, episodes[0], who="main")
+    s.do("target", index=2, who="b0b")
+    s.do("target", index=1, who="b0b")
+    assert not s.told("pause")
+    s.do("target", index=1, who="main")
+    assert s.told("pause")
+    s.do("target", index=2, who="b0b")                       # she left it: it's free
+    s.poll()
+    assert s.status("b0b")["now"]["path"] == "" and not s.status("b0b")["screens"]
+    assert s.do("cast", path=episodes[2], who="b0b")["ok"]
+
+
+def test_everyones_screen_is_remembered_and_forgotten_with_them(episodes):
+    s = Server()
+    s.do("target", index=0, who="main")
+    s.do("target", index=1, who="b0b")
+    s = Server()
+    assert s.status()["target_index"] == 0 and s.status("b0b")["target_index"] == 1
+    assert s.do("profile_remove", id="b0b")["ok"]
+    assert "b0b" not in s.screens._picked
+    with open(os.path.join(os.path.dirname(history.CURRENT_PATH), FILE)) as f:
+        assert set(json.load(f)["picked"]) == {"main"}
+
+
 # ── from one screen to another ────────────────────────────────────────────
 
 def test_continue_here_takes_it_from_a_tv_thats_still_followed(episodes):
     s = Server()
     s.play(0, episodes[0], who="b0b")
-    s.do("target", index=1)
+    s.do("target", index=1, who="b0b")
     s.tv(0).plays(episodes[0], 450)              # further than it was last seen
     s.do("cast", path=episodes[0], resume=400, move_from=0, who="b0b")
     assert [x for x in s.said if x[1] in ("start", "stop_left")][-2:] == [
         ("Den TV", "stop_left"), ("Bedroom TV", "start", "Show S01E01.mkv", 450)]
     s.poll()
     assert s.screens.on(0)._now_path is None and s.screens.on(1)._now_path == episodes[0]
-    assert s.screens.current.web_status()["still_playing"] == ""
+    assert s.screens.of().web_status()["still_playing"] == ""
     assert ("Den TV", "start", "Show S01E02.mkv", 0) not in s.said    # stopped, not ended
 
 
@@ -309,7 +465,7 @@ def test_continue_here_from_a_tv_thats_gone_says_it_may_still_play(episodes):
     s.tv(0).says = GONE
     s.do("cast", path=episodes[0], resume=440, move_from=0)
     assert ("Bedroom TV", "start", "Show S01E01.mkv", 450) in s.said
-    assert s.screens.current.web_status()["still_playing"] == "Den TV"
+    assert s.screens.of().web_status()["still_playing"] == "Den TV"
 
 
 def test_continue_here_on_the_screen_it_came_from_lets_it_play(episodes):
@@ -320,7 +476,7 @@ def test_continue_here_on_the_screen_it_came_from_lets_it_play(episodes):
     s.poll()
     s.said.clear()
     assert s.do("cast", path=episodes[0], resume=0, move_from=0)["ok"]
-    assert not s.told("start") and s.screens.current.playback_position() == 780
+    assert not s.told("start") and s.screens.of().playback_position() == 780
 
 
 def test_a_start_goes_on_when_another_screen_is_picked(episodes):
@@ -351,9 +507,9 @@ def test_vlc_is_paused_when_its_left_and_shown_again_when_its_picked(episodes):
     s.do("target", index=0)
     assert s.told("pause") and place(episodes[0]) == 250
     s.poll()
-    assert not s.screens.current.web_status()["screens"]     # nothing plays anywhere
+    assert not s.screens.of().web_status()["screens"]     # nothing plays anywhere
     s.do("target", index=2)
-    now = s.screens.current.web_status()["now"]
+    now = s.screens.of().web_status()["now"]
     assert (now["path"], now["state"], now["pos"]) == (episodes[0], "PAUSED", 250)
 
 
@@ -365,10 +521,10 @@ def test_what_vlc_was_paused_at_isnt_shown_once_something_else_has_played(episod
     s.play(0, episodes[2])
     s.do("target", index=2)
     s.poll()
-    assert s.screens.current.web_status()["now"]["path"] == ""
+    assert s.screens.of().web_status()["now"]["path"] == ""
     s.server_vlc.says["state"] = "PLAYING"       # by hand: then it is
     s.poll()
-    assert s.screens.current.web_status()["now"]["path"] == episodes[0]
+    assert s.screens.of().web_status()["now"]["path"] == episodes[0]
 
 
 def test_continue_here_from_vlc_starts_where_it_was_paused(episodes):
@@ -413,7 +569,7 @@ def test_a_computers_own_vlc_takes_over_from_a_tv_thats_not_picked(episodes):
     s.play(0, episodes[0])
     s.do("target", index=1)
     s.tv(0).plays(episodes[0], 450)
-    s.screens.current.take_left({"path": episodes[0], "index": 0}, answers.append)
+    s.screens.of().take_left({"path": episodes[0], "index": 0}, answers.append)
     s.settle()
     assert answers == [{"ok": True, "pos": 450}] and ("Den TV", "stop_left") in s.said
 
@@ -439,7 +595,7 @@ def test_a_restart_goes_on_on_every_screen(episodes):
             return e
     s = Again()
     s.poll()
-    assert s.screens.current is s.screens.on(1)              # the one picked last
+    assert s.screens.of() is s.screens.on(0) and s.screens.of("b0b") is s.screens.on(1)
     assert [(e._now_path, e.places.who) for e in (s.screens.on(0), s.screens.on(1))] == [
         (episodes[0], "main"), (episodes[2], "b0b")]
     assert ("Den TV", "start", "Show S01E01.mkv", 300) in s.said
@@ -472,13 +628,26 @@ def test_a_tv_that_ended_while_the_server_was_away_offers_its_place_when_picked(
     s.screens.shutdown()
     s = Server()                                             # the TV shows nothing by now
     s.poll()
-    assert s.screens.current.web_status()["interrupted"] is None
+    assert s.screens.of().web_status()["interrupted"] is None
     s.do("target", index=0)
-    assert s.screens.current.web_status()["interrupted"]["path"] == episodes[0]
+    assert s.screens.of().web_status()["interrupted"]["path"] == episodes[0]
     s.do("target", index=1)
     s.do("forget", path=episodes[0])                         # from any screen
     s.do("target", index=0)
-    assert s.screens.current.web_status()["interrupted"] is None
+    assert s.screens.of().web_status()["interrupted"] is None
+
+
+def test_an_interrupted_video_is_only_offered_to_whoever_watched_it(episodes):
+    s = Server()
+    s.play(0, episodes[0], who="b0b")
+    s.tv(0).plays(episodes[0], 300)
+    s.poll()
+    s.screens.shutdown()
+    s = Server()
+    for who in ("main", "b0b"):
+        s.do("target", index=0, who=who)
+    s.poll()
+    assert s.status("b0b")["interrupted"]["path"] == episodes[0] and s.status()["interrupted"] is None
 
 
 def test_files_from_before_there_were_several_screens_still_count(episodes):
@@ -491,8 +660,8 @@ def test_files_from_before_there_were_several_screens_still_count(episodes):
                    "played_for": {}, "screen": {"type": "cast", "addr": "192.0.2.2"},
                    "stopped": None}, f)
     s = Server()
-    assert s.screens.current is s.screens.on(1) and s.screens.on(0) is None
-    assert s.screens.current._interrupted_playback["path"] == episodes[0]
+    assert s.screens.of() is s.screens.on(1) and s.screens.on(0) is None
+    assert s.screens.of()._interrupted_playback["path"] == episodes[0]
 
 
 # ── Setup changes the list of targets ─────────────────────────────────────
@@ -506,7 +675,7 @@ def test_screens_keep_what_they_play_when_the_list_changes(episodes):
     paired = dict(DEN, name="Family room", smartcast_host="192.0.2.1", smartcast_token="made-up")
     config.CFG["targets"] = [VLC, dict(BED), paired]
     s.screens.targets_updated(before, [0, 1, 2])
-    assert s.screens.current is bed and bed.target_index == 1 and den.target_index == 2
+    assert s.screens.of() is bed and bed.target_index == 1 and den.target_index == 2
     assert den.has_tv_keys() and den.active_target_name() == "Family room"
     assert [e._now_path for e in (den, bed)] == [episodes[0], episodes[2]] and not s.told("stop")
 
@@ -518,7 +687,7 @@ def test_a_target_thats_removed_plays_to_its_end_and_is_let_go(episodes):
     before, config.CFG["targets"] = config.CFG["targets"], [DEN, VLC]
     s.screens.targets_updated(before, [0, 1])
     s.settle()
-    assert s.screens.current is s.screens.on(0) and len(s.screens.engines) == 2
+    assert s.screens.of() is s.screens.on(0) and len(s.screens.engines) == 2
     s.poll()
     gone = next(e for e in s.screens.engines if e.target_index == -1)
     gone.targets["cast"].says = {"idle": True, "busy": False}
@@ -532,7 +701,7 @@ def test_the_tv_remote_stays_the_last_tvs_while_vlc_plays(episodes):
     config.CFG["targets"] = [DEN, dict(BED, smartcast_host="192.0.2.2"), VLC]
     s = Server()
     s.do("target", index=2)
-    assert not s.screens.current.has_tv_keys()
+    assert not s.screens.of().has_tv_keys()
     s.do("target", index=1)
     s.do("target", index=2)
-    assert s.screens.current.has_tv_keys() and s.screens.current.tv["name"] == "Bedroom TV"
+    assert s.screens.of().has_tv_keys() and s.screens.of().tv["name"] == "Bedroom TV"

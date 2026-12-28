@@ -27,7 +27,7 @@ from .net import local_ip
 from .paths import log
 from .screens import Screens, ScreenEngine
 from .webremote import ServerStopping, start_secure_web_server, start_web_server
-from . import devices, history, source_admin, platforms, securelink, server_handoff
+from . import devices, history, profiles, source_admin, platforms, securelink, server_handoff
 
 
 DEV_SERVER_VLC_ENV = "VIZGUI_DEV_SERVER_VLC"   # older opt-in, still honored
@@ -112,8 +112,8 @@ class HeadlessController:
 
     @property
     def engine(self):
-        """The engine of the screen that's picked."""
-        return self.screens.current
+        """The engine of the screen the first person picked."""
+        return self.screens.of()
 
     def _new_engine(self, screens):
         worker = self.workers.another()
@@ -190,11 +190,11 @@ class HeadlessController:
         return source_admin.dispatch(self, self.source_manager, request, local=False)
 
     # Interface consumed by the existing HTTP handler.
-    def web_status(self):
-        return self.call(self.engine.web_status)
+    def web_status(self, who=history.FIRST):
+        return self.call(lambda: self.screens.of(who).web_status(who))
 
     def web_history(self, who=history.FIRST):
-        return self.call(self.engine.web_history, who)
+        return self.call(lambda: self.screens.of(who).web_history(who))
 
     def web_pair(self, pin, name="Phone"):
         return self.call(self.engine.web_pair, pin, name)
@@ -212,7 +212,10 @@ class HeadlessController:
                 return
         if kind == "take":
             return self._take(payload)
-        return self.call(self.engine.web_do, kind, payload)
+        return self.call(lambda: self._screen_for(payload).web_do(kind, payload))
+
+    def _screen_for(self, payload):
+        return self.screens.of(profiles.resolve(payload.get("who")))
 
     TAKE_S = 12       # a TV that's gone takes a while to say so
 
@@ -220,7 +223,7 @@ class HeadlessController:
         """The one command whose answer comes from a device: the TV is stopped,
         and says where it had got to. Only this request's thread waits."""
         answer = queue.Queue(maxsize=1)
-        self.call(self.engine.take_left, payload, answer.put)
+        self.call(lambda: self._screen_for(payload).take_left(payload, answer.put))
         try:
             return answer.get(timeout=self.TAKE_S)
         except queue.Empty:

@@ -5,10 +5,14 @@ one screen depends on the others. Each has its own place, its own next episode,
 its own recovery after a restart, and its own worker: a TV that doesn't answer
 holds up nobody else.
 
-One of them is the current one: what was picked last by a phone or computer
-that doesn't say which screen it means. Picking another one doesn't touch what
-a TV plays, and it's still followed. VLC here is paused, as the one who sat at
-it has gone somewhere else.
+Each person (profiles.py) has a screen picked, the same one on all their phones
+and computers, and can control whatever plays there. Picking another one
+doesn't touch what a TV plays, and it's still followed. VLC here is paused when
+the one it plays for goes somewhere else.
+
+Starting something on a screen that someone else is watching on is refused,
+with what they're watching, until it's asked for as a take-over. Their place is
+saved, and they're told and can go on on another screen.
 
 An engine is made when its screen is first picked, and at a start for each TV
 that was playing. Only those that have something to follow are asked what they
@@ -16,11 +20,12 @@ play. Everything here runs on the engines' owner thread (server.py).
 """
 import time
 
-from . import config, history
+from . import config, history, profiles
 from .engine import Common, Engine
 from .helpers import same_file
+from .history import FIRST
 from .paths import log
-from .places import Places, screen_key, screen_of
+from .places import Places, screen_key, screen_of, whose
 
 
 class ScreenEngine(Engine):
@@ -34,24 +39,31 @@ class ScreenEngine(Engine):
         self._hid = False                # whether what VLC was paused at wasn't shown even then
         super().__init__(common=screens.common, places=screens.places.beside(), **options)
 
-    def pick(self, i):
-        return self.screens.pick(i)
+    def pick(self, i, who=FIRST):
+        return self.screens.pick(i, who)
+
+    def _played_since(self, writer):
+        return self.places.turns.get(whose(writer), 0)
 
     @property
     def in_use(self):
         """Something plays here, starts, or waits to be played on."""
         return bool(self._now_path or self._casting or self._parked)
 
-    def leave(self):
-        """Another screen was picked. A TV plays on (someone may be watching
-        it), also when it's only just starting; VLC here is paused."""
-        self._still_playing, self._handoff = "", None
+    def leave(self, who):
+        """``who`` picked another screen. A TV plays on (someone may be
+        watching it), also when it's only just starting; VLC here is paused,
+        unless it plays for someone else."""
+        self.remember()
+        if self._handoff is not None and self._handoff["who"] == who:
+            self._handoff = None
+        if self._now_path and self.places.who != who:
+            return
+        self._still_playing = ""
         if self.target != "vlc":
-            self.remember()
             return
         launching, starting = self._casting, self._cancel_start()
         self._moving = None
-        self.remember()
         self._left_at = self._launch_generation if launching else None
         self._leave_vlc(starting, launching)
         self._let_go()
@@ -59,19 +71,33 @@ class ScreenEngine(Engine):
         if self._parked is not None:             # not shown again unless it's played by hand
             self._hid, self._parked["hidden"] = self._parked["hidden"], True
 
-    def come_back(self, i, tv):
+    def come_back(self, i, tv, who):
         """It's picked again. ``tv``: the one whose remote works meanwhile."""
-        target = config.CFG["targets"][i]
+        target, parked = config.CFG["targets"][i], self._parked
         self.target_index, self._left_at = i, None
         self.use_tv(target if self.target == "cast" else tv)
-        if self._parked is not None:
-            self._parked["hidden"] = self._hid
-        self._back_to_parked()
+        if parked is not None and whose(parked["writer"]) == who:   # (else it stays hidden)
+            parked["hidden"] = self._hid
+            self._back_to_parked()
         self._changed()
         self.poll_cast()
 
     def _left_launching(self, launch):
         return launch.generation == self._left_at == self._launch_generation
+
+    # ── for whoever asks ───────────────────────────────────────────────────
+
+    def web_do(self, kind, p):
+        answer = super().web_do(kind, p)
+        if kind == "profile_remove" and isinstance(answer, dict) and answer.get("ok"):
+            self.screens.forget(p.get("id"))
+        return answer
+
+    def _playing_for(self, who):
+        found = {}
+        for engine in [*self.screens.engines, self]:
+            found.update(Engine._playing_for(engine, who))
+        return found
 
     # ── what's continued from another screen ───────────────────────────────
 
@@ -83,15 +109,23 @@ class ScreenEngine(Engine):
         return there._as_left(config.CFG["targets"][index])
 
     def _move_here(self, path, resume, move_from, by=(), who=None):
-        if (self.screens.on(move_from) is self and self._now_path
-                and same_file(self._now_path, path)):
+        there = self.screens.on(move_from)
+        if there is self and self._now_path and same_file(self._now_path, path):
             # Pressed just as someone else picked the screen it came from: it
             # would start again from the place it had when it was offered.
             log.info("continue here: it already plays here")
             if self._np_state == "PAUSED":
                 self.transport(self.playpause)
             return True
+        if there is not None and there.places.who != (who or FIRST):
+            return False                         # someone else watches it there by now
         return super()._move_here(path, resume, move_from, by, who)
+
+    def take_left(self, p, reply):
+        there = self.screens.on(p.get("index"))
+        if there is not None and there.places.who != profiles.resolve(p.get("who")):
+            return reply({"ok": True})
+        super().take_left(p, reply)
 
     def _stop_left(self, left, resume, then):
         left["engine"].give_up(left, resume, then)
@@ -142,7 +176,9 @@ class Screens:
         self.common, self.places = Common(), Places()
         self._new, self._clock = new_engine, clock
         self._engines = {}               # screen -> its engine
-        self.current = None
+        self._indexes = []               # the targets the server can play on
+        self._picked = {}                # person -> the engine of the screen they picked
+        self._seen = {}                  # person -> when one of their devices last asked
 
     @property
     def engines(self):
@@ -163,48 +199,60 @@ class Screens:
     def _start(self, i):
         engine = self._new(self)
         self._engines[screen_key(screen_of(config.CFG["targets"][i]))] = engine
-        if self.current is None:
-            self.current = engine
         engine.set_target_index(i)               # and what does it play?
         return engine
+
+    def of(self, who=FIRST):
+        """The engine of the screen that ``who`` picked. Someone who hasn't
+        yet is where the first person is."""
+        self._seen[who] = self._clock()
+        if who not in self._picked:
+            i = self.places.last_on(config.CFG.get("targets", []), self._indexes, who)
+            self._picked[who] = self.on(i) or self._start(i)
+            self._picked[who].places.picked(who)
+        return self._picked[who]
+
+    def forget(self, who):
+        """They were removed."""
+        for kept in (self._picked, self._seen, self.common.taken):
+            kept.pop(who, None)
 
     def start(self, indexes):
         """The server starts, with these targets: on the screen that was
         picked last, and on every other one where something was playing."""
-        targets = config.CFG.get("targets", [])
-        first = self.places.last_on(targets, indexes)
-        self._start(first).places.picked()
+        self._indexes, targets = indexes, config.CFG.get("targets", [])
+        self.of()
         for i in indexes:
             if self.on(i) is None and history.was_playing(screen_key(screen_of(targets[i]))):
                 self._start(i)
 
-    def pick(self, i):
-        """Target ``i`` was picked. -> its engine (the current one if there's
-        no such target)."""
+    def pick(self, i, who=FIRST):
+        """``who`` picked target ``i``. -> its engine (the one they have if
+        there's no such target)."""
+        left, engine = self.of(who), self.on(i)
         if type(i) is not int or not 0 <= i < len(config.CFG.get("targets", [])):
-            return self.current
-        left, engine = self.current, self.on(i)
+            return left
         if engine is left:
             engine.set_target_index(i)
             return engine
-        left.leave()
-        if left._now_path:
-            self.places.turn += 1                # that plays since VLC was left (_back_to_parked)
+        left.leave(who)
+        if left._now_path and left.places.who == who:
+            self.places.has_played(who)          # that plays since VLC was left (_back_to_parked)
         if engine is None:
             engine = self._start(i)
             if engine.target != "cast":
                 engine.use_tv(left.tv)
         else:
             log.info("target -> %s (%s)", engine.target, config.CFG["targets"][i].get("name"))
-            engine.come_back(i, left.tv)
-        self.current = engine
-        engine.places.picked()
+            engine.come_back(i, left.tv, who)
+        self._picked[who] = engine
+        engine.places.picked(who)
         return engine
 
     def targets_updated(self, previous, managed):
         """Setup changed the list of targets from ``previous``; the server can
         play on those in ``managed``. Every screen keeps what it plays."""
-        targets = config.CFG.get("targets", [])
+        self._indexes, targets = managed or self._indexes, config.CFG.get("targets", [])
         for key, engine in list(self._engines.items()):
             i = next((n for n, t in enumerate(targets) if screen_key(screen_of(t)) == key), -1)
             before = (previous[engine.target_index]
@@ -215,11 +263,19 @@ class Screens:
                     engine.use_tv(targets[i])
                 elif engine.target == "airplay":
                     engine.active.configure(targets[i])
-        if self.current.target_index not in managed and managed:
-            self.pick(managed[0])
-        self.current._changed()
+        for who, engine in list(self._picked.items()) if managed else ():
+            if engine.target_index not in managed:
+                self.pick(managed[0], who)
 
     # ── the server's timers ────────────────────────────────────────────────
+
+    LOOKED_AT_S = 30         # a screen is looked at if its person's devices asked this recently
+
+    def _looked_at(self):
+        """The engines someone may be looking at, whether or not they play."""
+        since = self._clock() - self.LOOKED_AT_S
+        return {engine for who, engine in self._picked.items()
+                if who == FIRST or self._seen.get(who, 0) >= since}
 
     def tick(self):
         for engine in self.engines:
@@ -227,12 +283,12 @@ class Screens:
 
     def poll(self):
         """Ask each screen in use what it plays."""
-        now = self._clock()
+        now, looked_at = self._clock(), self._looked_at()
         for key, engine in list(self._engines.items()):
-            if engine is not self.current:
+            if engine not in looked_at:
                 if not engine.in_use:
-                    if engine.target_index < 0:  # its target was removed, and it's done
-                        engine.shutdown()
+                    if engine.target_index < 0 and engine not in self._picked.values():
+                        engine.shutdown()        # its target was removed, and it's done
                         del self._engines[key]
                     continue
                 if (engine._receiver_unreachable and now - engine._gone_since > self.GONE_S
@@ -242,7 +298,8 @@ class Screens:
             engine.poll_cast(routine=True)
 
     def poll_tv(self):
-        self.current.poll_tv()
+        for engine in self._looked_at():
+            engine.poll_tv()
 
     def shutdown(self):
         for engine in self.engines:

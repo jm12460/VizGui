@@ -38,6 +38,7 @@ from vizgui.qmlbridge import backend as backend_module, localplay
 from vizgui.qmlbridge.localplay import LocalPlayer
 from vizgui.qmlbridge.notices import NoticesModel
 from vizgui.qmlbridge.playback import PlaybackModel
+from vizgui.qmlbridge.watching import InUseModel
 from house_rules import Rules
 from engine_parts import patch_engine
 
@@ -560,7 +561,11 @@ class Server:
 
     @property
     def engine(self):
-        return self._app if self.screens is None else self.screens.current
+        return self.of()
+
+    def of(self, who=history.FIRST):
+        """The engine of the screen that ``who`` has picked."""
+        return self._app if self.screens is None else self.screens.of(who)
 
     def _tick(self):
         if not self.stopped:
@@ -598,11 +603,15 @@ class Client:
     def _server(self):
         return self._house.server if self.online else None
 
+    @property
+    def _who(self):
+        return E.profiles.resolve(self.profile)
+
     def connection_status(self):
         server = self._server()
         if server is None:
             return {"error": "Cannot communicate with VizGui"}
-        return dict(json.loads(json.dumps(server.engine.web_status())), server={
+        return dict(json.loads(json.dumps(server.of(self._who).web_status(self._who))), server={
             "ok": True, "id": "house", "instance_id": str(server.id), "name": "nas"})
 
     def command_for_server(self, server, kind, **payload):
@@ -619,7 +628,7 @@ class Client:
         who = payload.get("who") or self.profile      # as webremote does it
         if who:
             payload["who"] = E.profiles.resolve(who)
-        answer = server.engine.web_do(kind, payload)
+        answer = server.of(payload.get("who") or history.FIRST).web_do(kind, payload)
         return answer if isinstance(answer, dict) else {"ok": True}
 
     def take(self, path, index):
@@ -627,7 +636,8 @@ class Client:
         if server is None:
             return {"error": "Cannot communicate with VizGui"}
         gone = self._house.clock.now + 12
-        server.engine.take_left({"path": path, "index": index}, answer.append)
+        server.of(self._who).take_left({"path": path, "index": index, "who": self._who},
+                                       answer.append)
         self._house.clock.until(lambda: answer or self._house.clock.now >= gone)
         return answer[0] if answer else {"ok": True}
 
@@ -635,7 +645,7 @@ class Client:
         server = self._server()
         if server is None:
             return {"error": "offline"}
-        items = server.engine.web_history(E.profiles.resolve(self.profile))
+        items = server.of(self._who).web_history(self._who)
         return {"ok": True, "items": [i for i in items if not i.get("playing")],
                 "playing": next((i for i in items if i.get("playing")), None)}
 
@@ -670,6 +680,8 @@ class Computer:
         self.window.resumeOffer.connect(lambda path, pos, _: self.window.play(path, pos))
         self.notices = NoticesModel(self.backend, self.window, run=lambda fn, done=None: None,
                                     updates=SimpleNamespace(), appearance=SimpleNamespace())
+        self.in_use = InUseModel(self.backend)
+        self.backend.refused.connect(lambda result: self.house.rules.refused(self, result))
         self.backend.start()
 
     @property
@@ -900,6 +912,8 @@ class House(QObject):
         if len(self.people) < 2:
             return False
         c.client.profile = next(p for p in self.people if p != c.person)
+        for one in (c.notices.someone_else, c.in_use.leave, c.link.refresh):     # as app.py does it
+            one()
         self._say(f"{c.name} is {c.person}'s now")
 
     def do_play(self, who, episode, over=False):
@@ -948,6 +962,31 @@ class House(QObject):
         if action == "continue":
             self.rules.continued(c, dict(c.offer))
         c.notices.act("handoff", action)
+
+    def do_in_use(self, who, target):
+        """Someone else watches there: take over (target None), or play it on
+        another screen."""
+        c = self.computers[who]
+        if not c.in_use.asking or not c.link.connected:
+            return False
+        asked = c.in_use._asked
+        if target is None and not c.in_use.canTakeOver or target is not None and target not in [
+                o["index"] for o in c.in_use.others]:
+            c.in_use.leave()
+            return False
+        self._say(f"{c.name}: " + ("takes over" if target is None else f"plays it on screen {target}"))
+        self.rules.instead(c, asked["screen"]["i"] if target is None else target,
+                           asked["play"]["path"], asked["play"]["resume"], target is None)
+        c.in_use.takeOver() if target is None else c.in_use.playOn(target)
+
+    def do_keep(self, who):
+        """The switch "Don't let others take over"."""
+        c = self.computers[who]
+        if len(self.people) < 2 or not c.link.connected:
+            return False
+        on = not E.profiles.person(c.person)["no_takeover"]
+        self._say(f"{c.person}: don't let others take over: {on}")
+        c.backend.command("profile_edit", id=c.person, no_takeover=on)
 
     def do_by_hand(self, screen, what):
         """Someone uses the TV's own remote, or the VLC window itself."""

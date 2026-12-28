@@ -80,11 +80,23 @@ class PhoneCommands:
         return {"ok": True, "token": token}
 
     def web_history(self, who=history.FIRST):
-        """Recent viewing. What plays right now is marked "playing", with its
-        place by now: lists leave it out, but playing it again asks first."""
-        cur = self._now_path if self._np_playing and who == self.places.who else None
-        return [dict(it, playing=True, pos=self.playback_position(), finished=False)
-                if cur and it.get("path") == cur else it for it in history.watch_recent(who=who)]
+        """Recent viewing. What plays right now has its place by now. On this
+        screen it's marked "playing": lists leave it out, but playing it again
+        asks first."""
+        playing = self._playing_for(who)
+
+        def by_now(it):
+            path = it.get("path")
+            if path not in playing:
+                return it
+            here = {"playing": True} if path == self._now_path else {}
+            return dict(it, pos=playing[path], finished=False, **here)
+        return [by_now(it) for it in history.watch_recent(who=who)]
+
+    def _playing_for(self, who):
+        """{file: its place by now} of what plays for ``who``."""
+        return ({self._now_path: self.playback_position()}
+                if self._now_path and self._np_playing and who == self.places.who else {})
 
     REMOTE_PLAY_TTL = 60      # a desktop that stopped reporting this long ago isn't playing
     REMOTE_PLAY_KEEP = 600    # how long a player's last report is remembered (order check)
@@ -147,13 +159,68 @@ class PhoneCommands:
         return [self._on_screen()] if self._now_path else []
 
     def _on_screen(self):
+        """What plays here, for whom, and how long it's been paused.
+        ``protected``: they don't want others to take over."""
+        paused_s = (0 if self._paused_at is None or self._np_state != "PAUSED"
+                    else int(time.monotonic() - self._paused_at))
         return {"i": self.target_index, "who": self.places.who, "path": self._now_path,
                 "title": self.now_title or "", "name": _display(self.now_title),
-                "state": self._np_state, "pos": self.playback_position(),
-                "dur": self.source_duration() or (0 if self.now_live else self._np_dur)}
+                "state": "LOADING" if self._is_starting() else self._np_state, "pos": self.playback_position(),
+                "dur": self.source_duration() or (0 if self.now_live else self._np_dur),
+                "paused_s": paused_s, "protected": (
+                    paused_s <= self.KEEP_S and profiles.person(self.places.who)["no_takeover"])}
 
-    def web_status(self):
-        """Snapshot for the phone UI - reads cached state only (HTTP-thread safe)."""
+    # ── someone else is watching here ──────────────────────────────────────
+
+    KEEP_S = 30 * 60         # "Don't let others take over" counts until it's been paused this long
+
+    def _in_the_way(self, who):
+        """What someone else is watching here, or None."""
+        theirs = self._now_path and self.places.who != who and profiles.known(self.places.who)
+        return self._on_screen() if theirs else None
+
+    def _play_for(self, who, p):
+        """Play, asked for by ``who``. Where someone else is watching it's
+        refused, with what they watch, until it's asked for as a take-over:
+        then their place is saved, and they're told (``taken`` in the status)."""
+        found, taken = self._in_the_way(who), self._common.taken
+        screen = self.active_target_name()
+        if found and (found["protected"] or p.get("take_over") is not True):
+            log.info("play refused: someone else is watching on %s", screen)
+            return {"ok": False, "reason": "in_use", "screen": found,
+                    **{k: p.get(k) for k in ("path", "resume", "move_from")},
+                    "error": f"{profiles.person(found['who'])['name']} is watching {found['name']} "
+                             f"on {screen}. Pick another screen."}
+        answer = self._play(who, p)
+        if answer.get("ok"):
+            taken.pop(who, None)
+            if found:
+                log.info("taken over at %ss: %s", found["pos"], screen)
+                taken[found["who"]] = {"id": secrets.token_hex(8), "by": who, "on": screen,
+                                       **{k: found[k] for k in ("i", "path", "title", "name", "pos")}}
+        return answer
+
+    def _play(self, who, p):
+        path = p.get("path", "")
+        if not (path.lower().endswith(tuple(g[1:] for g in VIDEO_GLOBS)) and web_path_ok(path)):
+            log.warning("web cast refused (outside sources): %s", path)
+            return {"ok": False, "error": "Media is unavailable or outside configured sources"}
+        by, resume = self._starters(p, path), int(p.get("resume", 0) or 0)
+        resume = self._place_left(path, resume, p.get("move_from"))
+        if self._move_here(path, resume, p.get("move_from"), by, who):
+            return {"ok": True, "state": "accepted"}
+        if self._cast_for(by, path, resume, who):
+            return self._playback_accepted()
+        answer = {"ok": False, "error": self._message or (
+            "VizGui couldn't start this, and doesn't know why. Diagnostics has the log")}
+        if self._server_has(self.target):
+            answer.update(reason="server_tv", path=path, resume=resume)
+        elif not self._message:
+            log.error("cast refused without a reason: %s", path)
+        return answer
+
+    def web_status(self, who=history.FIRST):
+        """What ``who``'s devices show - reads cached state only (HTTP-thread safe)."""
         def tname(t):
             kind = t.get("type", "?")
             base = t.get("name") or kind
@@ -194,7 +261,9 @@ class PhoneCommands:
             "receiver_unreachable": self._receiver_unreachable,
             "other_sender": self.other_sender_plays(),
             "interrupted": (self._interrupted_playback
-                            if self.target == "cast" and self._receiver_idle
+                            if self._interrupted_playback and self.target == "cast"
+                            and profiles.resolve(history.whose(self._interrupted_playback)) == who
+                            and self._receiver_idle
                             and not self._casting and not self._cast_observer() else None),
             "tv": self._tv_text if self.has_tv_keys() else "",
             "tv_keys": self.has_tv_keys(),
@@ -202,7 +271,8 @@ class PhoneCommands:
             "remote_playing": self.remote_playing(),
             "screens": self.screens_playing(),
             "still_playing": self._still_playing,
-            "handoff": self.handoff(),
+            "handoff": self.handoff(who),
+            "taken": self._common.taken.get(who),
             "started_by": list(self._started_by),
             "tvs_at": self.server_label() if self.playback_role == "observer" else "",
             "volume": self.has_tv_keys() or self.volume_via_target(),
@@ -221,7 +291,7 @@ class PhoneCommands:
                      "current": self._sub.get("i") if self._sub else None},
         }
 
-    def web_add_cast(self, dev):
+    def web_add_cast(self, dev, who=history.FIRST):
         """Add a Cast device discovered from the phone, then switch to it."""
         if self.playback_role == "observer":
             return
@@ -248,7 +318,7 @@ class PhoneCommands:
                 log.warning("save after web add-cast failed: %s", e)
         for i, t in enumerate(config.CFG.get("targets", [])):
             if t.get("type") == "cast" and t.get("addr") == addr:
-                self.pick(i)
+                self.pick(i, who)
                 break
         self._status(f"Added {dev.get('name') or addr}")
         self._changed()                  # target list grew -> view rebuilds the picker
@@ -301,7 +371,7 @@ class PhoneCommands:
                 return {"ok": True, "id": profiles.add(p.get("name"), p.get("color"),
                                                        p.get("first"))}
             if kind == "profile_edit":
-                profiles.edit(p.get("id"), p.get("name"), p.get("color"))
+                profiles.edit(p.get("id"), p.get("name"), p.get("color"), p.get("no_takeover"))
             elif kind == "profile_remove":
                 profiles.remove(p.get("id"))
                 self.places.clear(p.get("id"))
@@ -351,34 +421,17 @@ class PhoneCommands:
                     if fn:
                         self.transport(fn)
             elif kind == "target":
-                self.pick(int(p["index"]))._take_handoff(p.get("left"))
+                self.pick(int(p["index"]), who)._take_handoff(p.get("left"), who)
             elif kind == "addcast":
-                refused = self.web_add_cast(p)
+                refused = self.web_add_cast(p, who)
                 if refused:
                     return refused
             elif kind == "autonext":
                 self.set_autonext(bool(p.get("on")))
             elif kind == "cast":
-                path = p.get("path", "")
-                if (path.lower().endswith(tuple(g[1:] for g in VIDEO_GLOBS))
-                        and web_path_ok(path)):
-                    by, resume = self._starters(p, path), int(p.get("resume", 0) or 0)
-                    resume = self._place_left(path, resume, p.get("move_from"))
-                    if self._move_here(path, resume, p.get("move_from"), by, who):
-                        return {"ok": True, "state": "accepted"}
-                    if not self._cast_for(by, path, resume, who):
-                        answer = {"ok": False, "error": self._message or (
-                            "VizGui couldn't start this, and doesn't know why. Diagnostics "
-                            "has the log")}
-                        if self._server_has(self.target):
-                            answer.update(reason="server_tv", path=path, resume=resume)
-                        elif not self._message:
-                            log.error("cast refused without a reason: %s", path)
-                        return answer
-                    return self._playback_accepted()
-                else:
-                    log.warning("web cast refused (outside sources): %s", path)
-                    return {"ok": False, "error": "Media is unavailable or outside configured sources"}
+                return self._play_for(who, p)
+            elif kind == "taken_ok":             # they've seen that it was taken over
+                self._common.taken.pop(who, None)
             elif kind == "forget":
                 history.forget(p.get("path", ""), who)
                 self.places.forget(p.get("path", ""), who)

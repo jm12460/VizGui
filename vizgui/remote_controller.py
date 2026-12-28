@@ -17,6 +17,7 @@ class RemoteController(QObject):
     TOO_LATE = 3             # seconds a command may wait for the one before it
     status_changed = Signal(dict)
     connection_changed = Signal(bool)
+    refused = Signal(dict)           # someone else is watching there: see Engine._play_for
     error = Signal(str)
     server_restarted = Signal()
 
@@ -139,7 +140,9 @@ class RemoteController(QObject):
             if (self._closed or generation != self._generation
                     or epoch != self._connection_epoch):
                 return
-            if not isinstance(result, dict) or not result.get("ok"):
+            if isinstance(result, dict) and result.get("reason") == "in_use":
+                self.refused.emit(result)
+            elif not isinstance(result, dict) or not result.get("ok"):
                 message = (
                     str(result.get("error", "Command failed"))
                     if isinstance(result, dict)

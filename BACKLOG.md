@@ -33,7 +33,8 @@ deferred if they are not worth pursuing.
 - **More simulated evenings** — To look into (2026-12-28, all the same before
   the server had an engine for each screen; about 2 in 100). 60036 and 67052
   (the app on Windows: VLC plays on after Stop), 61015, 61026, 61030, 61077,
-  66017 (a TV or VLC stopped by hand just before Play), 66050, 67041, 67047.
+  66017 (a TV or VLC stopped by hand just before Play), 66050, 67041, 67047,
+  70057, 71027, 73049.
 - **Subtitles "Off" doesn't stick in the server's own VLC** — Open (found
   2026-12-27 while adding the choice to "VLC on this PC"). VLC shows a video's
   default subtitles by itself, and VizGui's Off then changes nothing: it

@@ -175,6 +175,7 @@ ApplicationWindow {
 
     ResumeDialog {}
     WhoDialog {}
+    InUseDialog {}
     // Someone else sits here now: an open show or movie would be the last one's.
     Connections {
         target: people

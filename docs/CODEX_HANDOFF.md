@@ -176,7 +176,9 @@ first-visible-frame timing, or network behavior.
   (going to 1080p) and `engine_tv.py` (the TV's own remote). A test that
   replaces a name the engine uses does it with `tests/engine_parts.py`.
 - `vizgui/screens.py`: the server's engines, one for each screen, so different
-  things can play at once. `Screens.current` is the one that was picked last;
+  things can play at once. Everyone has picked one of them (`Screens.of(who)`),
+  the same on all their devices. Play where someone else is watching is refused
+  with what they watch, until it's a take-over (`Engine._play_for`);
   `ScreenEngine` replaces what an engine that goes from screen to screen (the
   desktop app's) does when another one is picked. What they share is in
   `Common` (engine.py) and the `Book` (places.py).

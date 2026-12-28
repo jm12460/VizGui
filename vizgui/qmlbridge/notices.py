@@ -6,7 +6,9 @@ import logging
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
+from . import watching
 from ..helpers import fmt_time
+from ..history import FIRST
 from ..qtasync import run_async
 
 log = logging.getLogger(__name__)
@@ -44,6 +46,7 @@ class NoticesModel(QObject):
         self._offered = None          # (path, target) this window offered by itself
         self._given = None            # id of the server's last offer handled
         self._still = ""              # the TV reported as possibly still playing
+        self._taken_ok = None         # id of the take-over that OK was pressed for
         self._refusal = None          # the play a server's TV was refused for: {path, resume}
         backend.statusChanged.connect(self._status)
         backend.refused.connect(self._refused)
@@ -100,6 +103,7 @@ class NoticesModel(QObject):
 
     def _status(self, status):
         self._offer_handoff(status or {})
+        self._note_taken(status or {})
         self._note_still_playing((status or {}).get("still_playing") or "")
         entry = (status or {}).get("interrupted")
         server = (status or {}).get("server") or {}
@@ -123,7 +127,8 @@ class NoticesModel(QObject):
     def _offer_handoff(self, status):
         """Another target was picked while something played: offer to continue
         it there. VLC was paused at its place; a TV plays on (someone may be
-        watching), and is stopped only if it's continued on the new target."""
+        watching), and is stopped only if it's continued on the new target.
+        Only what plays for whoever is picked here counts."""
         index = status.get("target_index")
         index = index if isinstance(index, int) else -1
         targets = status.get("targets") or []
@@ -159,7 +164,8 @@ class NoticesModel(QObject):
             path, pos = str(given.get("path") or ""), int(given.get("pos") or 0)
             if path and self._offered != (path, index):
                 self._show_handoff(path, given.get("title") or path, pos, index, targets, None,
-                                   f"From {fmt_time(pos)}, where it was on another computer.")
+                                   f"From {fmt_time(pos)}, where it was on "
+                                   f"{given.get('on') or 'another computer'}.")
             return
         if (played is not None and index >= 0 and index != played["index"] and not busy and not starting
                 and not (index < len(targets) and targets[index].get("note"))):   # the server's TV
@@ -171,8 +177,13 @@ class NoticesModel(QObject):
                      # A start that's left is cancelled. The server isn't told
                      # when this computer's own VLC is picked: there it goes on.
                      and (not played["loading"] or picked == "local_vlc"))
+            there = watching.on(status, played["index"])     # a server's TVs play on, starts too
+            starting = (there is not None and there["path"] == played["path"]
+                        and there.get("state") == "LOADING")
             self._show_handoff(played["path"], played["title"], played["pos"], index, targets,
                                played["index"],
+                               f"It's starting on {played['on']}. Continuing here stops it there."
+                               if starting else
                                f"It's still playing on {played['on']}. Continuing here stops it "
                                "there and carries on from the same place." if still else
                                f"It was still loading on {played['on']}." if played["loading"] else
@@ -180,7 +191,10 @@ class NoticesModel(QObject):
                                played)
             return
         item = now if now.get("path") else request if starting else {}
-        if (busy or starting) and item.get("path") and index >= 0:
+        mine = now.get("who") in (None, "", self._backend.picked() or FIRST)
+        if (busy or starting) and not mine:
+            self._playing = None
+        elif (busy or starting) and item.get("path") and index >= 0:
             self._playing = {"index": index, "path": item["path"],
                              "title": item.get("title") or item["path"],
                              "running": state != "PAUSED" or starting, "loading": starting,
@@ -189,6 +203,12 @@ class NoticesModel(QObject):
                              "on": str(targets[index].get("name", "")) if index < len(targets)
                              else "the other target"}
 
+    def someone_else(self):
+        """Another person sits here now: what was offered was the last one's."""
+        self._playing = self._handoff = self._offered = None
+        for bid in ("handoff", "taken"):
+            self._drop(bid)
+
     def _show_handoff(self, path, title, pos, index, targets, move_from, body, played=None):
         from .names import display_name
         name = str(targets[index].get("name", "")) if index < len(targets) else ""
@@ -196,6 +216,16 @@ class NoticesModel(QObject):
         self._handoff = {"path": path, "pos": pos, "to": index, "from": move_from, "played": played}
         self._set(_banner("handoff", "info", f"Continue {line}" + (f" on {name}?" if name else "?"),
                           body, (("continue", "Continue here", True), ("dismiss", "Not now", False))))
+
+    def _note_taken(self, status):
+        """Someone else took over the screen that was watched on from here."""
+        told = watching.taken_banner(status)
+        if told is None or status["taken"]["id"] == self._taken_ok:
+            self._drop("taken")
+        elif self._banners.get("taken", {}).get("body") != told[1]:
+            self._taken, (title, body, here) = dict(status["taken"]), told
+            go_on = (("continue", "Continue here", True),) if here else ()
+            self._set(_banner("taken", "info", title, body, (*go_on, ("ok", "OK", False))))
 
     # ── a TV that's the server's ───────────────────────────────────────────
 
@@ -310,6 +340,13 @@ class NoticesModel(QObject):
             if bid == "handoff":
                 self._handoff = None
             self._drop(bid)
+        elif bid == "taken":
+            self._taken_ok = self._taken["id"]
+            self._drop(bid)
+            if action == "continue":
+                self._backend.command("cast", path=self._taken["path"], resume=self._taken["pos"])
+            else:
+                self._backend.command("taken_ok")
         elif bid == "tools" and action == "tools_help":
             self._set(dict(self._banners["tools"], body=getattr(self, "_tools_report", ""),
                            actions=[{"id": "dismiss", "label": "Dismiss", "primary": False}]))

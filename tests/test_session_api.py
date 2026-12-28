@@ -14,7 +14,7 @@ class FakeController:
     def __init__(self):
         self.commands = []
 
-    def web_status(self):
+    def web_status(self, who=None):
         return {"ok": True, "now": {"title": "Test Movie"}}
 
     def web_history(self, who="main"):

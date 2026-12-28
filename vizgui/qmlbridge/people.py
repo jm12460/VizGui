@@ -9,7 +9,8 @@ from ..profiles import COLORS
 def rows(status, picked):
     """[{id, name, color, initial, mine}], empty while there's only one person."""
     return [{"id": str(p["id"]), "name": str(p.get("name") or "?"), "color": str(p.get("color") or COLORS[0]),
-             "initial": (str(p.get("name") or "?").strip() or "?")[0].upper(), "mine": p["id"] == picked}
+             "initial": (str(p.get("name") or "?").strip() or "?")[0].upper(), "mine": p["id"] == picked,
+             "noTakeover": p.get("no_takeover") is True}
             for p in (status or {}).get("profiles") or [] if isinstance(p, dict) and p.get("id")]
 
 
@@ -58,9 +59,9 @@ class PeopleModel(QObject):
             self._backend.pick(FIRST)            # that's who sits here
         self._backend.command("profile_add", name=name, **({"first": first} if first else {}))
 
-    @Slot(str, str, str)
-    def edit(self, who, name, color):
-        self._backend.command("profile_edit", id=who, name=name, color=color)
+    @Slot(str, str, str, bool)
+    def edit(self, who, name, color, noTakeover):          # noqa: N803 - as QML has it
+        self._backend.command("profile_edit", id=who, name=name, color=color, no_takeover=noTakeover)
 
     @Slot(str)
     def remove(self, who):

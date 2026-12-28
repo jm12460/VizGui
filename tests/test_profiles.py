@@ -133,7 +133,8 @@ def test_renaming_keeps_the_history():
     bob = two()
     history.record(A, 300, 1300, who=bob)
     profiles.edit(bob, name="Robert", color=profiles.COLORS[5])
-    assert profiles.listing()[1] == {"id": bob, "name": "Robert", "color": profiles.COLORS[5]}
+    assert profiles.listing()[1] == {"id": bob, "name": "Robert", "color": profiles.COLORS[5],
+                                      "no_takeover": False}
     profiles.edit(bob, name="robert")                    # their own name, written differently
     assert history.resume_pos(A, bob) == 300
 
@@ -172,7 +173,7 @@ def test_the_same_episode_has_a_place_for_each(engine):
     bob, e = two(), engine()
     e.web_do("cast", {"path": A})
     reach(e, 900)
-    e.web_do("cast", {"path": A, "who": bob})            # from the start, for Bob
+    e.web_do("cast", {"path": A, "who": bob, "take_over": True})     # from the start, for Bob
     reach(e, 100)
     e.remember()
     assert history.resume_pos(A) == 900 and history.resume_pos(A, bob) == 100
@@ -340,3 +341,32 @@ def test_the_app_remembers_who_was_picked(web, folder):
     assert server_client.ServerClient(port=port, token="test-token").profile == bob
     with pytest.raises(server_client.ServerRefused, match="^There's already someone called Ann$"):
         client.command("profile_add", name="Ann")        # not "HTTP Error 409: Conflict"
+
+
+def test_the_app_hears_that_someone_else_is_watching(web, folder):
+    """All of the way: the server's answer, the connection, the window."""
+    from PySide6.QtWidgets import QApplication
+    from test_qml_interface import settle
+    from vizgui.qmlbridge.backend import RemoteBackend
+    from vizgui.qmlbridge.watching import InUseModel
+    from vizgui.remote_controller import RemoteController
+    QApplication.instance() or QApplication([])
+    e, port = web
+    bob = two()
+    e.web_do("cast", {"path": A})
+    client = server_client.ServerClient(port=port, token="test-token")
+    server_client.pick_profile(client, bob)
+    link = RemoteController(client)
+    window = RemoteBackend(link)
+    asks, said = InUseModel(window), []
+    window.message.connect(lambda tone, text: said.append((tone, text)))
+    link.start()
+    for _ in range(100):
+        settle(20)
+        if link.connected and not asks.asking:
+            window.command("cast", path=B, resume=0)
+        if asks.asking:
+            break
+    link.close()
+    assert asks.asking and asks.title.startswith("Ann is watching on") and e.places.who == "main"
+    assert not [s for s in said if s[0] == "error"]

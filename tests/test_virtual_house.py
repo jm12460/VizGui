@@ -64,6 +64,8 @@ class Person:
         who, offer = self.who, house.computers[self.who].offer
         if offer is not None and r.random() < 0.7:
             return ("banner", who, "continue" if r.random() < 0.75 else "dismiss")
+        if house.computers[who].in_use.asking and r.random() < 0.8:
+            return ("in_use", who, r.choice((None, 0, 1, 2, 3)))
         choices = [(5, ("play", who, r.randrange(8), r.random() < 0.2)),
                    (5, ("pick", who, r.randrange(4))),
                    (7, ("button", who, r.choice(("playpause", "playpause", "stop", "next",
@@ -71,7 +73,7 @@ class Person:
                    (2, ("jump", who, round(r.choice((r.random(), r.uniform(0.9, 0.99))), 3))),
                    (1, ("by_hand", r.randrange(5), r.choice(("pause", "stop", "close"))))]
         if self.people > 1:
-            choices.append((1.5, ("person", who)))
+            choices += [(1.5, ("person", who)), (0.3, ("keep", who))]
         if self.trouble:
             choices += [(0.6, ("tv_drops_out", r.randrange(2), round(r.uniform(3, 60) ** 1.4))),
                         (0.3, ("offline", who, round(r.uniform(3, 90)))),

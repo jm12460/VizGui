@@ -21,6 +21,7 @@ from .server_sources import ServerSourcesModel
 from .settings import SettingsModel
 from .setup import SetupModel
 from .status import StatusFeed
+from .watching import InUseModel
 
 log = logging.getLogger(__name__)
 QML_DIR = Path(__file__).resolve().parent.parent / "qml"
@@ -96,8 +97,11 @@ class QmlInterface(QObject):
         self.recent = RecentModel(backend, self)
         self.recent.forgotten.connect(self.library.reload)
         self.people = PeopleModel(backend, self)
+        self.in_use = InUseModel(backend, self)
         self.people.switched.connect(self.library.reload)
         self.people.switched.connect(self.recent.load)
+        for one in (self.notices.someone_else, self.in_use.leave, backend.refresh):
+            self.people.switched.connect(one)
         self.notices.restartRequested.connect(lambda: self.restart())
         self.notices.connectRequested.connect(lambda: self.restart(connect=True))
         self.setup.saved.connect(self.library.reload)
@@ -143,6 +147,7 @@ class QmlInterface(QObject):
         ctx.setContextProperty("notices", self.notices)
         ctx.setContextProperty("recent", self.recent)
         ctx.setContextProperty("people", self.people)
+        ctx.setContextProperty("inUse", self.in_use)
         ctx.setContextProperty("statusFeed", self.status)
         ctx.setContextProperty("appState", self.state)
         self.qml_dir = Path(qml_dir)

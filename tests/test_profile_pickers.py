@@ -85,7 +85,7 @@ await people([ANN,BOB]); h.run('openSettings()'); await h.flush();
 find(h.$('people'),'Ann').click(); assert.equal(find(h.$('people'),'Remove'),undefined);   // the first one stays
 find(h.$('people'),'Cancel').click(); find(h.$('people'),'Bob').click();
 inputs()[0].value='Rob'; find(h.$('people'),'Save').click(); await h.advance(50);
-assert.deepEqual(h.sent('profile_edit'),[{kind:'profile_edit',id:'b0b',name:'Rob',color:'#ff6b8b'}]);
+assert.deepEqual(h.sent('profile_edit'),[{kind:'profile_edit',id:'b0b',name:'Rob',color:'#ff6b8b',no_takeover:false}]);
 find(h.$('people'),'Bob').click(); find(h.$('people'),'Remove Bob').click();
 assert.equal(h.sent('profile_remove').length,0);                       // asks first
 assert.ok(h.$('people').textContent.includes("can't be undone"));

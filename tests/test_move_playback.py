@@ -363,7 +363,7 @@ def test_a_tv_that_couldnt_be_stopped_gets_a_banner_until_it_clears():
 class Link(QObject):
     """A window's connection to the rig's engine."""
     status_changed, connection_changed = Signal(dict), Signal(bool)
-    error, server_restarted = Signal(str), Signal()
+    error, refused, server_restarted = Signal(str), Signal(dict), Signal()
 
     def __init__(self, engine):
         super().__init__()

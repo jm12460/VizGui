@@ -45,6 +45,9 @@ class Backend(QObject):
     def command(self, kind, **payload):
         raise NotImplementedError
 
+    def refresh(self):
+        """Read the status again now."""
+
     def provider(self):
         """Library data source (overview, show, art) for this mode."""
         raise NotImplementedError
@@ -105,6 +108,7 @@ class RemoteBackend(Backend):
         controller.status_changed.connect(self._from_server)
         controller.connection_changed.connect(self._connection)
         controller.error.connect(self._error)
+        controller.refused.connect(self.refused)
         controller.server_restarted.connect(
             lambda: self.message.emit("info", "Server restarted, playback state refreshed"))
 
@@ -341,8 +345,8 @@ class EngineBackend(Backend):
         self.phone.start()
 
     # ── the phone remote's view of this app (see webremote) ──
-    def web_status(self):
-        return self.engine.web_status()       # cached state only: HTTP-thread safe
+    def web_status(self, who=history.FIRST):
+        return self.engine.web_status(who)    # cached state only: HTTP-thread safe
 
     def web_history(self, who=history.FIRST):
         return self.engine.web_history(who)
@@ -365,7 +369,7 @@ class EngineBackend(Backend):
         payload["who"] = profiles.mine()
         result = self.engine.web_do(kind, payload)
         if isinstance(result, dict) and result.get("ok") is False and result.get("error"):
-            if str(result["error"]) != self._said:
+            if str(result["error"]) != self._said and result.get("reason") != "in_use":
                 self.message.emit("error", str(result["error"]))
             if result.get("reason"):
                 self.refused.emit(result)

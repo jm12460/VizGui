@@ -37,9 +37,10 @@ def _saved():
             seen.add(who)
             color = entry.get("color")
             found.append({"id": who, "name": entry["name"],
-                          "color": color if color in COLORS else COLORS[len(found) % len(COLORS)]})
+                          "color": color if color in COLORS else COLORS[len(found) % len(COLORS)],
+                          "no_takeover": entry.get("no_takeover") is True})
     first = next((p for p in found if p["id"] == FIRST),
-                 {"id": FIRST, "name": "Me", "color": COLORS[0]})
+                 {"id": FIRST, "name": "Me", "color": COLORS[0], "no_takeover": False})
     return [first] + [p for p in found if p["id"] != FIRST]
 
 
@@ -61,6 +62,12 @@ def resolve(who):
     """``who``, or the first person when that's nobody (an older app that
     doesn't say, or someone who has been removed)."""
     return who if isinstance(who, str) and known(who) else FIRST
+
+
+def person(who):
+    """{id, name, color, no_takeover} of ``who`` (the first one if it's nobody)."""
+    people = _saved()
+    return next((p for p in people if p["id"] == who), people[0])
 
 
 def mine():
@@ -102,12 +109,15 @@ def add(name, color=None, first=None):
         if first is not None:
             people[0]["name"] = _name(first, people, but=FIRST)
         who = secrets.token_hex(4)
-        people.append({"id": who, "name": _name(name, people), "color": _color(color, people)})
+        people.append({"id": who, "name": _name(name, people), "color": _color(color, people),
+                       "no_takeover": False})
         _save(people)
     return who
 
 
-def edit(who, name=None, color=None):
+def edit(who, name=None, color=None, no_takeover=None):
+    """``no_takeover``: nobody else may start something on the screen they're
+    watching on (screens.py says until when)."""
     with locked():
         people = _saved()
         person = next((p for p in people if p["id"] == who), None)
@@ -117,6 +127,8 @@ def edit(who, name=None, color=None):
             person["name"] = _name(name, people, but=who)
         if color is not None:
             person["color"] = _color(color, people, but=who)
+        if no_takeover is not None:
+            person["no_takeover"] = no_takeover is True
         _save(people)
 
 

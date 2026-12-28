@@ -113,7 +113,7 @@ def test_failed_request_is_not_overwritten_by_settling():
 # ---- 4: requests that race a shutdown get 503, not a traceback ----
 
 class StoppingController:
-    def web_status(self):
+    def web_status(self, who=None):
         raise webremote.ServerStopping("Server is stopping")
 
     def web_history(self, who="main"):

@@ -36,13 +36,13 @@ LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 _PLAIN = urllib.request.build_opener(securelink.RefuseRedirects())
 
 
-def _reason(response):
-    """Why the server refused, in its own words, or ""."""
+def _refusal(response):
+    """The server's answer when it refused, {} if it can't be read."""
     try:
         found = json.load(response)
     except (OSError, ValueError):
-        return ""
-    return str(found.get("error") or "") if isinstance(found, dict) else ""
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 class ServerClient:
@@ -93,9 +93,11 @@ class ServerClient:
             if exc.code == 403:
                 raise ServerConnectionError(WRONG_NAME) from exc
             if exc.code == 409:              # it was refused, and the answer says why
-                refused = _reason(exc)
-                if refused:
-                    raise ServerRefused(refused) from exc
+                refused = _refusal(exc)
+                if refused.get("reason"):        # something can be done about it: see web_do
+                    return refused
+                if refused.get("error"):
+                    raise ServerRefused(str(refused["error"])) from exc
             raise ServerConnectionError(
                 f"Cannot communicate with VizGui at {self.host}:{self.port}: {exc}") from exc
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:

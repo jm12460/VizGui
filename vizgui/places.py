@@ -73,7 +73,7 @@ class Book:
     """What's known about everyone's places, whichever screen it's from."""
     def __init__(self, keep):
         self.keep = keep
-        self.turn = 0                    # counts everything that starts to play here
+        self.turn, self.turns = 0, {}    # counts what starts to play here: all of it, each person's
         self.owners = {}                 # file (and whose place in it) -> its writer
         self.reached = {}                # writer -> the last place it told
         self.starts = {}                 # other players: (last start's number, file)
@@ -81,12 +81,13 @@ class Book:
         self.last_who = {}               # screen -> whom something was last started for there
         self.stopped = None              # what VLC here stopped at (see Engine._play_again)
         self.writers = {}                # screen -> the writer of what plays there
-        self.picked = None               # {type, addr} of the screen that was picked last
+        self.picked = {}                 # person -> {type, addr} of the screen they picked last
 
 
 class Places:
     """The book as one engine uses it: for what it plays, on the screen it's on."""
     turn = shared("_book", "turn")
+    turns = shared("_book", "turns")
     owners = shared("_book", "owners")
     reached = shared("_book", "reached")
     starts = shared("_book", "starts")
@@ -156,9 +157,11 @@ class Places:
         self.owners, self.played_for = texts["owners"], texts["played_for"]
         self.reached, self.starts = reached, starts
         self.stopped = stopped
-        if isinstance(screen, dict) and isinstance(screen.get("type"), str):
-            self.screen = self._book.picked = {"type": screen["type"],
-                                               "addr": str(screen.get("addr") or "")}
+        picked = kept.get("picked")              # ("screen" is the first person's, as before 0.11)
+        for who, where in {**(picked if isinstance(picked, dict) else {}), FIRST: screen}.items():
+            if isinstance(where, dict) and isinstance(where.get("type"), str):
+                self._book.picked[who] = {"type": where["type"], "addr": str(where.get("addr") or "")}
+        self.screen = self._book.picked.get(FIRST)
         # What a VLC here still plays from before is the same playback, not a new one.
         self.writer = writer if isinstance(writer, str) else self.writer
 
@@ -168,8 +171,8 @@ class Places:
             return
         try:
             history.write_json(self._file(), {
-                "writer": book.writers.get(screen_key(book.picked), self.writer),
-                "writers": book.writers, "screen": book.picked,
+                "writer": book.writers.get(screen_key(book.picked.get(FIRST)), self.writer),
+                "writers": book.writers, "screen": book.picked.get(FIRST), "picked": book.picked,
                 "owners": self.owners, "reached": self.reached,
                 "starts": self.starts, "played_for": self.played_for, "last_who": self.last_who,
                 "stopped": self.stopped and {
@@ -214,10 +217,14 @@ class Places:
         (the one it played for until now, when it isn't said)."""
         self.turn += 1
         self.writer = name("server", self._run, self.turn, self.who if who is None else who)
+        self.has_played(self.who)
         self._note_who()
         for player in computers:
             _set(self.played_for, player, path)
         self.claim(path, self.writer)
+
+    def has_played(self, who):
+        self.turns[who] = self.turns.get(who, 0) + 1
 
     def moved_by_hand(self, path, pos):
         """Someone skips or jumps to ``pos`` in what this engine has: that's
@@ -289,6 +296,8 @@ class Places:
 
     def clear(self, who=FIRST):
         self.owners = {k: w for k, w in self.owners.items() if whose(w) != who}
+        if not profiles.known(who):
+            self._book.picked.pop(who, None)
         self.played_for = {}
         if self.stopped and self._stopped_for(who):
             self.stopped = None
@@ -314,19 +323,24 @@ class Places:
             self.last_who.get(screen_key(screen_of(target)))))
         if self._moves:
             self._book.writers.pop(self.key, None)
-            self.screen = self._book.picked = screen_of(target)
+            self.screen = self._book.picked[FIRST] = screen_of(target)
             self.writer = fresh
         else:                                    # it stays there: also after a restart
             self.screen = screen_of(target)
             self.writer = self._book.writers.get(self.key, fresh)
         self.save()
 
-    def picked(self):
-        """The screen this engine is on was picked: a restart starts there."""
-        if self._book.picked != self.screen:
-            self._book.picked = self.screen
+    def picked(self, who=FIRST):
+        """``who`` picked the screen this engine is on: also after a restart."""
+        if self._book.picked.get(who) != self.screen:
+            self._book.picked[who] = self.screen
             self.save()
 
-    def last_on(self, targets, indexes):
-        """Of ``indexes``, the target that was picked last, else the first."""
-        return next((i for i in indexes if screen_of(targets[i]) == self._book.picked), indexes[0])
+    def last_on(self, targets, indexes, who=FIRST):
+        """Of ``indexes``, the target that ``who`` picked last, else the one
+        the first person did, else the first."""
+        for where in (self._book.picked.get(who), self._book.picked.get(FIRST)):
+            for i in indexes:
+                if screen_of(targets[i]) == where:
+                    return i
+        return indexes[0]
