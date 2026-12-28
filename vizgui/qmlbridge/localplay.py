@@ -44,6 +44,8 @@ END_SLACK = 10         # stopped this close to the end: it finished (less for sh
 SEEK_S = 30            # the rewind/forward step, as on other targets
 SETTLE_S = 20          # a start or move is given this long to reach the place asked for
 START_S = 60           # VLC hasn't played the stream this long after opening it: say so
+AGAIN_MS = 15000       # how often a place that couldn't be sent is tried again
+KEEP_UNSENT_S = 12 * 3600
 OFF_S = 5              # this far from where it should be by now is worth a line in the log
 MAX_NOTES = 20         # ... but not more of them than this for one video
 NO_FILE = object()     # the subtitles picked couldn't be fetched
@@ -59,6 +61,17 @@ def offered(client):
 # What is known about an item, to go back to it (see LocalPlayer._go_back).
 FOLLOWED = ("path", "title", "now", "_last", "_played", "_advance", "_want", "_stopped",
             "_item", "_session", "_who", "_started_at", "_seen", "tracks", "audio", "sub")
+
+
+def _tell(client, report):
+    """Send a place to the server. When it can't be reached, the answer says so."""
+    from ..server_client import ServerConnectionError, ServerRefused
+    try:
+        return client.command("progress", **report)
+    except ServerRefused:
+        raise
+    except (ServerConnectionError, OSError) as exc:
+        return {"error": str(exc), "unreachable": True}
 
 
 class LocalPlayer(QObject):
@@ -110,6 +123,11 @@ class LocalPlayer(QObject):
         self._session = 0                    # each play() here: whose place counts
         self._who = FIRST                    # the person who started it (profiles.py)
         self._reports = itertools.count(1)
+        self._unsent = {}                    # (person, path) -> the place the server didn't hear
+        self._told = {}                      # (person, path) -> the last one it did
+        self._again = QTimer(self)
+        self._again.setInterval(AGAIN_MS)
+        self._again.timeout.connect(self._send_again)
         self._last = {}
         self._timer = QTimer(self)
         self._timer.setInterval(poll_ms)
@@ -435,15 +453,15 @@ class LocalPlayer(QObject):
             playing = self.now.get("state") in ACTIVE     # paused still holds the stream
         self._last_report = self._clock()
         client, path, title = self._client, self.path, self.title
-        player, seq, session = self.player, next(self._reports), self._session
         who = self._who
+        report = dict(path=path, pos=pos, dur=dur, title=title, playing=bool(playing),
+                      player=self.player, seq=next(self._reports), session=self._session, who=who)
 
         def work():
-            return client.command("progress", path=path, pos=pos, dur=dur, title=title,
-                                  playing=bool(playing), player=player, seq=seq,
-                                  session=session, who=who)
+            return _tell(client, report)
 
         def done(result):
+            self._heard(report, result)
             ok = isinstance(result, dict) and result.get("ok")
             if ok and result.get("stale"):
                 log.info("VLC on this PC: %s at %ss not saved, it was watched further elsewhere",
@@ -453,6 +471,33 @@ class LocalPlayer(QObject):
                      "" if ok else f" - the server didn't take it: {(result or {}).get('error')}"
                      if isinstance(result, dict) else " - no answer")
         (run or self._run)(work, done)
+
+    def _heard(self, report, result):
+        """Keep a place that never got to the server, to send it again: it may
+        have been the last one, with the connection gone until after the end."""
+        key, seq = (report["who"], report["path"]), report["seq"]
+        kept = self._unsent.get(key)
+        if seq < self._told.get(key, 0) or (kept is not None and kept[0]["seq"] > seq):
+            return                           # an older one's answer
+        if not (isinstance(result, dict) and result.get("unreachable")):
+            self._told[key] = seq            # it knows, or doesn't want it
+            self._unsent.pop(key, None)
+        elif kept is None or kept[0]["seq"] < seq:
+            self._unsent[key] = report, self._clock()
+        if self._unsent and not self._again.isActive():
+            self._again.start()
+
+    def _send_again(self):
+        for key, (report, when) in list(self._unsent.items()):
+            age = int(self._clock() - when)
+            if age > KEEP_UNSENT_S:
+                del self._unsent[key]
+                continue
+            client, late = self._client, dict(report, playing=False, late=age)
+            self._run(lambda client=client, late=late: _tell(client, late),
+                      lambda result, report=report: self._heard(report, result))
+        if not self._unsent:
+            self._again.stop()
 
     # ── controls ──────────────────────────────────────────────────────────
 

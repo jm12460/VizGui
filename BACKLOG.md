@@ -8,50 +8,24 @@ deferred if they are not worth pursuing.
 
 ## Bugs
 
-- **Stop right after Play can miss VLC** — Open (found 2026-12-27 by the
-  simulated house, not seen for real). In the desktop app, Stop pressed within
-  about 2 seconds of Play, while VLC is still opening, can be overtaken by it:
-  VLC then plays anyway. The server isn't affected, as it does one thing at a
-  time. To see it: `VIZGUI_HOUSE_FROM=1003 VIZGUI_HOUSE_EVENINGS=1 python -m
-  pytest tests/test_virtual_house.py`.
-- **Play in VLC itself forgets the place** — Open (found 2026-12-27 by the
-  simulated house). After Stop in VizGui, VLC's own Play button starts the
-  item where it was first opened, and that is saved over the place it was
-  stopped at. VizGui's Play goes on from the right place. Perhaps: when VLC
-  starts what was just stopped, move it on to that place.
 - **Simulated evening 5039** — To look into (2026-12-27, the same on 0.10.0).
   Hours after an episode ended, play/pause from a computer starts another one
   in the server's VLC, and the rules count that as starting by itself. Either
   the rule is too strict or VLC goes on with the wrong item. To see it:
   `VIZGUI_HOUSE_FROM=5039 VIZGUI_HOUSE_EVENINGS=1 python -m pytest
   tests/test_virtual_house.py`.
-- **Simulated evenings 21056 and 21091** — To look into (2026-12-27, the same
-  before `engine.py` was split). An episode starts at the wrong place: at 1:01
-  on a computer's VLC instead of 4:39, and at 12:12 on a TV instead of 5:54. To
-  see them: `VIZGUI_HOUSE_FROM=21056 VIZGUI_HOUSE_EVENINGS=1 python -m pytest
-  tests/test_virtual_house.py`.
-- **More simulated evenings** — To look into (2026-12-28, all the same before
-  the server had an engine for each screen; about 2 in 100). 60036 and 67052
-  (the app on Windows: VLC plays on after Stop), 61015, 61026, 61030, 61077,
-  66017 (a TV or VLC stopped by hand just before Play), 66050, 67041, 67047,
-  70057, 71027, 73049; 82078 and 83036 (Windows app: "Continue here" after a
-  restart goes on from the last place it knew, not where the TV has got to),
-  82141 (no next episode on a computer's own VLC), 81059, 81151, 81156 and
-  82072 (Stop right after Play misses VLC), and to look into: 84005, 84019, 84094, 85017,
-  86067, 86488 (Windows app: VLC plays on after Stop), 86470 (a place
-  goes back to the start), 88008, 88047, 88054, 89034, and with a private screen 88526
-  (nothing saved yet after 50 seconds on a TV that nobody has picked anymore).
-  89760 (a place goes back from the end), and with a
-  private screen 89360, 89379 and 89556 (a place goes back), all four the same
-  before the fixes for two people at once. 89970 (a place goes back to the
-  start), and with a private screen 90398 (a TV starts something by itself
-  after a takeover) and 90594 (starts at 0 instead of 0:23), all three the same
-  before what the second review found was fixed.
-- **A place that couldn't be sent is lost** — Open (2026-12-28, evenings 87084
-  and 89234 with a private screen). A computer that plays in its own VLC and loses its
-  connection until after the video ended never tells the server where it got to:
-  up to then is saved, the rest isn't. It could send the last one again once
-  it's connected.
+- **More simulated evenings** — To look into (2026-12-28; about 2 in 100).
+  They were there before two people could watch at once, too. What's left:
+  - a TV that's off the network just as something starts on it, so VizGui
+    never sees it play: 61077, 88047, 90594 (its place isn't known then);
+  - an episode goes on on a second screen while the first still plays or is
+    paused at another place, and the rules expect the other one: 21091, 61026,
+    85017, 88008, 89760, 89360, 90730;
+  - Play twice, or a jump and a skip, within 2 seconds: 71027, 90771;
+  - the app on Windows, "Continue here" after a restart goes on from the last
+    place it knew, not where the TV has got to: 82078, 83036;
+  - no next episode on a computer's own VLC after Play in VLC itself: 82141;
+  - not looked into: 66050, 67047, 84019, 84094, 88526, 89034, 90398, 90704.
 - **The same TV as Cast and as AirPlay counts as two screens** — Open
   (2026-12-28). Two people can each start something on it, and the second one
   replaces the first without being asked.
@@ -61,11 +35,6 @@ deferred if they are not worth pursuing.
 - **Whoever picks a name on a device for anyone sees that person's history** —
   As meant (2026-12-28): that's what "Anyone" is. Pair a device for someone to
   keep theirs apart.
-- **Subtitles "Off" doesn't stick in the server's own VLC** — Open (found
-  2026-12-27 while adding the choice to "VLC on this PC"). VLC shows a video's
-  default subtitles by itself, and VizGui's Off then changes nothing: it
-  already counts as off. `VlcTarget._item_opts` can turn them off (`sub`
-  False, `:no-spu`); the engine doesn't ask for it yet.
 - **README's install command runs `main`'s `install.sh`** — Open (2026-12-27).
   It installs the newest release, but the script itself is the development one:
   the one in 0.10.2 would still install `main`. Once 0.10.3 is out, change

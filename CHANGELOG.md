@@ -74,6 +74,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   went on to the next episode by itself.
 - **Continue watching** could show an old place when the same video also played
   on another TV.
+- **Places that got lost.** A computer that plays in its own VLC and is offline
+  when the video ends tells the server once it's connected again. Play in VLC's
+  own window after a Stop goes on where you stopped, not where you first
+  started. Starting something from the beginning that then never plays keeps
+  its place, and so does a skip while VLC is still opening.
+- **Subtitles "Off" works in the server's VLC** when a video turns its own on.
+- **Stop right after Play** could miss a VLC that was still opening, which then
+  played anyway.
 - **Resume starts where you stopped.** A page that was still open from before
   you watched started at its old place again; it's looked up when you press it
   now (also on the phone), and the pages update once something stops.

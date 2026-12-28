@@ -205,6 +205,22 @@ class PhoneCommands:
             return "player:" + player
         return "file:" + path
 
+    def _remote_writer(self, p, path, session):
+        return places.name("player", self._player_id(p) or "older-" + hashlib.sha256(
+            path.encode("utf-8", "surrogatepass")).hexdigest()[:16], session or 0,
+            profiles.resolve(p.get("who")))
+
+    def _late_place(self, p, path, title, pos, dur):
+        """Where a computer had got to, which it couldn't say then (no
+        connection). It counts unless the file was played somewhere else since."""
+        session = p.get("session")
+        writer = self._remote_writer(p, path, session if type(session) is int and session >= 0 else 0)
+        if (pos < history._MIN_POS or self.places.owner(path, places.whose(writer)) not in (None, writer)
+                or not self.places.record(path, pos, dur, title, writer)):
+            return {"ok": True, "stale": True}
+        log.info("place %ss from another computer came late, and is saved", pos)
+        return {"ok": True}
+
     def _note_remote_play(self, p, path, title, pos, dur):
         """Record a desktop player's report. False: it's older than one
         already seen from that player (reports can arrive out of order)."""
@@ -222,9 +238,7 @@ class PhoneCommands:
         # file it wasn't on before) makes it the one whose place counts.
         session = p.get("session")
         session = session if type(session) is int and session >= 0 else None
-        writer = places.name("player", player or "older-" + hashlib.sha256(
-            path.encode("utf-8", "surrogatepass")).hexdigest()[:16], session or 0,
-            profiles.resolve(p.get("who")))
+        writer = self._remote_writer(p, path, session)
         if self.places.new_start(key, path, session):
             self.places.played_for.pop(player, None)
             self.places.claim(path, writer)
@@ -506,6 +520,8 @@ class PhoneCommands:
                 pos, dur = max(0, int(p.get("pos") or 0)), max(0, int(p.get("dur") or 0))
             except (TypeError, ValueError):
                 return {"ok": False, "error": "Invalid position"}
+            if type(p.get("late")) is int:
+                return self._late_place(p, path, title, pos, dur)
             # A desktop is playing from this server: its status says so (for
             # a minute after the last report), so an update doesn't restart
             # the server under it, though no cast of its own is running.

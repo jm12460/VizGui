@@ -31,6 +31,7 @@ from pytest import MonkeyPatch
 from vizgui import access, engine as E, history, remote_controller
 from vizgui.paths import log as app_log
 from vizgui.screens import Screens, ScreenEngine
+from vizgui.server_client import ServerConnectionError
 from vizgui.playback.base import PlaybackTarget
 from vizgui.playback import targets as targets_module
 from vizgui.playback.targets import LAUNCH_FAILED, PATIENCE_S, CastTarget, VlcTarget
@@ -117,6 +118,8 @@ def work(house, fn, delay, done):
         house.clock.at(delay, lambda: done(result))
     try:
         result = fn()
+    except ServerConnectionError as exc:      # offline
+        return finish({"error": str(exc)})
     except Exception as exc:                  # noqa: BLE001 - as the real runners do
         house.rules.broken("crash", f"{type(exc).__name__}: {exc}")
         return finish({"error": str(exc)})
@@ -626,7 +629,7 @@ class Client:
     def command(self, kind, **payload):
         server = self._server()
         if server is None:
-            return {"error": "Cannot communicate with VizGui"}
+            raise ServerConnectionError("Cannot communicate with VizGui")
         payload = json.loads(json.dumps(payload))
         who = payload.get("who") or self.profile      # as webremote does it
         if who:
@@ -678,6 +681,7 @@ class Computer:
             self.local = LocalPlayer(self.client, run=house.send, vlc=self.vlc, relay=Relay(),
                                      clock=lambda: house.clock.now)
             self.local._timer = Timer(house.clock, 2.0, self.local.poll)
+            self.local._again = Timer(house.clock, 15.0, self.local._send_again)
         self.backend = backend_module.RemoteBackend(self.link, local=self.local,
                                                     clock=lambda: house.clock.now)
         self.window = PlaybackModel(self.backend, clock=lambda: house.clock.now)
