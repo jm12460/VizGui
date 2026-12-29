@@ -747,6 +747,41 @@ def test_library_model_checks_back_until_a_rescan_finishes():
     assert not model._rescan_poll.isActive()
 
 
+def test_rescan_says_scanning_the_whole_time_without_flicker():
+    """The Rescan button flipped between "Rescan" and "Scanning..." at every
+    check-back, while one and the same scan was running."""
+    busy = {"ok": True, "continue": [], "movies": [], "shows": [], "scanning": True}
+    done = {"ok": True, "continue": [], "movies": [], "shows": [], "errors": ["NAS is offline"]}
+    answers, asked, seen = [busy, busy, {"ok": False, "error": "gone"}, busy, done], [], []
+
+    class Provider(SyncProvider):
+        def overview(self, refresh=False):
+            asked.append(refresh)
+            return answers.pop(0)
+        movie = SyncProvider.show
+    model = qlib.LibraryModel(Provider(), run=sync)
+    problems = []
+    model.problem.connect(problems.append)
+    model.changed.connect(lambda: seen.append((model.scanning, model.loading)))
+    model.refresh()
+    assert seen == [(True, True), (True, False)]            # from the click on
+    model._rescan_poll.timeout.emit()                       # still running: nothing to redraw
+    assert len(seen) == 2 and model._rescan_poll.isActive()
+    model.catch_up()                                        # an unanswered one in between
+    assert model.scanning and model._rescan_poll.isActive()  # doesn't end the checking
+    model._rescan_poll.timeout.emit()
+    assert len(seen) == 2
+    model._rescan_poll.timeout.emit()
+    assert seen[2:] == [(False, False)] and not model._rescan_poll.isActive()
+    assert asked == [True, False, False, False, False] and problems == ["NAS is offline"]
+
+
+def test_rescan_that_fails_can_be_pressed_again():
+    model = qlib.LibraryModel(SyncProvider(overview={"ok": False, "error": "gone"}), run=sync)
+    model.refresh()
+    assert not model.scanning and not model.loading
+
+
 def test_refresh_never_reports_done_beside_the_old_results(tmp_path):
     """A rescan that finishes while the answer is being put together: the
     answer either has the new results or says a scan is running."""

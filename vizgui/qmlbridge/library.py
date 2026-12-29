@@ -238,13 +238,14 @@ class LibraryModel(QObject):
         self._rescan_poll = QTimer(self)             # see _loaded
         self._rescan_poll.setSingleShot(True)
         self._rescan_poll.setInterval(1500)
-        self._rescan_poll.timeout.connect(self.reload)
+        self._rescan_poll.timeout.connect(lambda: self.load(quiet=not self._loading))
         self._followed = None            # what plays for them, everywhere (see follow)
         self._watched = QTimer(self)
         self._watched.setSingleShot(True)
         self._watched.setInterval(2000)              # its last place is saved by then
         self._watched.timeout.connect(self.catch_up)
         self._loading = False
+        self._scanning = False           # from Rescan until the scan behind it has ended
         self._load_seq = 0
         self._data = {"continue": [], "shows": [], "movies": [], "sources": []}
         self._show = {}
@@ -300,6 +301,7 @@ class LibraryModel(QObject):
         self._data["sources"][0]["name"] if len(self._data.get("sources", [])) == 1 else "All sources"),
         notify=changed)
     loading = Property(bool, lambda self: self._loading, notify=changed)
+    scanning = Property(bool, lambda self: self._scanning, notify=changed)
     error = Property(str, lambda self: self._error, notify=changed)
     greetingText = Property(str, lambda self: greeting(self._clock().hour), notify=changed)
     currentShow = Property("QVariantMap", lambda self: self._show, notify=showChanged)
@@ -370,6 +372,7 @@ class LibraryModel(QObject):
     def load(self, refresh=False, quiet=False):
         if not quiet:
             self._loading = True
+            self._scanning = self._scanning or refresh
             self.changed.emit()
         self._load_seq += 1
         provider, seq = self._provider, self._load_seq
@@ -379,12 +382,15 @@ class LibraryModel(QObject):
 
     def _loaded(self, result, quiet=False):
         if quiet and (not isinstance(result, dict) or result.get("ok") is False):
+            if self._scanning:
+                self._rescan_poll.start()          # (it may have replaced a check-back)
             return                     # (what's shown stays; the status card says it's gone)
-        self._loading, before = False, self._data
+        self._loading, before = False, (self._data, self._scanning)
+        self._scanning = isinstance(result, dict) and bool(result.get("scanning"))
         # A scan still running (Refresh, a first scan, the 10-minute rescan):
         # ask again shortly, until it has finished, so removed folders go and
         # new ones show up without leaving the page.
-        if isinstance(result, dict) and result.get("scanning"):
+        if self._scanning:
             self._rescan_poll.start()
         else:
             self._rescan_poll.stop()
@@ -402,11 +408,12 @@ class LibraryModel(QObject):
                             for n, s in enumerate(result.get("sources") or [])],
             }
             self._restore_source()
-            for err in () if quiet else result.get("errors") or []:
+            ended = before[1] and not self._scanning     # what a rescan couldn't reach is said once
+            for err in () if quiet and not ended else result.get("errors") or []:
                 self.problem.emit(str(err))
             if not result.get("scanning"):
                 self._ask_up_next()            # new files or a rename can change the order
-        if not quiet or self._data != before:
+        if not quiet or (self._data, self._scanning) != before:
             self.changed.emit()
 
     def _tint(self, seq, key):

@@ -7,6 +7,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
+- **Rescan no longer flickers** between "Rescan" and "Scanning…" while it looks
+  for new files. It says "Scanning…" until the scan has finished.
 - **A TV that's in the list both as Cast and as AirPlay is one screen now.** Play
   asks first when someone is watching there by the other way, "Don't let others
   take over" counts for both, and what plays is stopped and its place saved

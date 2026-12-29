@@ -610,7 +610,7 @@ Item {
                 title: "Rescan the library"
                 keywords: "refresh scan new files"
                 detail: "Look for new and removed files now instead of waiting."
-                PillButton { text: library.loading ? "Scanning…" : "Rescan"; enabled: !library.loading; pillHeight: 40
+                PillButton { text: library.scanning ? "Scanning…" : "Rescan"; enabled: !library.scanning; pillHeight: 40
                              onClicked: library.refresh() }
             }
         }
