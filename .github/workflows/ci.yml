@@ -13,6 +13,11 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.10", "3.12"]
+        # The simulated evenings take minutes: beside the rest, not after it,
+        # so neither comes near the eight-minute limit below.
+        part:
+          - { name: evenings, args: "tests/test_virtual_house.py" }
+          - { name: the rest, args: "--ignore=tests/test_virtual_house.py" }
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -45,7 +50,7 @@ jobs:
           VIZGUI_HANG_LOG: ${{ runner.temp }}/hang.txt
           VIZGUI_HANG_SECONDS: "400"
         run: |
-          pytest -q &
+          pytest -q ${{ matrix.part.args }} &
           pid=$!
           ( sleep 480
             if kill -0 "$pid" 2>/dev/null; then
