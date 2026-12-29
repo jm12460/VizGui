@@ -314,6 +314,50 @@ def _click(root, item):
     settle(100)
 
 
+def test_home_rows_wider_than_the_window_can_be_moved(interface, monkeypatch):
+    """They ran off the right side, and a mouse had no way to see the rest."""
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtTest import QTest
+    ui, root, warnings = interface
+    many = [dict(SHOW, key=f"k{n}", title=f"Show {n}", seasons=1) for n in range(40)]
+    answer = {"ok": True, "shows": many, "movies": [], "sources": [], "continue": []}
+    monkeypatch.setattr(ui.library._provider, "overview", lambda refresh=False: answer)
+    ui.library.reload()
+    root.setProperty("page", "home")
+    settle(300)
+    row = next(o for o in _items(root) if o.property("most") is not None and o.isVisible() and o.property("count") == 40)
+
+    def arrow(tip):
+        return next((o for o in _items(root) if o.property("tip") == tip and o.isVisible()
+                     and o.property("way") is not None), None)
+    assert row.property("most") > 1000 and arrow("More shows") and not arrow("Back")
+    _click(root, arrow("More shows"))
+    settle(400)
+    there = row.property("contentX")
+    assert there > 200 and arrow("Back")
+    # A list that changed (something was watched) keeps the place in the row.
+    answer = dict(answer, shows=[dict(many[0], title="Renamed"), *many[1:]])
+    ui.library.reload()
+    settle(200)
+    assert row.property("contentX") == there
+    # The plain wheel is the page's; with Shift it moves the row.
+    at = row.mapToScene(QPointF(row.width() / 2, 60))
+    QTest.wheelEvent(root, at, QPoint(0, -120), QPoint(0, 0), Qt.NoModifier)
+    settle(50)
+    assert row.property("contentX") == there
+    at = row.mapToScene(QPointF(row.width() / 2, 60))
+    QTest.wheelEvent(root, at, QPoint(0, -120), QPoint(0, 0), Qt.ShiftModifier)
+    settle(50)
+    assert row.property("contentX") == there + 120
+    while arrow("More shows"):
+        _click(root, arrow("More shows"))
+        settle(300)
+    assert row.property("contentX") == row.property("most")          # the last one is reachable
+    _click(root, arrow("Back"))
+    settle(400)
+    assert row.property("contentX") < row.property("most") and warnings == []
+
+
 def test_whose_a_paired_device_is_opens_as_a_choice(interface):
     ui, root, warnings = interface
     asked = []

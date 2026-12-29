@@ -7,6 +7,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
+- **Rows on Home that don't fit the window can be moved.** Arrows at the edges show
+  there's more, and there's a scrollbar under the row. Shift and the mouse wheel
+  work too. Until now a mouse couldn't reach what was off the right side.
 - **Rescan no longer flickers** between "Rescan" and "Scanning…" while it looks
   for new files. It says "Scanning…" until the scan has finished.
 - **A TV that's in the list both as Cast and as AirPlay is one screen now.** Play

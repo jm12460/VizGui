@@ -75,6 +75,14 @@ Flickable {
         Item { implicitHeight: 8 }
     }
 
+    component Arrow: IconButton {
+        property var list
+        property int way: 1
+        visible: way < 0 ? list.contentX > 1 : list.contentX < list.most - 1
+        onClicked: list.turn(way)
+        Rectangle { z: -1; anchors.fill: parent; radius: width / 2; color: Theme.panelMenu; border.color: Theme.panelBorder }
+    }
+
     component Shelf: ColumnLayout {
         id: shelf
         property string title
@@ -96,44 +104,76 @@ Flickable {
                             cursorShape: Qt.PointingHandCursor; onClicked: { recent.load(); recentPopup.open() } }
             }
         }
-        ListView {
+        Item {
             Layout.fillWidth: true
-            implicitHeight: shelf.landscape ? 176 : 250
-            orientation: ListView.Horizontal
-            spacing: 14
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            model: shelf.items
-            delegate: AbstractButton {
-                id: tile
-                required property var modelData
-                width: shelf.landscape ? 220 : 132
-                height: ListView.view.height
-                hoverEnabled: true
-                Accessible.name: modelData.title
-                onClicked: modelData.kind === "show" ? page.openShow(modelData.key) : page.openMovie(modelData.key)
-                contentItem: ColumnLayout {
-                    spacing: 8
-                    Poster {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: shelf.landscape ? width * 9 / 16 : width * 3 / 2
-                        source: tile.modelData.art
-                        title: tile.modelData.title
-                        progress: shelf.landscape ? tile.modelData.progress : 0
-                        landscape: shelf.landscape
-                        typesetTitle: false
-                        border.color: tile.hovered ? Qt.rgba(1, 1, 1, 0.5) : "transparent"
-                        border.width: 2
+            implicitHeight: (shelf.landscape ? 176 : 250) + 10
+            ListView {
+                id: row
+                anchors.fill: parent
+                anchors.bottomMargin: 10
+                readonly property real most: Math.max(0, contentWidth - width)
+                // Nearly a full row further, so one tile stays as a landmark.
+                function turn(way) {
+                    glide.to = Math.max(0, Math.min(most, contentX + way * Math.max(width - 180, 180)))
+                    glide.restart()
+                }
+                NumberAnimation { id: glide; target: row; property: "contentX"; duration: 260; easing.type: Easing.OutCubic }
+                onMovementStarted: glide.stop()
+                ScrollBar.horizontal: ScrollBar {
+                    parent: row.parent
+                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                    policy: row.most > 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                    onPressedChanged: glide.stop()
+                }
+                // The plain wheel scrolls the page; with Shift, the row under the mouse.
+                WheelHandler {
+                    acceptedModifiers: Qt.ShiftModifier
+                    onWheel: (event) => {
+                        const by = event.angleDelta.x || event.angleDelta.y
+                        glide.stop()
+                        row.contentX = Math.max(0, Math.min(row.most, row.contentX - by))
                     }
-                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: tile.modelData.title; color: Theme.text; elide: Text.ElideRight
-                           font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
-                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideRight
-                           text: shelf.landscape ? [tile.modelData.subtitle, tile.modelData.detail].filter(s => s).join(" · ")
-                                                 : tile.modelData.meta || ""
-                           color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
-                    Item { Layout.fillHeight: true }
+                }
+                orientation: ListView.Horizontal
+                spacing: 14
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                model: shelf.items.length       // (a changed list keeps its place in the row)
+                delegate: AbstractButton {
+                    id: tile
+                    required property int index
+                    readonly property var modelData: shelf.items[index] || ({ title: "", art: "", progress: 0 })
+                    onActiveFocusChanged: if (activeFocus) { glide.stop(); row.positionViewAtIndex(index, ListView.Contain) }
+                    width: shelf.landscape ? 220 : 132
+                    height: ListView.view.height
+                    hoverEnabled: true
+                    Accessible.name: modelData.title
+                    onClicked: modelData.kind === "show" ? page.openShow(modelData.key) : page.openMovie(modelData.key)
+                    contentItem: ColumnLayout {
+                        spacing: 8
+                        Poster {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: shelf.landscape ? width * 9 / 16 : width * 3 / 2
+                            source: tile.modelData.art
+                            title: tile.modelData.title
+                            progress: shelf.landscape ? tile.modelData.progress : 0
+                            landscape: shelf.landscape
+                            typesetTitle: false
+                            border.color: tile.hovered ? Qt.rgba(1, 1, 1, 0.5) : "transparent"
+                            border.width: 2
+                        }
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: tile.modelData.title; color: Theme.text; elide: Text.ElideRight
+                               font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideRight
+                               text: shelf.landscape ? [tile.modelData.subtitle, tile.modelData.detail].filter(s => s).join(" · ")
+                                                     : tile.modelData.meta || ""
+                               color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12 }
+                        Item { Layout.fillHeight: true }
+                    }
                 }
             }
+            Arrow { list: row; way: -1; x: 6; y: shelf.landscape ? 40 : 77; glyph: "chevronLeft"; tip: "Back" }
+            Arrow { list: row; way: 1; x: parent.width - width - 6; y: shelf.landscape ? 40 : 77; glyph: "chevronRight"; tip: "More " + shelf.title.toLowerCase() }
         }
     }
 
