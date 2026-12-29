@@ -10,13 +10,17 @@ Item {
     // Below this width the source menu shows only its icon and the TV name
     // gets shorter, so everything fits down to the narrow layout.
     readonly property bool compact: width < 1180
+    // Close to the smallest window: without the name, and everything nearer.
+    readonly property bool tight: width < 940
+    // The smallest, with a source menu or people as well: the TV's name only as its tip.
+    readonly property bool tiny: width < 760 && (sourceButton.visible || whoButton.visible)
     signal navigate(string page)
     function chooseScreen() { picker.open(); screens.start() }       // with the keyboard
     implicitHeight: 48
 
     RowLayout {
         anchors.fill: parent
-        spacing: 12
+        spacing: bar.tight ? 8 : 12
 
         RowLayout {
             spacing: 10
@@ -24,7 +28,7 @@ Item {
                 width: 28; height: 28; radius: 8; color: Theme.accent
                 Icon { anchors.centerIn: parent; name: "play"; size: 13; color: Theme.accentInk }
             }
-            Text { textFormat: Text.PlainText; text: "VizGui"; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
+            Text { textFormat: Text.PlainText; visible: !bar.tight; text: "VizGui"; color: Theme.text; font.family: Theme.font; font.pixelSize: 18; font.weight: Font.ExtraBold }
         }
 
         // Which media source Home, Shows and Movies show (the classic
@@ -112,7 +116,7 @@ Item {
                         readonly property bool active: bar.current === modelData[0]
                         text: modelData[1]
                         implicitHeight: 38
-                        implicitWidth: label.implicitWidth + 32
+                        implicitWidth: label.implicitWidth + (bar.tiny ? 14 : bar.tight ? 20 : 32)
                         hoverEnabled: true
                         Accessible.role: Accessible.PageTab
                         Accessible.name: text
@@ -142,6 +146,9 @@ Item {
             implicitHeight: 44
             implicitWidth: playOnRow.implicitWidth + 32
             hoverEnabled: true
+            ToolTip.visible: bar.tiny && hovered && !picker.opened
+            ToolTip.text: "Play on: " + (playback.targetName || "Choose a TV")
+            ToolTip.delay: 400
             Accessible.name: "Play on " + (playback.targetName || "no TV")
             onClicked: { const byKey = visualFocus; picker.open(); if (byKey) screens.start() }
             background: Rectangle { radius: 22; color: playOn.hovered ? Theme.hover : Theme.panel; border.color: Theme.panelBorder }
@@ -149,9 +156,10 @@ Item {
                 id: playOnRow
                 spacing: 8
                 StatusDot { Layout.leftMargin: 16; tone: playback.connected ? "ok" : "error" }
-                Text { textFormat: Text.PlainText; text: playback.targetName || "Choose a TV"; color: Theme.text; font.family: Theme.font
+                Icon { visible: bar.tiny; name: "tv"; size: 16 }
+                Text { textFormat: Text.PlainText; visible: !bar.tiny; text: playback.targetName || "Choose a TV"; color: Theme.text; font.family: Theme.font
                        font.pixelSize: 14; font.weight: Font.Bold; elide: Text.ElideRight
-                       Layout.maximumWidth: bar.compact ? 130 : 200 }
+                       Layout.maximumWidth: bar.tight ? 90 : bar.compact ? 130 : 200 }
                 Icon { Layout.rightMargin: 12; name: "chevronDown"; size: 16 }
             }
             Popup {

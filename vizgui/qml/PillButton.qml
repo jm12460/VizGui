@@ -35,10 +35,13 @@ AbstractButton {
         RowLayout {
             id: row
             anchors.centerIn: parent
+            width: Math.min(implicitWidth, control.width - 36)     // too narrow for the text: "…"
             spacing: 8
             Icon { visible: control.glyph !== ""; name: control.glyph; size: 18; color: control.fg }
             Text { textFormat: Text.PlainText;
+                Layout.fillWidth: true
                 text: control.text
+                elide: Text.ElideRight
                 color: control.fg
                 font.family: Theme.font
                 font.pixelSize: control.pillHeight >= 48 ? 15 : 13

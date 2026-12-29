@@ -40,7 +40,7 @@ Flickable {
                             cursorShape: Qt.PointingHandCursor; onClicked: page.openMovies() }
             }
             Text { textFormat: Text.PlainText; text: "/"; color: Theme.textFaint; font.family: Theme.font; font.pixelSize: 14 }
-            Text { textFormat: Text.PlainText; text: page.movie.title || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
+            Text { textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideRight; text: page.movie.title || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
         }
 
         RowLayout {
@@ -59,6 +59,7 @@ Flickable {
                 Layout.alignment: Qt.AlignTop
                 spacing: 12
                 Text { textFormat: Text.PlainText;
+                    Layout.fillWidth: true; elide: Text.ElideRight
                     text: ("Movie" + (page.movie.source ? " · " + page.movie.source : "")).toUpperCase()
                     color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12
                     font.weight: Font.Bold; font.letterSpacing: 1.6
@@ -71,6 +72,7 @@ Flickable {
                     font.weight: Font.ExtraBold; font.letterSpacing: -1.5
                 }
                 Text { textFormat: Text.PlainText;
+                    Layout.fillWidth: true; elide: Text.ElideRight
                     text: [page.movie.year ? String(page.movie.year) : "", page.movie.length || "",
                            page.movie.state || ""].filter(s => s).join("   ·   ")
                     color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 14
@@ -102,11 +104,14 @@ Flickable {
                     color: page.movie.overview ? Theme.textSoft : Theme.textDim
                     font.family: Theme.font; font.pixelSize: 15; lineHeight: 1.3
                 }
-                RowLayout {
+                Flow {                                // no room beside each other: the next line
+                    id: buttons
+                    Layout.fillWidth: true
                     Layout.topMargin: 6
                     spacing: 10
                     PillButton {
                         primary: true; glyph: "play"; pillHeight: 52
+                        width: Math.min(implicitWidth, buttons.width)
                         enabled: !!page.movie.path
                         text: page.movie.resume ? "Resume" : "Play"
                         onClicked: { playback.goOn(page.movie.path, page.movie.resume || 0); page.openNowPlaying() }

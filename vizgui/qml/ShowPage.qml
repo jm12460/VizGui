@@ -46,7 +46,7 @@ Flickable {
                             cursorShape: Qt.PointingHandCursor; onClicked: page.openShows() }
             }
             Text { textFormat: Text.PlainText; text: "/"; color: Theme.textFaint; font.family: Theme.font; font.pixelSize: 14 }
-            Text { textFormat: Text.PlainText; text: page.show.title || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
+            Text { textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideRight; text: page.show.title || ""; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Bold }
         }
 
         RowLayout {
@@ -65,6 +65,7 @@ Flickable {
                 spacing: 12
                 Text { textFormat: Text.PlainText;
                     visible: !!page.show.source
+                    Layout.fillWidth: true; elide: Text.ElideRight
                     text: ("TV series · " + (page.show.source || "")).toUpperCase()
                     color: Theme.textDim; font.family: Theme.font; font.pixelSize: 12
                     font.weight: Font.Bold; font.letterSpacing: 1.6
@@ -77,6 +78,7 @@ Flickable {
                     font.weight: Font.ExtraBold; font.letterSpacing: -1.5
                 }
                 Text { textFormat: Text.PlainText;
+                    Layout.fillWidth: true; elide: Text.ElideRight
                     text: [page.show.year ? String(page.show.year) : "",
                            (page.show.seasons || []).length + ((page.show.seasons || []).length === 1 ? " season" : " seasons"),
                            page.show.total ? page.show.watched + " of " + page.show.total + " watched" : ""]
@@ -93,12 +95,15 @@ Flickable {
                     elide: Text.ElideRight
                     color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 15; lineHeight: 1.3
                 }
-                RowLayout {
+                Flow {                                // no room beside each other: the next line
+                    id: buttons
+                    Layout.fillWidth: true
                     Layout.topMargin: 4
                     spacing: 10
                     PillButton {
                         visible: !!page.show.nextPath
                         primary: true; glyph: "play"; pillHeight: 52
+                        width: Math.min(implicitWidth, buttons.width)
                         text: (page.show.nextResume ? "Resume " : "Play ") + (page.show.nextLabel || "")
                         onClicked: { playback.goOn(page.show.nextPath, page.show.nextResume); page.openNowPlaying() }
                     }
@@ -126,31 +131,36 @@ Flickable {
             Glass {
                 visible: (page.show.seasons || []).length > 1
                 radius: 22
-                implicitHeight: 44
-                implicitWidth: Math.min(seasonList.contentWidth + 8, page.width - 300)
-                ListView {
+                implicitHeight: seasonList.implicitHeight + 8
+                implicitWidth: seasonList.width + 8
+                Flow {                                    // many seasons go on in the next line
                     id: seasonList
-                    anchors.fill: parent
-                    anchors.margins: 4
-                    orientation: ListView.Horizontal
+                    x: 4; y: 4
+                    width: {
+                        let all = -spacing
+                        for (let i = 0; i < seasonPills.count; i++) all += (seasonPills.itemAt(i)?.width ?? 0) + spacing
+                        return Math.max(0, Math.min(all, page.width - 300))
+                    }
                     spacing: 2
-                    clip: true
-                    model: page.show.seasons || []
-                    delegate: AbstractButton {
-                        id: pill
-                        required property var modelData
-                        required property int index
-                        readonly property bool active: index === page.seasonIndex
-                        height: 36
-                        width: pillText.implicitWidth + 28
-                        hoverEnabled: true
-                        Accessible.name: modelData.label
-                        onClicked: page.seasonIndex = index
-                        background: Rectangle { radius: 18; color: pill.active ? "white" : pill.hovered ? Theme.hover : "transparent" }
-                        contentItem: Text { textFormat: Text.PlainText; id: pillText; text: pill.modelData.label
-                                            color: pill.active ? Theme.ground : Theme.textSoft
-                                            font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Bold
-                                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    Repeater {
+                        id: seasonPills
+                        model: page.show.seasons || []
+                        AbstractButton {
+                            id: pill
+                            required property var modelData
+                            required property int index
+                            readonly property bool active: index === page.seasonIndex
+                            height: 36
+                            width: pillText.implicitWidth + 28
+                            hoverEnabled: true
+                            Accessible.name: modelData.label
+                            onClicked: page.seasonIndex = index
+                            background: Rectangle { radius: 18; color: pill.active ? "white" : pill.hovered ? Theme.hover : "transparent" }
+                            contentItem: Text { textFormat: Text.PlainText; id: pillText; text: pill.modelData.label
+                                                color: pill.active ? Theme.ground : Theme.textSoft
+                                                font.family: Theme.font; font.pixelSize: 13; font.weight: Font.Bold
+                                                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        }
                     }
                 }
             }

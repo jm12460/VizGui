@@ -358,6 +358,80 @@ def test_home_rows_wider_than_the_window_can_be_moved(interface, monkeypatch):
     assert row.property("contentX") < row.property("most") and warnings == []
 
 
+def test_every_season_of_a_long_show_can_be_picked(interface, monkeypatch):
+    ui, root, warnings = interface
+    first = SHOW["seasons"][0]
+    long = dict(SHOW, seasons=[dict(first, season=n, label=f"Season {n}") for n in range(1, 31)])
+    monkeypatch.setattr(ui.library._provider, "show", lambda key: long)
+    ui.library.openShow("k1")
+    root.setProperty("page", "show")
+    settle(200)
+    page = next(o for o in _items(root) if o.metaObject().className().startswith("ShowPage"))
+    last = next(o for o in _items(root) if o.property("active") is not None and o.property("index") == 29
+                and o.isVisible())
+    _click(root, last)
+    assert page.property("seasonIndex") == 29 and warnings == []
+
+
+def _sticking_out(page):
+    """What's cut off at the right edge of a page (rows that scroll sideways aside)."""
+    from PySide6.QtCore import QPointF
+    out, todo = [], list(page.property("contentItem").childItems())
+    while todo:
+        item = todo.pop()
+        if not item.isVisible() or item.width() <= 0:
+            continue
+        right = item.mapToItem(page, QPointF(item.width(), 0)).x()
+        if right > page.width() + 1:
+            out.append((item.metaObject().className(), str(item.property("text") or "")[:40], round(right - page.width())))
+        if not item.clip():
+            todo.extend(item.childItems())
+    return out
+
+
+@pytest.mark.parametrize("width", [720, 820, 830, 960, 1000, 1010, 1280, 1700])
+def test_no_page_is_cut_off_at_the_right_edge(interface, monkeypatch, width):
+    """A long episode title made the row of buttons too wide, and with it the page."""
+    from PySide6.QtCore import QObject, QPointF
+    ui, root, warnings = interface
+    words = "The One With the Remarkably and Quite Unreasonably Long Name That Goes On and On"
+    episodes = [dict(e, title=words, pos=300 if e["episode"] == 3 else 0) for e in EP]
+    show = dict(SHOW, title=words, next=episodes[2], source="A media source with a long name of its own",
+                seasons=[dict(SHOW["seasons"][0], episodes=episodes)])
+    provider = ui.library._provider
+    movie = dict(provider.movie("m1"), title=words, source=show["source"])
+    monkeypatch.setattr(provider, "show", lambda key: show)
+    monkeypatch.setattr(provider, "movie", lambda key: movie)
+    monkeypatch.setattr(provider, "overview", lambda refresh=False: {
+        "ok": True, "continue": [dict(show, seasons=13)], "shows": [dict(show, seasons=13)] * 3, "movies": [movie] * 3,
+        "sources": [{"name": show["source"]}, {"name": "Another"}]})
+    ui.library.reload()
+    ui.library.openShow("k1")
+    ui.library.openMovie("m1")
+    root.setWidth(width)
+    # With everything the bars can show: several sources and people, a long TV name.
+    playing = ui.backend.status
+    ui.backend._set_status(dict(playing, targets=[{"name": "The Television in the Living Room", "selectable": True}],
+                                now=dict(playing["now"], pos=61)))
+    root.findChild(QObject, "whoButton").setProperty("visible", True)
+    settle(200)
+    found = {}
+    for bar in _items(root):
+        if bar.metaObject().className().startswith(("TopBar", "PlayerBar")) and bar.isVisible():
+            for item in _items(bar):
+                right = item.mapToScene(QPointF(item.width(), 0)).x()
+                if item.isVisible() and item.width() > 0 and right > width - 30 and item.width() < width - 70:
+                    found.setdefault("bars", []).append((item.metaObject().className(), round(right - width)))
+    for name in ("home", "shows", "show", "movies", "movie", "files", "search", "settings"):
+        root.setProperty("page", name)
+        settle(120)
+        for page in _items(root):
+            if page.isVisible() and page.property("contentY") is not None and page.width() > 300 \
+                    and "ListView" not in page.metaObject().className() and _sticking_out(page):
+                found.setdefault(name, []).extend(_sticking_out(page)[:6])
+    assert found == {} and warnings == []
+
+
 def test_whose_a_paired_device_is_opens_as_a_choice(interface):
     ui, root, warnings = interface
     asked = []

@@ -10,6 +10,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Rows on Home that don't fit the window can be moved.** Arrows at the edges show
   there's more, and there's a scrollbar under the row. Shift and the mouse wheel
   work too. Until now a mouse couldn't reach what was off the right side.
+- **Pages aren't cut off at the right edge anymore.** One long episode or show name
+  made Home and the page of a show or movie wider than the window. Long names are
+  shortened now, and buttons go on in the next line. In a small window, Settings
+  and the button for Now playing stay on screen too.
+- **Every season of a long show can be picked.** The seasons go on in the next
+  line instead of off the side.
 - **Rescan no longer flickers** between "Rescan" and "Scanning…" while it looks
   for new files. It says "Scanning…" until the scan has finished.
 - **A TV that's in the list both as Cast and as AirPlay is one screen now.** Play

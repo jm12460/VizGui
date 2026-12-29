@@ -37,11 +37,13 @@ Flickable {
             }
             Text { textFormat: Text.PlainText;
                 visible: !!page.hero
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
                 text: page.hero ? [page.hero.subtitle, page.hero.detail].filter(s => s).join(" · ") : ""
                 color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 17
             }
             Text { textFormat: Text.PlainText;
                 visible: !page.hero && !library.loading
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
                 text: library.shows.length || library.movies.length ? "Pick something below to start watching."
                       : "Your library is empty. Add a media folder in Settings."
                 color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 17

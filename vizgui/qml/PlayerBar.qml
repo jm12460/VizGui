@@ -81,7 +81,9 @@ Rectangle {
             Item { Layout.fillWidth: true }
             StatusDot { tone: playback.statusTone }
             Text { textFormat: Text.PlainText;
-                Layout.maximumWidth: 260
+                visible: bar.width >= 840                 // (below that, no room for more than "Pl…")
+                Layout.fillWidth: true                    // shortened before the button is pushed out
+                Layout.maximumWidth: Math.min(260, implicitWidth)
                 text: playback.statusText
                 color: Theme.textSoft; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.DemiBold
                 elide: Text.ElideRight
