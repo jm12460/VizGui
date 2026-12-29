@@ -14,6 +14,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   made Home and the page of a show or movie wider than the window. Long names are
   shortened now, and buttons go on in the next line. In a small window, Settings
   and the button for Now playing stay on screen too.
+- **The last column of posters** in Shows and Movies isn't cut off beside the
+  remote anymore.
 - **Every season of a long show can be picked.** The seasons go on in the next
   line instead of off the side.
 - **Rescan no longer flickers** between "Rescan" and "Scanning…" while it looks

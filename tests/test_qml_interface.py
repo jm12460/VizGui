@@ -373,6 +373,28 @@ def test_every_season_of_a_long_show_can_be_picked(interface, monkeypatch):
     assert page.property("seasonIndex") == 29 and warnings == []
 
 
+def test_the_last_column_of_posters_is_whole(interface, monkeypatch):
+    """Rounding made it a few pixels too wide: cut off beside the remote."""
+    from PySide6.QtCore import QObject, QPointF
+    ui, root, warnings = interface
+    shows = [dict(SHOW, key=f"k{n}", title=f"Show {n}", seasons=1) for n in range(24)]
+    monkeypatch.setattr(ui.library._provider, "overview", lambda refresh=False: {
+        "ok": True, "shows": shows, "movies": [], "sources": [], "continue": []})
+    ui.library.reload()
+    root.setProperty("page", "shows")
+    settle(200)
+    page, over = root.findChild(QObject, "showsGrid"), {}
+    for width in range(1000, 1420, 23):
+        root.setWidth(width)
+        settle(30)
+        ends = [o.mapToItem(page, QPointF(o.width(), 0)).x() - page.width() for o in _items(page)
+                if o.metaObject().className().startswith("Poster")]
+        assert len(ends) == 24
+        if max(ends) > 0 or max(ends) < -12:                    # (nor a gap)
+            over[width] = max(ends)
+    assert over == {} and warnings == []
+
+
 def _sticking_out(page):
     """What's cut off at the right edge of a page (rows that scroll sideways aside)."""
     from PySide6.QtCore import QPointF

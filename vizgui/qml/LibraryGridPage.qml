@@ -95,7 +95,8 @@ Flickable {
             Layout.bottomMargin: 24
             id: movieGrid
             columns: Math.max(2, Math.floor((page.width + 14) / 154))
-            readonly property real tileWidth: (page.width - (columns - 1) * columnSpacing) / columns
+            // Whole pixels, rounded down: the grid rounds each column up, and the last one was cut off.
+            readonly property real tileWidth: Math.floor((page.width - (columns - 1) * columnSpacing) / columns)
             columnSpacing: 14
             rowSpacing: 18
             Repeater {
