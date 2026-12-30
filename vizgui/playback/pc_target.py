@@ -2,6 +2,8 @@
 
 To the engine it's a VLC like the one on this computer, one file at a time.
 What it says is checked: it comes from another computer."""
+import dataclasses
+
 from .. import computers
 from ..paths import log
 from .base import PlaybackTarget, TargetCapabilities
@@ -10,6 +12,7 @@ SOON_S, START_S = 6, 30          # opening VLC alone can take 10 s
 STATES = ("PLAYING", "PAUSED", "BUFFERING")
 GONE = "VizGui isn't open on that computer, or it can't be reached"
 CLOSED = {"idle": True, "busy": False, "closed": True}
+NOT_YOURS = "This screen is only for some people"
 
 
 def _number(value):
@@ -20,6 +23,9 @@ class PcTarget(PlaybackTarget):
     name = "VLC"
     capabilities = TargetCapabilities(audio_selection=True, subtitle_selection=True,
                                       chapters=True, server_owned_session=True)
+
+    # Its own menus pick the tracks of one that was opened by hand (targets.py).
+    BY_HAND = dataclasses.replace(capabilities, audio_selection=False, subtitle_selection=False)
 
     def __init__(self, links=None):
         self._links = links or computers.LINKS
@@ -32,12 +38,17 @@ class PcTarget(PlaybackTarget):
     def available(self):
         return (True, "") if self._links.there(self.device) else (False, GONE)
 
-    def _call(self, do, timeout=SOON_S, **what):
+    def _call(self, do, timeout=None, **what):
         try:
-            answer = self._links.call(self.device, do, timeout, **what)
+            answer = self._links.call(self.device, do, timeout or SOON_S, **what)
         except computers.NoAnswer as exc:
             log.info("VLC on another computer: %s: %s", do, exc)
             return None
+        except computers.NotAllowed:
+            log.info("VLC on another computer: %s: not done, as it isn't for them anymore", do)
+            return {"ok": False, "error": NOT_YOURS}
+        if type(answer.get("tracks")) is bool:
+            self.capabilities = type(self).capabilities if answer["tracks"] else self.BY_HAND
         return answer
 
     def _tell(self, do, **what):
@@ -85,10 +96,10 @@ class PcTarget(PlaybackTarget):
 
     def status(self):
         if not self._links.there(self.device):
-            return dict(CLOSED)
+            return {**CLOSED, "unheard": True}
         st = self._call("status")
-        if st is None:
-            return {"idle": True, "busy": True}      # perhaps for a moment only: see GONE_S
+        if st is None:                               # perhaps for a moment only: see GONE_S
+            return {"idle": True, "busy": True, "unheard": True}
         if st.get("idle") is not False:
             return {"idle": True, "busy": st.get("busy") is True, "closed": st.get("closed") is True}
         from ..webremote import web_path_ok

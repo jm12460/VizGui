@@ -716,7 +716,7 @@ async function poll(){const seq=++pollSeq,d=await api('/api/status');if(seq!==po
   $('np').textContent='Stopped early: '+(request.title||'media');
   $('badge').style.display='none';showAt(0,0);tm.textContent=request.error||'';
  }else if(d.receiver_unreachable){
-  tm.textContent='Cast receiver unreachable · last known position '+fmt(n.pos||0);
+  tm.textContent=(((d.targets||[]).find(t=>t.i===d.target_index)||{}).type==='pc'?"That computer isn't answering":'Cast receiver unreachable')+' · last known position '+fmt(n.pos||0);
  }
  $('tv').textContent=d.tv||(d.tv_keys===false&&d.volume?'Volume keys control the Cast device.':'');
  /* Vizio-only keys are hidden without a SmartCast TV; volume can still go

@@ -690,9 +690,10 @@ class VlcTarget(PlaybackTarget):
                 # Its file, so the place in it is saved; a link is a stream
                 # the app plays from a server, which keeps that place itself.
                 path = vlc_playlist_path()
-                s["path"] = "" if "://" in path else path
+                s["path"], s["link"] = ("", path) if "://" in path else (path, "")
         if s.get("state") == "STOPPED":
             return {"idle": True, "busy": False}
         return {"idle": False, "state": s.get("state", ""), "pos": s.get("pos", 0),
                 "dur": s.get("dur", 0), "file": s.get("file", ""),
-                "path": s.get("path", ""), "live": False}
+                "path": s.get("path", ""), "live": False,
+                **({"link": s["link"]} if s.get("link") else {})}

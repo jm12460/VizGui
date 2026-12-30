@@ -19,6 +19,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   opened in VLC there by hand is never shown to others or replaced while it plays.
   Needs this version on the server and on that computer.
 
+### Fixed
+- With several people, Play on a VLC where nothing is open can't start what
+  someone else stopped on another one.
+- A phone or computer that's given to someone else while the server is still
+  answering it gets the new person's history, not the last one's.
+- When a screen isn't for someone anymore, the next episode no longer starts
+  for them there.
+
 ## [0.11.1] - 2026-12-30
 
 Fixes only: rows and pages that didn't fit the window, a TV that counted as two

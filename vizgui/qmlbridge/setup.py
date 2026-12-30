@@ -28,10 +28,11 @@ log = logging.getLogger(__name__)
 KIND_LABELS = {"cast": "Cast", "vlc": "VLC", "pc": "VLC on another computer", "dlna": "DLNA/UPnP", "airplay": "AirPlay"}
 
 
-def target_row(target, everybody=(), targets=()):
+def target_row(target, everybody=(), targets=(), owners=None):
     """``everybody``: the ids of the people there are, with more than one.
     ``targets``: the list it's from."""
     kind = target.get("type", "?")
+    allowed = access.people(target, list(everybody), targets, owners)
     remote = tvremote.paired_label(target)
     parts = [KIND_LABELS.get(kind, kind.upper())]
     if target.get("addr") and kind != "pc":      # (that's only its number here)
@@ -42,7 +43,7 @@ def target_row(target, everybody=(), targets=()):
               for t in targets if one_tv(t, target)]
     return {"name": target.get("name") or KIND_LABELS.get(kind, kind), "kind": kind,
             "hidden": target.get("hidden") is True,
-            "people": access.people(target, list(everybody), targets) or [],      # [] is everyone
+            "people": [] if allowed is None else allowed or [""],     # [] is everyone, [""] nobody
             "addr": target.get("addr", ""), "detail": " · ".join(p for p in parts if p),
             "paired": bool(remote), "canPair": kind == "cast" and bool(target.get("addr"))}
 
@@ -77,6 +78,7 @@ class SetupModel(QObject):
         self._test_share = test_share         # None: mount it (sources.mount_smb_entry)
         self._save_config = save_config
         self._targets = []
+        self._owners = None                   # connected: whose each other computer in it is
         self._sources = []
         self._server = None              # connected: (identity, revision, tmdb_key, server_vlc)
         self._loaded = False
@@ -103,7 +105,7 @@ class SetupModel(QObject):
     readOnly = Property(bool, lambda self: self._backend.mode == "connected" and not self._loaded,
                         notify=changed)
     needsAdmin = Property(bool, lambda self: self._admin_needed, notify=changed)
-    targets = Property("QVariantList", lambda self: [target_row(t, self._everybody, self._targets) for t in self._targets],
+    targets = Property("QVariantList", lambda self: [target_row(t, self._everybody, self._targets, self._owners) for t in self._targets],
                        notify=changed)
     sources = Property("QVariantList", lambda self: [source_row(s) for s in self._sources],
                        notify=changed)
@@ -191,7 +193,7 @@ class SetupModel(QObject):
         """``then()``: after the server's settings loaded (connected)."""
         if self._backend.mode != "connected":
             from .. import config
-            self._targets = deepcopy(config.CFG.get("targets", []))
+            self._targets, self._owners = deepcopy(config.CFG.get("targets", [])), None
             self._sources = deepcopy(config.CFG.get("sources", []))
             self._loaded = True
             self.changed.emit()
@@ -218,11 +220,11 @@ class SetupModel(QObject):
                         self._say(f"Couldn't load the server's settings: {error}")
                         return
                 self._loaded, self._server = False, None
-                self._targets = self._status_targets()
+                self._targets, self._owners = self._status_targets(), {}
                 self._say("To add or change this server's TVs, enter its admin code"
                           if self._admin_needed else f"Couldn't load the server's settings: {error}")
                 return
-            self._targets = result["targets"]
+            self._targets, self._owners = result["targets"], result.get("owners") or {}
             self._server = (result.get("server"), result.get("revision"),
                             str(result.get("tmdb_key", "")), result.get("server_vlc") is True)
             self._loaded, self._admin_needed = True, False
@@ -267,7 +269,8 @@ class SetupModel(QObject):
         taken off when it's for them already (the last one stays)."""
         if not 0 <= index < len(self._targets):
             return
-        now = access.people(self._targets[index], self._everybody, self._targets) or []
+        target = self._targets[index]
+        now = access.people(target, self._everybody, self._targets, self._owners) or []
         said = ([p for p in now if p != who] if who in now else now + [who]) if who else access.EVERYONE
         if not said:
             self._say("Choose someone else first, or everyone")
@@ -289,7 +292,10 @@ class SetupModel(QObject):
                 self.load()                              # (its settings are at a new revision)
             self._busy = True
             self._say("Saving to the server…")
-            self._server_call("screen_people", saved, revision=self._server[1], index=index, people=said)
+            whose = ({"addr": target.get("addr"), "owner": self._owners.get(target.get("addr"))}
+                     if target.get("type") == "pc" else {})
+            self._server_call("screen_people", saved, revision=self._server[1], index=index, people=said,
+                              **whose)
             return
         from .. import config
         try:

@@ -6,8 +6,10 @@ worker for each screen and deliver their completion back to the owner thread. No
 Qt event loop or QApplication required.
 """
 import argparse
+import contextlib
 import errno
 from concurrent.futures import ThreadPoolExecutor
+import contextvars
 from dataclasses import replace
 import logging
 import os
@@ -27,7 +29,7 @@ from .net import local_ip
 from .paths import log
 from .screens import Screens, ScreenEngine
 from .webremote import ServerStopping, start_secure_web_server, start_web_server
-from . import computers, devices, history, profiles, source_admin, platforms, securelink, server_handoff
+from . import access, computers, devices, history, profiles, source_admin, platforms, securelink, server_handoff
 
 
 DEV_SERVER_VLC_ENV = "VIZGUI_DEV_SERVER_VLC"   # older opt-in, still honored
@@ -134,7 +136,9 @@ class HeadlessController:
         log.info("headless: %s", message)
 
     def _run_on(self, worker, fn, on_done=None):
-        """Run device I/O off the engine thread, return results on owner thread."""
+        """Run device I/O off the engine thread, return results on owner thread.
+        Who asked for it goes along (computers.ASKED)."""
+        done = contextvars.copy_context()
         def task():
             try:
                 result = fn()
@@ -142,8 +146,8 @@ class HeadlessController:
                 log.exception("headless device operation failed")
                 result = {"error": str(exc)}
             if on_done is not None and not self.stop_event.is_set():
-                self.events.put((on_done, (result,), None))
-        worker.submit(task)
+                self.events.put((done.run, (on_done, result), None))
+        worker.submit(contextvars.copy_context().run, task)
 
     def call(self, fn, *args, timeout=15):
         """Run a short engine action on its owner thread; propagate errors."""
@@ -195,19 +199,23 @@ class HeadlessController:
         return source_admin.dispatch(self, self.source_manager, request, local=False)
 
     # ---- the VLC on another computer, as a screen here (computers.py) ----
-    def computer_offers(self, device, name):
+    def computer_offers(self, device, name, session):
         """The app on it lets its VLC be used. -> its answer (HTTP thread)."""
         def join():
             refused = computers.refusal(device)
             if refused:
                 return {"ok": False, "reason": "whose", "error": refused}
             self._screens_were(computers.add(device, name))
+            computers.LINKS.join(device["id"], session)
             return {"ok": True, "screen": device["id"]}
         return self.call(join)
 
-    def computer_withdraws(self, device):
-        """It doesn't anymore."""
-        self.call(lambda: self._screens_were(computers.remove(device["id"])))
+    def computer_withdraws(self, device, session):
+        """It doesn't anymore, unless it was turned on again by now."""
+        def leave():
+            if computers.LINKS.leave(device["id"], session):
+                self._screens_were(computers.remove(device["id"]))
+        self.call(leave)
 
     def _screens_were(self, before):
         if before is not None:
@@ -249,7 +257,24 @@ class HeadlessController:
                 index = -1
             if index not in self._managed():
                 return {"ok": False, "error": "The server can't play on that screen"}
-        return self._screen_for(payload).web_do(kind, payload)
+        with self._asked_by(payload):
+            return self._screen_for(payload).web_do(kind, payload)
+
+    @contextlib.contextmanager
+    def _asked_by(self, payload):
+        """What's started meanwhile is done on another computer's VLC only
+        while this device is still theirs, and that screen is for them."""
+        who = profiles.resolve(payload.get("who"))
+
+        def may(device):
+            target = computers.screen(device)
+            return (target is not None and access.still(payload)
+                    and access.open_to(target, who, access.sure(payload)))
+        before = computers.ASKED.set(may)
+        try:
+            yield
+        finally:
+            computers.ASKED.reset(before)
 
     def _screen_for(self, payload):
         return self.screens.of(profiles.resolve(payload.get("who")))
@@ -266,7 +291,8 @@ class HeadlessController:
             screen = self._screen_for(asked)
             if gone or screen.kept_from("take", asked):
                 return answer.put({"ok": True})  # (nothing is stopped there)
-            screen.take_left(asked, answer.put)
+            with self._asked_by(asked):
+                screen.take_left(asked, answer.put)
         self.call(take)
         try:
             return answer.get(timeout=self.TAKE_S)

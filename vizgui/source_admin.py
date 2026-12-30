@@ -17,7 +17,7 @@ try:
 except ImportError:  # Windows has no local Linux peer-credential channel.
     fcntl = None
 
-from . import access, chromecast, config, devices, library, sandbox, server_identity, smb
+from . import access, chromecast, computers, config, devices, library, sandbox, server_identity, smb
 from .source_management import keep_smb_credentials, public_sources, validate_new_source
 
 MAX_REQUEST = 65536
@@ -106,6 +106,7 @@ class SourceManager:
                     "revision": self.revision, "server": identity}
         if action == "setup_get":
             return {"ok": True, "targets": copy.deepcopy(config.CFG.get("targets", [])),
+                    "owners": computers.owners(),      # (of the VLC on other computers)
                     "tmdb_key": str((config.CFG.get("library") or {}).get("tmdb_key", "")),
                     "server_vlc": (config.CFG.get("server") or {}).get("vlc") is True,
                     "revision": self.revision, "server": identity}
@@ -179,6 +180,9 @@ class SourceManager:
                         return {"ok": False, "error": CHANGED}
                     if not_ours := self._changed_on_disk():
                         return {"ok": False, "error": not_ours}
+                    if ("owner" in request          # (given to someone else since it was read)
+                            and request["owner"] != computers.owners().get(request.get("addr"))):
+                        return {"ok": False, "error": CHANGED}
                     access.set_people(request.get("index"), request.get("people"))
             except ValueError as exc:
                 return {"ok": False, "error": str(exc)}

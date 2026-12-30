@@ -128,6 +128,17 @@ class _WebHandler(BaseHTTPRequestHandler):
         self.asking = access.asker(self.headers.get("X-Viz-Token", ""), self._here())
         return self.asking is not None
 
+    def _theirs(self, answer):
+        """Send what ``answer()`` finds for whose device this is. That can take
+        a while: when it's someone else's by then, it's looked up for them."""
+        for _ in range(3):
+            asking, found = self.asking, answer()
+            if not self._authed():
+                return self._unauthorized()
+            if self.asking == asking:
+                return self._json(found)
+        return self._json({"ok": False, "error": "This device was just changed. Try again"}, 503)
+
     def _unauthorized(self):
         again = access.pair_again(self.headers.get("X-Viz-Token", ""))
         return self._json({"ok": False, "error": "unauthorized",
@@ -188,9 +199,10 @@ class _WebHandler(BaseHTTPRequestHandler):
         if u.path == "/api/sessions":
             return self._json(sessions_info())
         if u.path in ("/api/status", "/api/sessions/default/status"):
-            who = self._who()
-            return self._json({**access.shown(self.win.web_status(who), who, self.asking),
-                               "server": server_info()})
+            def status():
+                who = self._who()
+                return {**access.shown(self.win.web_status(who), who, self.asking), "server": server_info()}
+            return self._theirs(status)
         if u.path == "/api/browse":
             q = urllib.parse.parse_qs(u.query)
             return self._json(web_browse(int(q.get("src", ["0"])[0]), q.get("sub", [""])[0]))
@@ -204,18 +216,18 @@ class _WebHandler(BaseHTTPRequestHandler):
                 d for d in scan.get("devices") or [] if not access.hides(d, who, self.asking["sure"])]})
         if u.path == "/api/library":
             q = urllib.parse.parse_qs(u.query)
-            return self._json(web_library(q.get("refresh", ["0"])[0] == "1", self._who()))
+            return self._theirs(lambda: web_library(q.get("refresh", ["0"])[0] == "1", self._who()))
         if u.path == "/api/library/show":
             q = urllib.parse.parse_qs(u.query)
-            return self._json(web_library_show(q.get("key", [""])[0], self._who()))
+            return self._theirs(lambda: web_library_show(q.get("key", [""])[0], self._who()))
         if u.path == "/api/library/next":
             path = urllib.parse.parse_qs(u.query).get("path", [""])[0]
             if not web_path_ok(path):
                 return self._json({"ok": False, "error": "File is not available"})
-            return self._json(web_up_next(path, allowed=web_path_ok, who=self._who()))
+            return self._theirs(lambda: web_up_next(path, allowed=web_path_ok, who=self._who()))
         if u.path == "/api/library/movie":
             q = urllib.parse.parse_qs(u.query)
-            return self._json(web_library_movie(q.get("key", [""])[0], self._who()))
+            return self._theirs(lambda: web_library_movie(q.get("key", [""])[0], self._who()))
         if u.path == "/api/tracks":
             return self._json(web_tracks(urllib.parse.parse_qs(u.query).get("path", [""])[0]))
         if u.path == "/api/art":
@@ -225,9 +237,11 @@ class _WebHandler(BaseHTTPRequestHandler):
             q = urllib.parse.parse_qs(u.query)
             return self._still(q.get("path", [""])[0])
         if u.path in ("/api/history", "/api/sessions/default/history"):
-            items = self.win.web_history(self._who(), self.asking["sure"])
-            return self._json({"ok": True, "items": [i for i in items if not i.get("playing")],
-                               "playing": next((i for i in items if i.get("playing")), None)})
+            def watched():
+                items = self.win.web_history(self._who(), self.asking["sure"])
+                return {"ok": True, "items": [i for i in items if not i.get("playing")],
+                        "playing": next((i for i in items if i.get("playing")), None)}
+            return self._theirs(watched)
         return self._send(404, "not found", "text/plain")
 
     def _post(self):
@@ -277,6 +291,9 @@ class _WebHandler(BaseHTTPRequestHandler):
                 # Resume: where they are with it now (Engine.saved_place).
                 place = ({"pos": self.win.web_place(path, self._who(), self.asking["sure"])}
                          if body.get("saved") is True else {})
+                asking = self.asking
+                if place and (not self._authed() or self.asking != asking):
+                    return self._unauthorized()      # someone else's by now: that isn't their place
                 return self._json({"ok": True, "url": "/media/" + ticket, **place})
             except (ValueError, OSError, TypeError):
                 return self._json({"ok": False, "error": "Could not open file"}, 400)
@@ -440,20 +457,21 @@ class _WebHandler(BaseHTTPRequestHandler):
             return self._json({"ok": False, "error": "bad body"}, 400)
         action, links = body.get("action"), computers.LINKS
         if action == "offer":
-            answer = offers(device, str(body.get("name") or ""))
-            if answer.get("ok"):
-                links.join(device["id"], session)
-            return self._json(answer)
-        if action in ("leave", "withdraw"):
-            links.leave(device["id"], session)
-            if action == "withdraw":
-                self.win.computer_withdraws(device)
+            return self._json(offers(device, str(body.get("name") or ""), session))
+        if action == "withdraw":
+            self.win.computer_withdraws(device, session)
             return self._json({"ok": True})
+        if action == "leave":
+            links.leave(device["id"], session)
+            return self._json({"ok": True})
+        if action == "wanted":                   # (asked just before VLC is opened)
+            return self._json({"ok": links.wanted(device["id"], session, body.get("id"))})
         if action != "next":
             return self._json({"ok": False, "error": "bad body"}, 400)
         command = links.exchange(device["id"], session, body.get("answer"), still=self._authed)
         if command is None:
-            return self._json({"ok": False, "reason": "join"})
+            return self._json({"ok": False, "reason": "replaced" if links.replaced(device["id"], session)
+                               else "join"})
         return self._json({"ok": True, "command": command})
 
     def _art(self, key):

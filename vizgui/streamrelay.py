@@ -71,7 +71,7 @@ class StreamRelay:
         the client's connection (ServerClient._open: pinned TLS for a server
         on another computer)."""
         self._open_url, self._url_for = open_url, url_for
-        self._links = {}
+        self._links, self._again = {}, {}
         self._lock = threading.Lock()
         self._httpd = None
 
@@ -101,14 +101,20 @@ class StreamRelay:
         threading.Thread(target=self._httpd.serve_forever, daemon=True,
                          name="stream-relay").start()
 
-    def add(self, server_path):
-        """A local URL VLC can play for the server's ``server_path``."""
+    def add(self, server_path, again=None):
+        """A local URL VLC can play for the server's ``server_path``.
+        ``again()`` -> a new one for the same file, or None: a server that was
+        started again doesn't know the old one."""
         self.start()
         link = secrets.token_urlsafe(24)
         with self._lock:
             if len(self._links) >= 64:              # old links: drop the oldest
                 self._links.pop(next(iter(self._links)))
             self._links[link] = server_path
+            if again is not None:
+                self._again[link] = again
+            for old in [k for k in self._again if k not in self._links]:
+                del self._again[old]
         return f"http://127.0.0.1:{self.port}/{link}"
 
     def stop(self):
@@ -122,11 +128,19 @@ class StreamRelay:
         if host not in ("127.0.0.1", "localhost", ""):
             return self._fail(handler, 403)
         with self._lock:
-            server_path = self._links.get(handler.path.lstrip("/").split("?", 1)[0])
+            link = handler.path.lstrip("/").split("?", 1)[0]
+            server_path = self._links.get(link)
         if server_path is None:
             return self._fail(handler, 404)
         try:
-            upstream = self._open(server_path, handler.headers.get("Range"), head)
+            try:
+                upstream = self._open(server_path, handler.headers.get("Range"), head)
+            except urllib.error.HTTPError as exc:
+                server_path = self._renewed(link, server_path) if exc.code == 404 else None
+                if server_path is None:
+                    return self._fail(handler, exc.code)
+                exc.close()
+                upstream = self._open(server_path, handler.headers.get("Range"), head)
         except urllib.error.HTTPError as exc:
             return self._fail(handler, exc.code)
         except Exception as exc:                    # noqa: BLE001 - server gone, link lost
@@ -141,7 +155,7 @@ class StreamRelay:
             handler.end_headers()
             if head:
                 return
-            self._stream(handler, upstream, server_path)
+            self._stream(handler, upstream, server_path, link)
         except OSError:
             handler.close_connection = True         # VLC seeked or closed: normal
         finally:
@@ -153,7 +167,25 @@ class StreamRelay:
                                          method="HEAD" if head else "GET")
         return self._open_url(request, TIMEOUT)
 
-    def _stream(self, handler, upstream, server_path):
+    def _renewed(self, link, server_path):
+        """The file's new path on the server, or None."""
+        with self._lock:
+            again, now = self._again.get(link), self._links.get(link)
+        if now != server_path:                      # (another request of VLC's just did)
+            return now
+        try:
+            new = again() if again is not None else None
+        except Exception as exc:                    # noqa: BLE001 - unreachable, or not allowed
+            log.info("stream relay: no new link from the server: %s", exc)
+            return None
+        if new:
+            log.info("stream relay: the server was started again: going on with a new link")
+            with self._lock:
+                if link in self._links:
+                    self._links[link] = new
+        return new or None
+
+    def _stream(self, handler, upstream, server_path, link=None):
         """Send VLC every byte it was promised, going on from the next one
         when the server's stream breaks off. Raises OSError when VLC closes."""
         span = _span(upstream)
@@ -168,18 +200,24 @@ class StreamRelay:
             empty = 0 if copied else empty + 1
             if span is None or empty >= EMPTY_ANSWERS:
                 break
-            upstream = self._go_on(server_path, at, span)
+            upstream = self._go_on(server_path, at, span, link)
         handler.close_connection = True             # less than was promised: say so
 
-    def _go_on(self, server_path, at, span):
+    def _go_on(self, server_path, at, span, link=None):
         """The stream again from byte ``at``, or None if it can't go on."""
         _, last, size = span
-        broke, wait = time.monotonic(), 0.25
+        broke, wait, renewed = time.monotonic(), 0.25, False
+        with self._lock:
+            server_path = self._links.get(link, server_path)
         while self._httpd is not None:
             try:
                 upstream = self._open(server_path, f"bytes={at}-{last}")
             except urllib.error.HTTPError as exc:
                 exc.close()
+                new = self._renewed(link, server_path) if exc.code == 404 and not renewed else None
+                if new:
+                    server_path, renewed = new, True
+                    continue
                 if exc.code < 500:                  # the link is no longer good
                     log.warning("stream relay: the stream broke off and the server won't "
                                 "go on with it (%s)", exc.code)

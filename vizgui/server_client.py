@@ -1,5 +1,6 @@
 """Authenticated, Qt-free client for the VizGui headless server."""
 
+import http.client
 import json
 import socket
 import urllib.error
@@ -102,7 +103,8 @@ class ServerClient:
                     raise ServerRefused(str(refused["error"])) from exc
             raise ServerConnectionError(
                 f"Cannot communicate with VizGui at {self.host}:{self.port}: {exc}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError,
+                http.client.HTTPException) as exc:           # (it broke off halfway)
             raise self._connection_error(exc) from exc
 
     @property

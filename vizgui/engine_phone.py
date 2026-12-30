@@ -8,11 +8,12 @@ import time
 from copy import deepcopy
 from dataclasses import asdict
 
-from . import access, chromecast, config, devices, history, places, profiles
+from . import access, chromecast, computers, config, devices, history, places, profiles
 from .config import save_config
 from .helpers import display as _display, same_file as _same_file
 from .paths import VIDEO_GLOBS, log
 from .playback import TargetCapabilities, media
+from .playback.pc_target import GONE as NOT_THERE
 from .securelink import same_secret
 from .webremote import web_path_ok
 
@@ -684,6 +685,9 @@ class PhoneCommands:
                 return {"ok": False, "error": GONE}
             if not access.may_use(index, who, sure):
                 return {"ok": False, "error": access.PRIVATE}
+            asleep = config.CFG["targets"][index]
+            if computers.is_pc(asleep) and not computers.LINKS.there(asleep.get("addr")):
+                return {"ok": False, "error": NOT_THERE}      # (what they have now stays)
             return self._kept_here(who, sure) if index != self.target_index else None
         if kind == "take" and not access.may_use(p.get("index"), who, sure):
             return {"ok": False, "error": access.PRIVATE}

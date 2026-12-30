@@ -75,7 +75,10 @@ def describe(status, me=FIRST):
         tone, names = "warn", req_names
         text = "Stopped early" + (f": {request['error']}" if request.get("error") else "")
     if status.get("receiver_unreachable"):
-        tone, text = "warn", "TV not answering · last position " + fmt_time(pos)
+        at = status.get("target_index")
+        pc = type(at) is int and 0 <= at < len(targets) and targets[at].get("type") == "pc"
+        tone, text = "warn", (("That computer isn't answering" if pc else "TV not answering")
+                              + " · last position " + fmt_time(pos))
 
     # The classic window's two compatibility buttons, same conditions.
     has_id = isinstance(request.get("id"), str)

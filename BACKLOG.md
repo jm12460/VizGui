@@ -157,7 +157,11 @@ deferred if they are not worth pursuing.
   Known by the id of its paired device; its owner's alone until others are added
   (`access.py`). Left for later: the simulated house doesn't have one yet, and
   whoever owns the computer can only change "Who can use it" with the server's
-  admin code.
+  admin code. Reviewed 2026-12-30 (Codex): 18 findings, all fixed, with a test
+  each in `tests/test_other_computers_review.py`.
+- **Stop right after a jump** — On any VLC, Stop pressed within a moment of a
+  jump, before the player has said where it is, saves the place from before the
+  jump. Found 2026-12-30; it was there before.
 
 - **Unified device discovery and virtual compatibility lab** — In progress.
   The first in-process receiver simulator now drives the real playback engine

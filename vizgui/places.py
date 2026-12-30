@@ -79,7 +79,8 @@ class Book:
         self.starts = {}                 # other players: (last start's number, file)
         self.played_for = {}             # computer -> last file played here for it
         self.last_who = {}               # screen -> whom something was last started for there
-        self.stopped = None              # what VLC here stopped at (see Engine._play_again)
+        self.stopped = {}                # what each VLC stopped at (see Engine._play_again):
+                                         # "", the one here, or the screen of another computer
         self.writers = {}                # screen -> the writer of what plays there
         self.picked = {}                 # person -> {type, addr} of the screen they picked last
 
@@ -93,7 +94,6 @@ class Places:
     starts = shared("_book", "starts")
     played_for = shared("_book", "played_for")
     last_who = shared("_book", "last_who")
-    stopped = shared("_book", "stopped")
 
     def __init__(self, keep=True, book=None):
         self._run = secrets.token_hex(4)
@@ -111,6 +111,20 @@ class Places:
     @property
     def key(self):
         return screen_key(self.screen)
+
+    @property
+    def stopped(self):
+        """What the VLC this engine is on stopped at: never another one's."""
+        return self._book.stopped.get(self._stopped_key())
+
+    @stopped.setter
+    def stopped(self, item):
+        self._book.stopped.pop(self._stopped_key(), None)
+        if item is not None:
+            put(self._book.stopped, self._stopped_key(), item)
+
+    def _stopped_key(self):
+        return self.key if (self.screen or {}).get("type") == "pc" else ""
 
     @property
     def writer(self):
@@ -138,12 +152,13 @@ class Places:
             reached = {k: v for k, v in kept["reached"].items() if type(v) is int}
             starts = {k: (n, path) for k, (n, path) in kept["starts"].items()
                       if (n is None or type(n) is int) and isinstance(path, str)}
-            writer, screen, stopped = kept["writer"], kept["screen"], kept["stopped"]
-            if stopped is not None and not (isinstance(stopped["path"], str)
-                                            and type(stopped["pos"]) is int):
-                raise ValueError("stopped")
-            if stopped is not None:
-                stopped = {k: stopped[k] for k in ("path", "pos", "writer", "audio", "sub")}
+            writer, screen, stopped = kept["writer"], kept["screen"], {}
+            for key, item in {**(kept.get("stopped_on") or {}), "": kept["stopped"]}.items():
+                if item is None:
+                    continue
+                if not (isinstance(item["path"], str) and type(item["pos"]) is int):
+                    raise ValueError("stopped")
+                stopped[key] = {k: item[k] for k in ("path", "pos", "writer", "audio", "sub")}
         except FileNotFoundError:
             return
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
@@ -156,7 +171,7 @@ class Places:
                     if isinstance(found, dict) else {})
         self.owners, self.played_for = texts["owners"], texts["played_for"]
         self.reached, self.starts = reached, starts
-        self.stopped = stopped
+        self._book.stopped = stopped
         picked = kept.get("picked")              # ("screen" is the first person's, as before 0.11)
         for who, where in {**(picked if isinstance(picked, dict) else {}), FIRST: screen}.items():
             if isinstance(where, dict) and isinstance(where.get("type"), str):
@@ -169,14 +184,15 @@ class Places:
         book = self._book
         if not book.keep:
             return
+        stopped = {key: {k: item[k] for k in ("path", "pos", "writer", "audio", "sub")}
+                   for key, item in book.stopped.items()}
         try:
             history.write_json(self._file(), {
                 "writer": book.writers.get(screen_key(book.picked.get(FIRST)), self.writer),
                 "writers": book.writers, "screen": book.picked.get(FIRST), "picked": book.picked,
                 "owners": self.owners, "reached": self.reached,
                 "starts": self.starts, "played_for": self.played_for, "last_who": self.last_who,
-                "stopped": self.stopped and {
-                    k: self.stopped[k] for k in ("path", "pos", "writer", "audio", "sub")}})
+                "stopped": stopped.pop("", None), "stopped_on": stopped})
         except OSError as exc:
             log.warning("places: couldn't save %s (%s)", self._file(), exc)
 
@@ -287,22 +303,20 @@ class Places:
         """Keep no trace of a file taken out of someone's history."""
         key = _key(path)
         self.owners.pop(_key(path, who), None)
-        if self.stopped and self._stopped_for(who) and _key(self.stopped["path"]) == key:
-            self.stopped = None
+        self._drop_stopped(lambda item: whose(str(item["writer"])) == who and _key(item["path"]) == key)
         self.starts = {k: (n, "" if _key(p) == key else p) for k, (n, p) in self.starts.items()}
         self.played_for = {k: p for k, p in self.played_for.items() if _key(p) != key}
         self.save()
 
-    def _stopped_for(self, who):
-        return whose(str(self.stopped["writer"])) == who
+    def _drop_stopped(self, which):
+        self._book.stopped = {k: item for k, item in self._book.stopped.items() if not which(item)}
 
     def clear(self, who=FIRST):
         self.owners = {k: w for k, w in self.owners.items() if whose(w) != who}
         if not profiles.known(who):
             self._book.picked.pop(who, None)
         self.played_for = {}
-        if self.stopped and self._stopped_for(who):
-            self.stopped = None
+        self._drop_stopped(lambda item: whose(str(item["writer"])) == who)
         self.starts = {k: (n, "") for k, (n, _) in self.starts.items()}
         self.save()
 

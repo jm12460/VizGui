@@ -56,30 +56,34 @@ def set_owner(device_id, who):
 
 # ── which screens they get to ──────────────────────────────────────────────
 
-def people(target, everybody=None, targets=None):
+def people(target, everybody=None, targets=None, owners=None):
     """The ids of whom this target is for, or None: everyone. VLC on this
     computer is the first person's until it's said otherwise; the VLC on another
     one is its owner's, who always gets to it. A TV that's in
     the list as Cast and as AirPlay is for those who get to both. ``everybody``,
-    ``targets``: the ids and screens there are (another server's, for its
-    settings)."""
+    ``targets``, ``owners``: the ids, screens and computers' owners there are
+    (another server's, for its settings). []: nobody, as it isn't known whose
+    computer it is (anymore)."""
     if everybody is None:
         everybody = [p["id"] for p in profiles.listing()]
     if not everybody:
         return None
-    allowed = _said(target, everybody)
+    allowed = _said(target, everybody, owners)
     for other in config.CFG.get("targets", []) if targets is None else targets:
-        theirs = _said(other, everybody) if one_tv(other, target) else None
+        theirs = _said(other, everybody, owners) if one_tv(other, target) else None
         if theirs is not None:
             allowed = theirs if allowed is None else [who for who in allowed if who in theirs] or [FIRST]
     return allowed
 
 
-def _said(target, everybody):
+def _said(target, everybody, owners=None):
     said, pc = target.get("people"), computers.is_pc(target)
+    owner = computers.owner(target, owners) if pc else ""
+    if pc and owner not in everybody:
+        return []
     if said == EVERYONE or said is None and target.get("type") != "vlc" and not pc:
         return None
-    own = [computers.owner(target)] if pc else []
+    own = [owner] if pc else []
     return [who for who in dict.fromkeys(own + str(said or "").split()) if who in everybody] or [FIRST]
 
 

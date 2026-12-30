@@ -113,7 +113,7 @@ def home(tmp_path, monkeypatch, request):
     def laptop(who="b0b", c=None, **parts):
         c = c or client(who, "desktop", "Laptop")
         lap = SimpleNamespace(client=c, vlc=Player([]), told=[], subtitles=[])
-        relay = SimpleNamespace(add=lambda url: "http://127.0.0.1:5" + url, stop=lambda: None)
+        relay = SimpleNamespace(add=lambda url, again=None: "http://127.0.0.1:5" + url, stop=lambda: None)
         fetched = SimpleNamespace(close=lambda: None, fetch=lambda path, name: (
             lap.subtitles.append((path, name)) or "/tmp/fetched.srt"))
         lap.link = Link(c, lambda *said: lap.told.append(said), vlc=lap.vlc, relay=relay, subtitles=fetched)
@@ -286,6 +286,8 @@ def test_played_from_the_phone(home):
                        (("transport", {"action": "stop"}), ("stop",))):
         phone.command(what[0], **what[1])
         until(lambda says=says: says in lap.vlc.said)
+        if what[0] == "jump":                # (Stop before VLC said so: see BACKLOG.md)
+            until(lambda: phone.status()["now"]["pos"] == 700)
     until(lambda: not phone.status()["now"]["path"])
     assert place(home.files[0], "b0b") == 700 and place(home.files[0], "main") is None
 

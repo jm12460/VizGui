@@ -13,6 +13,7 @@ there it can't be picked. Who can use it is as for every screen (access.py):
 its owner, until someone else is added.
 """
 import collections
+import contextvars
 import copy
 import itertools
 import threading
@@ -29,8 +30,18 @@ WHOSE = ("First say whose computer this is: in VizGui's Settings → Server and 
          "paired devices, on the computer VizGui's server runs on")
 
 
+# Whether whoever asked for what's being done still may, on the VLC of the
+# computer with this id: a function, while a command of theirs is done. It goes
+# along to the screen's worker, where it may wait (server.py).
+ASKED = contextvars.ContextVar("asked", default=None)
+
+
 class NoAnswer(Exception):
     """The computer isn't there, or didn't answer in time."""
+
+
+class NotAllowed(Exception):
+    """Whoever asked for it may not use that computer's VLC (anymore)."""
 
 
 class _Link:
@@ -38,6 +49,7 @@ class _Link:
         self.session, self.seen = session, now
         self.waiting = collections.deque()       # commands it hasn't been given yet
         self.answers = {}                        # the id of one that's waited for -> its answer
+        self.asked = {}                          # ... -> (until when it's waited for, ASKED)
 
 
 class Links:
@@ -57,11 +69,32 @@ class Links:
             self._changed.notify_all()
 
     def leave(self, device, session=None):
+        """-> False when another app is there by now, for that computer."""
         with self._changed:
             link = self._links.get(device)
-            if link is not None and session in (None, link.session):
+            if link is not None and session not in (None, link.session):
+                return False
+            if link is not None:
                 del self._links[device]
                 self._changed.notify_all()
+            return True
+
+    def replaced(self, device, session):
+        """Whether another app is connected with the same pairing."""
+        with self._changed:
+            link = self._links.get(device)
+            return link is not None and link.session != session and self._clock() - link.seen < GONE_S
+
+    def wanted(self, device, session, number, left=10):
+        """Whether what it's about to do still is: it's waited for, for long
+        enough, and whoever asked for it still may."""
+        with self._changed:
+            link = self._links.get(device)
+            if link is None or link.session != session or number not in link.asked:
+                return False
+            link.seen = self._clock()
+            until, may = link.asked[number]
+            return until - time.monotonic() >= left and (may is None or may(device))
 
     def there(self, device):
         with self._changed:
@@ -81,7 +114,8 @@ class Links:
                 link.answers[answer["id"]] = answer
                 self._changed.notify_all()
             until = time.monotonic() + (WAIT_S if wait is None else wait)
-            while not self._closed and self._links.get(device) is link and not link.waiting:
+            while (not self._closed and self._links.get(device) is link
+                   and not self._next(device, link)):
                 left = until - time.monotonic()
                 if left <= 0:
                     break
@@ -95,28 +129,44 @@ class Links:
                 return None
             return link.waiting.popleft() if link.waiting else {}
 
+    def _next(self, device, link):
+        """Whether something waits to be done. What someone asked for who may
+        not anymore is taken out: nothing is done for them."""
+        for command in list(link.waiting):
+            may = link.asked[command["id"]][1]
+            if may is not None and not may(device):
+                link.waiting.remove(command)
+                link.answers[command["id"]] = NotAllowed
+                self._changed.notify_all()
+        return bool(link.waiting)
+
     def call(self, device, do, timeout, **what):
         """Have it do something, and wait for its answer. One that wasn't
         given out in time is taken back: done later it would surprise."""
+        may = None if do == "status" else ASKED.get()
+        if may is not None and not may(device):
+            raise NotAllowed(do)
         with self._changed:
             link = self._links.get(device)
             if self._closed or link is None or self._clock() - link.seen >= GONE_S:
                 raise NoAnswer("it isn't connected")
             number = next(self._ids)
             command = {"id": number, "do": do, **what}
-            link.answers[number] = None
+            until = time.monotonic() + timeout
+            link.answers[number], link.asked[number] = None, (until, may)
             link.waiting.append(command)
             self._changed.notify_all()
-            until = time.monotonic() + timeout
             try:
                 while link.answers[number] is None:
                     left = until - time.monotonic()
                     if left <= 0 or self._closed or self._links.get(device) is not link:
                         raise NoAnswer("it didn't answer")
                     self._changed.wait(left)
+                if link.answers[number] is NotAllowed:
+                    raise NotAllowed(do)
                 return link.answers[number]
             finally:
-                del link.answers[number]
+                del link.answers[number], link.asked[number]
                 if command in link.waiting:
                     link.waiting.remove(command)
 
@@ -143,8 +193,20 @@ def device_of(target):
                  if isinstance(d, dict) and d.get("id") == target.get("addr")), None)
 
 
-def owner(target):
-    """Whose computer it is, or "" (anyone's)."""
+def screen(device_id):
+    """The screen of this computer in the list, or None."""
+    return next((t for t in config.CFG.get("targets", []) if is_pc(t) and t.get("addr") == device_id), None)
+
+
+def owners():
+    """Whose each computer in the list is: for the settings on another one."""
+    return {t["addr"]: owner(t) for t in config.CFG.get("targets", []) if is_pc(t) and t.get("addr")}
+
+
+def owner(target, owners=None):
+    """Whose computer it is, or "" (anyone's). ``owners``: see access.people."""
+    if owners is not None:
+        return str(owners.get(target.get("addr")) or "")
     return str((device_of(target) or {}).get("who") or "")
 
 

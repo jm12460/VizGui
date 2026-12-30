@@ -57,7 +57,8 @@ class ScreenEngine(Engine):
         return self.places.key
 
     def on_ended(self, allow_auto_next=True, finished=True):
-        super().on_ended(allow_auto_next and self.target_index >= 0, finished)   # (-1: removed)
+        super().on_ended(allow_auto_next and self.target_index >= 0              # (-1: removed)
+                         and access.may_use(self.target_index, self.places.who), finished)
 
     @property
     def in_use(self):
@@ -422,7 +423,7 @@ class Screens:
         for i in indexes:
             if self.on(i) is None and (
                     history.was_playing(screen_key(screen_of(targets[i])))
-                    or targets[i].get("type") == "vlc" and self.places.has_played_on(targets[i])):
+                    or targets[i].get("type") in ("vlc", "pc") and self.places.has_played_on(targets[i])):
                 self._start(i)
 
     def pick(self, i, who=FIRST):
