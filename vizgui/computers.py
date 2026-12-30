@@ -57,6 +57,7 @@ class Links:
     of each screen, which is the only one that waits for its computer."""
     def __init__(self, clock=time.monotonic):
         self._links, self._clock = {}, clock
+        self._last = {}                      # device -> the app that joined last, also once it left
         self._changed = threading.Condition()
         self._ids = itertools.count(1)
         self._closed = False
@@ -65,14 +66,15 @@ class Links:
         """The app there starts (again): what was asked of the last one is void."""
         with self._changed:
             self._links[device] = _Link(session, self._clock())
+            self._last[device] = session
             self._closed = False
             self._changed.notify_all()
 
     def leave(self, device, session=None):
-        """-> False when another app is there by now, for that computer."""
+        """-> False when another app was there since, for that computer."""
         with self._changed:
             link = self._links.get(device)
-            if link is not None and session not in (None, link.session):
+            if session is not None and self._last.get(device, session) != session:
                 return False
             if link is not None:
                 del self._links[device]
@@ -93,8 +95,20 @@ class Links:
             if link is None or link.session != session or number not in link.asked:
                 return False
             link.seen = self._clock()
-            until, may = link.asked[number]
+            until, may, _ = link.asked[number]
             return until - time.monotonic() >= left and (may is None or may(device))
+
+    def drop_starts(self, device):
+        """What it was asked to open isn't wanted anymore. One that's being
+        fetched there is asked about once more before it's opened (wanted)."""
+        with self._changed:
+            link = self._links.get(device)
+            for number, (_, may, do) in list(link.asked.items()) if link is not None else ():
+                if do == "play":
+                    link.asked[number] = (float("-inf"), may, do)
+                    link.waiting = collections.deque(c for c in link.waiting if c["id"] != number)
+                    link.answers[number] = link.answers[number] or {"ok": False, "error": "It isn't wanted anymore"}
+            self._changed.notify_all()
 
     def there(self, device):
         with self._changed:
@@ -153,7 +167,7 @@ class Links:
             number = next(self._ids)
             command = {"id": number, "do": do, **what}
             until = time.monotonic() + timeout
-            link.answers[number], link.asked[number] = None, (until, may)
+            link.answers[number], link.asked[number] = None, (until, may, do)
             link.waiting.append(command)
             self._changed.notify_all()
             try:

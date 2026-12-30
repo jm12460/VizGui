@@ -123,7 +123,7 @@ class RemoteBackend(Backend):
         controller.status_changed.connect(self._from_server)
         controller.connection_changed.connect(self._connection)
         controller.error.connect(self._error)
-        controller.refused.connect(self.refused)
+        controller.refused.connect(self._refused)
         controller.server_restarted.connect(
             lambda: self.message.emit("info", "Server restarted, playback state refreshed"))
 
@@ -201,8 +201,22 @@ class RemoteBackend(Backend):
                      and t.get("addr") == self._own_screen), None)
 
     def _error(self, text):
-        self._switching = None           # the pick may not have arrived: show what is
+        self._not_switched()
         self.message.emit("error", text)
+
+    def _refused(self, result):
+        if isinstance(result, dict) and result.get("reason") == "no_screen":
+            self._not_switched()
+        self.refused.emit(result)
+
+    def _not_switched(self):
+        """The pick may not have arrived: show what is. Coming from the VLC
+        here, that's this one again, paused where it was."""
+        waiting, self._switching = self._switching, None
+        if waiting is not None and self.local is not None and not self._local_on:
+            self._local_on = True
+            self.local.enter()
+            self._remix()
 
     def _connection(self, ok):
         self.connected = bool(ok)

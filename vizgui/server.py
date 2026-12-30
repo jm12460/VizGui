@@ -207,6 +207,7 @@ class HeadlessController:
                 return {"ok": False, "reason": "whose", "error": refused}
             self._screens_were(computers.add(device, name))
             computers.LINKS.join(device["id"], session)
+            self.screens.is_back(device["id"])
             return {"ok": True, "screen": device["id"]}
         return self.call(join)
 

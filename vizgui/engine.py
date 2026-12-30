@@ -233,7 +233,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._paused_at = None           # when it was paused, while it is
         self._pause_opened = None        # the start that's paused once VLC is open: see _arrive
         self._awaiting = None            # [place a start asked for, since when]: see _settled
-        self._skip_to = None             # (request, place): where to go once that plays (see _press)
+        self._skip_to = None             # (request, place, asked): where to go once that plays, and
+                                         # whether whoever asked still may (see _press)
         self._started_by = ()            # the computers whose session this playback is
         self._handoff = None             # what a computer's own VLC was left at, to go on here
 
@@ -1183,6 +1184,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
             self._replacing = {
                 "playing": self._ended_at(self.playback_position()) if self._now_path else None,
                 "parked": self._parked, "tracks": self._media}
+            had = self._replacing["playing"] or self._parked
+            self._replacing["owner"] = had and self.places.owner(had["path"], whose(had["writer"]))
         self._now_path = path
         self._resume_base = resume
         if self.target == "vlc":
@@ -1281,8 +1284,10 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         taken = self._common.taken.get(whos)
         if taken and taken.get("by") == who and taken.get("screen") == self.places.key:
             del self._common.taken[whos]
+        failed, path = self.places.writer, (item or parked)["path"]
         self.places.writer = (item or parked)["writer"]
-        self.places.claim((item or parked)["path"], self.places.writer)
+        if self.places.owner(path) in (None, failed):    # (else it's watched on elsewhere, or was already)
+            self.places.claim(path, before["owner"] or self.places.writer)
         self._awaiting, self._resume_base = None, 0
         if item is None:
             self._parked, self._now_path, self.now_title = parked, None, None
@@ -1384,6 +1389,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         if self._playback_request and self._playback_request["state"] in ("accepted", "starting"):
             self._playback_request.update(state="failed", error=message)
             self._casting = False
+            if hasattr(self.active, "drop_start"):
+                self.active.drop_start()         # another computer may still be fetching it
 
     def _settle_playback_request(self, state, message=None):
         """Playback that was running has ended: stop reporting it as playing."""
@@ -1574,9 +1581,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         """Play in VLC's own window, after a stop: VLC starts its item where
         that was first opened. It goes on from where it was stopped instead,
         or that place would be saved over."""
-        item = self._stopped_here()
-        if (self.target != "vlc" or self._now_path or item is None or self._is_starting()
-                or st.get("state") != "PLAYING" or not _same_file(st.get("path") or "", item["path"])):
+        item = self._stopped_here() if self.target == "vlc" else None     # (a TV has none)
+        if (self._now_path or item is None or self._is_starting() or st.get("state") != "PLAYING" or not _same_file(st.get("path") or "", item["path"])):
             return
         self.places.stopped = None
         self.places.writer = item["writer"]
@@ -1659,7 +1665,7 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         where, player = self.where(), self.active      # (not for a screen picked since)
         later = to is not None and self._skips_later()
         if later:
-            self._skip_to = (self._playback_request["id"], int(to))
+            self._skip_to = (self._playback_request["id"], int(to), computers.ASKED.get())
 
         def job():
             if self.where() != where:
@@ -1676,10 +1682,21 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
 
     def _skip_now(self):
         """What was asked for while it was starting. -> True when it starts again for that."""
-        (request, to), self._skip_to = self._skip_to, None
+        (request, to, may), self._skip_to = self._skip_to, None
         if request != self._playback_request.get("id"):
             return False                         # that was in something else
         self._awaiting = None
+        if may is not None and (self.places.screen or {}).get("type") == computers.KIND and not may(
+                self.places.screen.get("addr")):
+            log.info("not going to %ss: this screen isn't for whoever asked anymore", to)
+            return False
+        asked = computers.ASKED.set(may)
+        try:
+            return self._skip_to_now(to)
+        finally:
+            computers.ASKED.reset(asked)
+
+    def _skip_to_now(self, to):
         if self.now_live:
             self.jump_to(to)
             return True

@@ -469,7 +469,7 @@ def test_a_pick_the_server_never_takes_stops_being_shown(two):
     two.laptop.b.command("target", index=1)
     two.laptop.link.error.emit("Command failed")
     two.laptop.link.poll()
-    assert two.laptop.b.status["target_index"] == 0
+    assert two.laptop.b.status["target_index"] == 3         # the VLC it came from
 
 
 def test_something_stopped_on_a_screen_isnt_offered_later_at_its_old_place():

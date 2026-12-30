@@ -162,6 +162,9 @@ deferred if they are not worth pursuing.
 - **Stop right after a jump** — On any VLC, Stop pressed within a moment of a
   jump, before the player has said where it is, saves the place from before the
   jump. Found 2026-12-30; it was there before.
+- **The server's own VLC goes on by itself** — It gets the next episodes as a
+  list, so whether the screen is still for that person isn't asked between two
+  of them (it is on every other screen). Found 2026-12-30; it was there before.
 
 - **Unified device discovery and virtual compatibility lab** — In progress.
   The first in-process receiver simulator now drives the real playback engine

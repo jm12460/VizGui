@@ -29,6 +29,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - "Continue here" is offered again when you go from a TV to the server's own
   VLC. Once a VLC had been open there, the server listed it as turned off while
   it was picked. This was new in 0.11.0.
+- When the server refuses the screen you pick, the VLC on this PC stays picked,
+  paused where it was.
 
 ## [0.11.1] - 2026-12-30
 

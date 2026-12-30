@@ -18,10 +18,11 @@ An engine is made when its screen is first picked, and at a start for each TV
 that was playing. Only those that have something to follow are asked what they
 play. Everything here runs on the engines' owner thread (server.py).
 """
+import contextvars
 import os
 import time
 
-from . import access, config, history, profiles
+from . import access, computers, config, history, profiles
 from .chromecast import same_tv
 from .engine import ELSEWHERE, Common, Engine
 from .helpers import display, same_file
@@ -57,8 +58,15 @@ class ScreenEngine(Engine):
         return self.places.key
 
     def on_ended(self, allow_auto_next=True, finished=True):
-        super().on_ended(allow_auto_next and self.target_index >= 0              # (-1: removed)
-                         and access.may_use(self.target_index, self.places.who), finished)
+        who = self.places.who
+
+        def may(_device=None):
+            return self.target_index >= 0 and access.may_use(self.target_index, who)     # (-1: removed)
+        asked = computers.ASKED.set(may)         # also once the next one is ready to be opened
+        try:
+            super().on_ended(allow_auto_next and may(), finished)
+        finally:
+            computers.ASKED.reset(asked)
 
     @property
     def in_use(self):
@@ -121,7 +129,7 @@ class ScreenEngine(Engine):
         return launch.generation == self._left_at == self._launch_generation
 
     def _poll_done(self, st):
-        self._heard = self._heard or isinstance(st, dict) and not st.get("error")
+        self._heard = self._heard or isinstance(st, dict) and not (st.get("error") or st.get("unheard"))
         super()._poll_done(st)
 
     # ── for whoever asks ───────────────────────────────────────────────────
@@ -263,7 +271,11 @@ class ScreenEngine(Engine):
     def give_up(self, left, resume, then, to=None):
         """What plays here goes on on another screen: see Engine._stop_left.
         Asked for on several, while this one is still being stopped, it goes on
-        on the last of them."""
+        on the last of them. Each is told as whoever asked for it."""
+        asked_by, go_on = contextvars.copy_context(), then
+
+        def then(*said):
+            return asked_by.run(go_on, *said)
         self._gave = (left["path"], to) if to is not None else None
         if self._giving is not None and self._giving["left"] is left:
             before, self._giving["then"] = self._giving["then"], then
@@ -483,6 +495,12 @@ class Screens:
                 self._go(engine, went[engine], who)
             else:
                 self._go(engine, (self._open_to(who) or managed)[0], who)
+
+    def is_back(self, device):
+        """The app on that computer is connected again: its VLC may have played on."""
+        for engine in self.engines:
+            if engine.target == "vlc" and getattr(engine.active, "device", None) == device:
+                engine.poll_cast()
 
     # ── the server's timers ────────────────────────────────────────────────
 

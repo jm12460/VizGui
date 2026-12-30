@@ -69,6 +69,9 @@ class PcTarget(PlaybackTarget):
         self.start_note = note[:300] if isinstance(note, str) and note else None
         return "playing"
 
+    def drop_start(self):
+        self._links.drop_starts(self.device)
+
     def stop(self):
         return self._tell("stop")
 

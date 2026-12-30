@@ -22,6 +22,7 @@ ENDED = {"ok": False, "error": "VizGui was closed there"}
 ANSWER_S = 30                # the server lets a request wait for 15 s
 AGAIN_S = (1, 2, 5, 10)      # between tries, while the server can't be reached
 OPENING_S = 60               # VLC may take this long until it plays a stream
+CLOSE_S = 3                  # closing the app waits this long for VLC
 CLEAR_S = 15                 # VLC may not say what it has for this long
 FAILS = (ServerConnectionError, OSError, ValueError, http.client.HTTPException)
 OWN_MENUS = ("VLC there was opened by hand: pick subtitles and sound in its own menus")
@@ -73,15 +74,20 @@ class Link:
             self._client.computer("withdraw" if withdraw else "leave", self._session, 3)
         except FAILS as exc:
             log.info("%s: the server didn't hear that it's gone (%s)", NAME, exc)
-        with self._doing:
-            try:
-                if self._ours(self._look()):
-                    self._vlc.pause_only()
-                elif self._is_opening():
-                    self._vlc.stop()
-            finally:
-                self._subtitles.close()
-                self._relay.stop()
+        free = self._doing.acquire(timeout=CLOSE_S)      # (VLC can take long to open: then
+        try:                                             # _open stops it)
+            st = self._look() if free else {}
+            if self._ours(st, last=True):
+                self._vlc.pause_only()
+            elif self._is_opening() and free and not self._is_by_hand(st):
+                self._vlc.stop()
+            elif self._ours(st):
+                self._vlc.pause_only()
+        finally:
+            self._subtitles.close()
+            self._relay.stop()
+            if free:
+                self._doing.release()
 
     # ── asking the server ─────────────────────────────────────────────────
 
@@ -174,7 +180,9 @@ class Link:
 
     def _by_hand(self):
         """Whether VLC plays something that isn't the server's."""
-        st = self._look()
+        return self._is_by_hand(self._look())
+
+    def _is_by_hand(self, st):
         return isinstance(st, dict) and st.get("state") == "PLAYING" and not self._ours(st)
 
     def _only_ours(self):
@@ -206,11 +214,12 @@ class Link:
         # something was opened here by hand.
         said = self._client.computer("wanted", self._session, 5, id=command.get("id"))
         with self._doing:
-            if self._ended.is_set():
-                return dict(ENDED)
             if not isinstance(said, dict) or said.get("ok") is not True:
                 return {"ok": False, "error": "It isn't wanted anymore"}
-            if self._by_hand():
+            by_hand = self._by_hand()            # (that can take a moment, too)
+            if self._ended.is_set():
+                return dict(ENDED)
+            if by_hand:
                 return {"ok": False, "error": BUSY}
             return self._open(path, media["url"], resume, audio, sub, note)
 
@@ -228,6 +237,9 @@ class Link:
         if outcome != "playing":
             self._url = self._opening = None
             return {"ok": False, "error": str(outcome)}
+        if self._ended.is_set():                 # turned off, or closed, while it opened
+            self._vlc.stop()
+            return dict(ENDED)
         while len(self._given) > 20:
             self._given.pop(next(iter(self._given)))
         if (audio is not None or sub) and not self._tracks():
@@ -269,11 +281,11 @@ class Link:
     def _stop(self, _command):
         st, opening = self._look(), self._is_opening()
         until, self._opening = (self._opening or 0) + OPENING_S, None
-        if self._ours(st):
-            self._vlc.stop()
-        elif opening and not (isinstance(st, dict) and st.get("state") == "PLAYING"):
-            self._ended_opening = until
-            self._vlc.stop()                         # (it may be too early for that: see _status)
+        if self._is_by_hand(st) or not (opening or self._ours(st)):
+            return {"ok": True}
+        if opening and not self._ours(st, last=True):    # too early: it still has what it had
+            self._ended_opening = until                  # before that (see _status)
+        self._vlc.stop()
         return {"ok": True}
 
     def _pause(self, _command):
