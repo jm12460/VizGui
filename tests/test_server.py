@@ -74,3 +74,45 @@ def test_vlc_here_is_turned_on_and_off_by_a_restart(monkeypatch, tmp_path, on):
     finally:
         controller.screens.shutdown()
         controller.workers.shutdown(wait=False, cancel_futures=True)
+
+
+@pytest.mark.parametrize("mode", ["http", "mpris", None])
+def test_the_servers_vlc_can_still_be_picked_once_it_was_open(monkeypatch, tmp_path, mode):
+    """Reported: from the TV to VLC, and no "Continue here?". VLC's own screen
+    said it was off as soon as a VLC had been open."""
+    from PySide6.QtWidgets import QApplication
+    from vizgui import access, config, history, server
+    from test_qml_notices import FakeBackend, NoticesModel, PlaybackModel
+    app = QApplication.instance() or QApplication([])  # noqa: F841 - kept while the window's parts live
+    monkeypatch.setattr(config, "CFG", {"targets": [
+        {"type": "vlc", "name": "VLC (server)"}, {"type": "cast", "addr": "192.0.2.1", "name": "Den TV"}],
+        "server": {"vlc": True}})
+    monkeypatch.setattr(config, "save_config", lambda c: None)
+    monkeypatch.setattr(history, "CURRENT_PATH", str(tmp_path / "current_playback.json"))
+    monkeypatch.setattr(server.platforms, "has_vlc", lambda: True)
+    monkeypatch.delenv(server.DEV_SERVER_VLC_ENV, raising=False)
+    controller = server.HeadlessController()
+    try:
+        vlc = controller.screens.on(0)
+        vlc.targets["vlc"].mode = mode                   # as its status and its start set it
+        status = access.shown(vlc.web_status(), history.FIRST, {"who": "", "sure": True})
+        assert [(t["note"], t["selectable"]) for t in status["targets"]] == [("", True)] * 2
+        assert status["target_index"] == 0
+        backend = FakeBackend()
+        window = NoticesModel(backend, PlaybackModel(backend), run=lambda fn, done=None: None)
+        backend.statusChanged.emit(dict(status, target_index=1, now={
+            "title": "Show S01E01.mkv", "path": "/m/Show S01E01.mkv", "pos": 1690, "state": "PLAYING"}))
+        backend.statusChanged.emit(status)
+        assert [b["id"] for b in window.banners] == ["handoff"]
+        assert vlc.targets["vlc"].capabilities.audio_selection is (mode != "mpris")
+    finally:
+        controller.stop()
+        controller.workers.shutdown(wait=True)
+
+
+def test_a_vlc_that_isnt_the_servers_stays_off(monkeypatch):
+    from vizgui.playback import VlcTarget
+    vlc = VlcTarget()
+    for mode in ("http", "mpris", None):
+        vlc.mode = mode
+        assert vlc.capabilities.server_owned_session is False

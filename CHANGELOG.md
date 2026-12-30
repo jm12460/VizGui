@@ -26,6 +26,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   answering it gets the new person's history, not the last one's.
 - When a screen isn't for someone anymore, the next episode no longer starts
   for them there.
+- "Continue here" is offered again when you go from a TV to the server's own
+  VLC. Once a VLC had been open there, the server listed it as turned off while
+  it was picked. This was new in 0.11.0.
 
 ## [0.11.1] - 2026-12-30
 

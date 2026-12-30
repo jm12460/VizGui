@@ -525,7 +525,10 @@ class VlcTarget(PlaybackTarget):
     @mode.setter
     def mode(self, mode):
         self._mode = mode
-        self.capabilities = self.BY_HAND if mode == "mpris" else type(self).capabilities
+        # Whether the server may play on it stays as the server set it.
+        self.capabilities = dataclasses.replace(
+            self.BY_HAND if mode == "mpris" else type(self).capabilities,
+            server_owned_session=self.capabilities.server_owned_session)
 
     def available(self):
         if not platforms.has_vlc():
