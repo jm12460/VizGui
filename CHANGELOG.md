@@ -6,6 +6,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- "Continue here" is offered again when you go from a TV to the server's own
+  VLC. Once a VLC had been open there, the server listed it as turned off while
+  it was picked. This was new in 0.11.0.
+
 ## [0.11.1] - 2026-12-30
 
 Fixes only: rows and pages that didn't fit the window, a TV that counted as two
