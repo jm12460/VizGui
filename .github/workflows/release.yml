@@ -4,7 +4,7 @@ name: Release
 #   git tag -a v0.1.0 -m "v0.1.0" && git push origin v0.1.0
 # A pre-release version (e.g. 0.7.0b1, tag v0.7.0b1) becomes a GitHub
 # pre-release; the Flatpak and Windows workflows follow the same rule.
-# Then set main's version to the next one's .dev0 (0.11.1.dev0 after 0.11.0),
+# Then set main's version to the next one's .dev0 (0.11.2.dev0 after 0.11.1),
 # so a report from a development copy doesn't name the release.
 on:
   push:

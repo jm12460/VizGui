@@ -13,7 +13,10 @@ subtitle/audio/chapter controls, and an optional persistent headless playback
 server with connected desktop clients. The server owns a playback session for each screen;
 standalone observer mode must not seize or stop server-owned Cast playback.
 
-The latest release is **v0.11.0** (2026-12-28): people with a history each
+The latest release is **v0.11.1** (2026-12-30), fixes: rows, pages and posters
+that didn't fit the window, one TV by Cast and AirPlay as one screen, skips made
+while something starts, and what the simulated evenings found.
+v0.11.0 (2026-12-28): people with a history each
 (`vizgui/profiles.py`), an engine for every screen so two people can watch
 different things (`vizgui/screens.py`), whose each device is and who gets to
 which screen (`vizgui/access.py`, `vizgui/devices.py`), the window's keys
@@ -145,7 +148,7 @@ hasn't run on a Windows 11 PC, a Mac or a real NAS
 
 ## Verification and open checks
 
-The isolated clone's full test run of `main` passed 2730 tests on 2026-12-28;
+The isolated clone's full test run of `main` passed 2807 tests on 2026-12-30;
 the count is also recorded in
 [`ROADMAP.md`](../ROADMAP.md). Automated tests use mocks and temporary state;
 they do not validate TV firmware or codecs. See

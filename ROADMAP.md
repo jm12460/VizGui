@@ -4,14 +4,14 @@ Where vizgui is headed: from a working single-user Linux app to something
 **anyone can download and use, cross-platform, with ease-of-use and
 functionality out of the box.**
 
-Current release: **v0.11.0** · Linux daily-driven, with a redesigned interface
+Current release: **v0.11.1** · Linux daily-driven, with a redesigned interface
 (Qt Quick, now the default; the classic window stays available), a
 streaming-style Library, an optional headless server, connected GUI with full Setup, TV remote
 keys for Vizio, Samsung, LG and Google TV, an encrypted link for desktops on
 other computers, a Flatpak (signed repository on GitHub Pages), an
 experimental Windows installer, and experimental native SMB mounting on
-Windows and macOS (checked on GitHub's runners). `main` has **2730 passing
-tests** (full isolated run: 2026-12-28), covering the Library scanner and API, reconnect,
+Windows and macOS (checked on GitHub's runners). `main` has **2807 passing
+tests** (full isolated run: 2026-12-30), covering the Library scanner and API, reconnect,
 interrupted-playback recovery, playback-request feedback, HDR tone mapping,
 guarded 4K compatibility fallback, SPAKE2 pairing, and the TV remote protocols
 (against fake TVs). The `dev` branch is `main` plus experimental
@@ -110,10 +110,13 @@ can change with what testers find. The phases further down keep the detail.
   person's, TVs as everyone's. What isn't yours isn't shown. It doesn't stop
   someone sitting at the server's computer, or listening in on the Wi-Fi: the
   phone page is plain HTTP.
-  Next, after 0.11.0: playing on another computer's VLC, picked by its name
-  (rules in BACKLOG.md).
+  Next, after 0.11.1: playing on another computer's VLC, picked by its name,
+  and only by people who are allowed to use it (rules in BACKLOG.md).
   Added 2026-12-28 at the user's request: keys for playback and the window,
   with a list (?) and a place to change them (`qmlbridge/keybinds.py`).
+- **0.11.1, fixes.** Released 2026-12-30: rows and pages that didn't fit the
+  window, one TV by Cast and AirPlay as one screen, and what the simulated
+  evenings found.
 - **0.12, first use and keyboard.** First-run setup, every main action
   reachable and named for keyboard and screen readers (the shortcuts are in
   0.11), server-side diagnostics (Test connection from the machine that does the
@@ -308,7 +311,7 @@ makes manual testing untenable.
       and cuts a GitHub release (AUR & Flatpak can reference these tags).
 - [x] **`CHANGELOG.md`** (keep-a-changelog style).
 - [x] Cut tags **`v0.1.0`**, **`v0.2.0`**, **`v0.3.0`**,
-      **`v0.4.0`**, **`v0.4.1`**, **`v0.5.0`**, **`v0.6.0`**, **`v0.6.1`**, **`v0.7.0`**, **`v0.8.0`**, **`v0.8.1`**, **`v0.9.0`**, **`v0.10.0`**, **`v0.10.1`**, **`v0.10.2`**, and **`v0.11.0`**. The release workflow builds
+      **`v0.4.0`**, **`v0.4.1`**, **`v0.5.0`**, **`v0.6.0`**, **`v0.6.1`**, **`v0.7.0`**, **`v0.8.0`**, **`v0.8.1`**, **`v0.9.0`**, **`v0.10.0`**, **`v0.10.1`**, **`v0.10.2`**, **`v0.11.0`**, and **`v0.11.1`**. The release workflow builds
       sdist/wheel artifacts and creates GitHub Releases from version tags.
 - [x] Add a stable `vizgui` PKGBUILD targeting v0.5.0
       (`packaging/vizgui/`), alongside the rolling `vizgui-git`

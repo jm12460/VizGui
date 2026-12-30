@@ -15,8 +15,8 @@ deferred if they are not worth pursuing.
   evenings had none. To see one: `VIZGUI_HOUSE_FROM=5039
   VIZGUI_HOUSE_EVENINGS=1 python -m pytest tests/test_virtual_house.py`.
 - **The same TV as Cast and as AirPlay counted as two screens** — Fixed for
-  0.11.1 (2026-12-28), with simulated TVs; to be tried on a real one that has
-  both (the Vizio). They're told apart by address only, so a TV with another
+  0.11.1 (2026-12-28), with simulated TVs; not yet tried on a real one that
+  has both. They're told apart by address only, so a TV with another
   address for each still counts as two.
 - **A TV that someone left** — As meant (2026-12-28). It plays on, and VizGui
   keeps saving their place there. If someone uses the TV's own remote to go on
@@ -160,6 +160,11 @@ deferred if they are not worth pursuing.
   the app's existing authenticated connection, and VLC's own HTTP port stays
   on 127.0.0.1; each computer opts in to being controlled; the same rules for
   places and "Continue here" as every other screen.
+  Only for people who are allowed to (asked for 2026-12-30): that computer's
+  VLC starts as its owner's alone, and others can use it only once they're
+  added under "Who can use it" (`access.py`). The server checks this for every
+  command, not just the list: people who aren't allowed don't see it, and
+  can't play, pause, seek, stop or take over there.
 
 - **Unified device discovery and virtual compatibility lab** — In progress.
   The first in-process receiver simulator now drives the real playback engine

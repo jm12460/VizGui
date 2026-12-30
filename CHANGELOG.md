@@ -6,6 +6,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-30
+
+Fixes only: rows and pages that didn't fit the window, a TV that counted as two
+screens, and skips, restarts and errors that lost track of what was playing.
+
+**Updating:** if VizGui runs as a server, update it there and in the app on
+every computer.
+
 ### Fixed
 - **Rows on Home that don't fit the window can be moved.** Arrows at the edges show
   there's more, and there's a scrollbar under the row. Shift and the mouse wheel

@@ -1,8 +1,8 @@
 # Manual release checks
 
 Checks the automated suite can't make: real desktops, real phones, real TVs.
-Run them on the exact build testers will get (the latest release, v0.11.0
-as of 2026-12-28, whichever way it's installed), and write the result next to each box: ✅, ❌ with an issue
+Run them on the exact build testers will get (the latest release, v0.11.1
+as of 2026-12-30, whichever way it's installed), and write the result next to each box: ✅, ❌ with an issue
 link, or "n/a".
 
 Automated coverage (offscreen Qt, a fake DOM for the phone page, mocked
