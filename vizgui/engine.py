@@ -31,7 +31,7 @@ import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from . import access, config
+from . import access, computers, config
 from . import cast_compatibility
 from .chromecast import one_tv
 from . import history
@@ -267,6 +267,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         caps = getattr(adapter, "capabilities", None)
         owned = (caps.server_owned_session if isinstance(caps, TargetCapabilities)
                  else kind == "cast")
+        if kind == computers.KIND and not computers.LINKS.there(target.get("addr")):
+            return "Not there now: VizGui isn't open on it"
         if not self.headless or owned:
             return ""
         return ("Off: turn on “Play VLC on the server computer” in Settings" if kind == "vlc"
@@ -377,8 +379,13 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         if self.places.screen is not None and not self.places.is_on(t):
             self._other_screen()
         self.places.on(t)
-        self.target = t.get("type", "cast")
-        self.active = self.targets.get(self.target) or UnavailableTarget(self.target)
+        kind = t.get("type", "cast")
+        self.active = self.targets.get(kind) or UnavailableTarget(kind)
+        # The VLC on another computer is one like the VLC here: paused when it's
+        # left, followed when it's used by hand. ``active`` says which it is.
+        self.target = "vlc" if kind == computers.KIND else kind
+        if kind == computers.KIND and hasattr(self.active, "configure"):
+            self.active.configure(t)
         if self.target == "cast":
             self.use_tv(t)
         elif self.target == "airplay":
@@ -706,8 +713,8 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         self._status(f"{name} didn't answer, so it may still be playing")
         self._changed()
 
-    def _vlc_left(self):
-        """What the VLC here was paused at when another screen was picked."""
+    def _vlc_left(self, index):
+        """What the VLC at ``index`` was paused at when another screen was picked."""
         return self._parked
 
     def _place_left(self, path, resume, move_from, who=history.FIRST, p=None):
@@ -715,9 +722,12 @@ class Engine(PhoneCommands, FormatFallback, TvRemote):
         it was left. The offer (``resume``) is what a window saw last, which
         may be from just before a jump. It stands when someone else has watched
         it there since: that's their place."""
-        targets, parked = config.CFG.get("targets", []), self._vlc_left()
-        if (parked is None or type(move_from) is not int or not 0 <= move_from < len(targets)
-                or targets[move_from].get("type") != "vlc" or whose(parked["writer"]) != who
+        targets = config.CFG.get("targets", [])
+        if (type(move_from) is not int or not 0 <= move_from < len(targets)
+                or targets[move_from].get("type") not in ("vlc", computers.KIND)):
+            return resume
+        parked = self._vlc_left(move_from)
+        if (parked is None or whose(parked["writer"]) != who
                 or not _same_file(parked["path"], path)):
             return resume
         newest = self.places.moved_on(path, parked["pos"], parked["writer"])

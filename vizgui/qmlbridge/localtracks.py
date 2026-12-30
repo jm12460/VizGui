@@ -48,9 +48,9 @@ class SubtitleFiles:
             raise ValueError("no such subtitles")
         if not track.get("external"):
             return {"si": int(track["si"])}
-        return {"external": self._fetch(path, str(track.get("label") or ""))}
+        return {"external": self.fetch(path, str(track.get("label") or ""))}
 
-    def _fetch(self, path, name):
+    def fetch(self, path, name):
         client = self._client
         link = client.request_media(path, subtitle=name)
         if not isinstance(link, dict) or not link.get("ok") or not link.get("url"):

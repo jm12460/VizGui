@@ -23,6 +23,8 @@ class SettingsModel(QObject):
         from ..appearance import load
         self._start_display = load()           # (scale, backend) this window started with
         backend.connectionChanged.connect(lambda _: self.changed.emit())
+        if hasattr(backend, "sharingChanged"):
+            backend.sharingChanged.connect(self.changed)
 
     version = Property(str, lambda self: __version__, constant=True)
     connected = Property(bool, lambda self: self._backend.mode == "connected", constant=True)
@@ -89,6 +91,26 @@ class SettingsModel(QObject):
         except (OSError, ValueError) as exc:
             self._backend.message.emit("error", f"Couldn't save the display backend: {exc}")
             return
+        self.changed.emit()
+
+    # ── this computer's VLC, for the other devices ──
+    canShareVlc = Property(bool, lambda self: getattr(self._backend, "can_share", False) is True, constant=True)
+    sharesVlc = Property(bool, lambda self: getattr(self._backend, "sharing", False) is True, notify=changed)
+
+    def _share_help(self):
+        state, error = getattr(self._backend, "link_state", "off"), getattr(self._backend, "link_error", "")
+        if error:
+            return f"Not possible now: {error}."
+        if state == "lost":
+            return "On, but the server can't be reached right now."
+        return ("Phones and other computers can play on it while VizGui is open here. Only you, "
+                "until you add others under TVs → Who can use it.")
+
+    shareVlcHelp = Property(str, _share_help, notify=changed)
+
+    @Slot(bool)
+    def setSharesVlc(self, on):
+        self._backend.share(bool(on))
         self.changed.emit()
 
     # ── update notices ──

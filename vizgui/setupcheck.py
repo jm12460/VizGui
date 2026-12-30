@@ -124,6 +124,10 @@ def check_target(target):
                     "Chromecast built-in enabled.")
         return (FAIL, name, f"No answer from {addr}. Turn the TV on, check it's on "
                 "the same network, or Scan again (its address may have changed).")
+    if kind == "pc":
+        from .computers import LINKS
+        return ((OK, name, "VizGui is open there, and connected.") if LINKS.there(addr)
+                else (WARN, name, "VizGui isn't open there now, so nothing can play on it."))
     if kind == "airplay":
         state = _probe(addr, AIRPLAY_PORT)
         if state in ("open", "refused"):

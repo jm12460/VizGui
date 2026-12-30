@@ -27,7 +27,7 @@ from .net import local_ip
 from .paths import log
 from .screens import Screens, ScreenEngine
 from .webremote import ServerStopping, start_secure_web_server, start_web_server
-from . import devices, history, profiles, source_admin, platforms, securelink, server_handoff
+from . import computers, devices, history, profiles, source_admin, platforms, securelink, server_handoff
 
 
 DEV_SERVER_VLC_ENV = "VIZGUI_DEV_SERVER_VLC"   # older opt-in, still honored
@@ -194,6 +194,31 @@ class HeadlessController:
     def admin_request(self, request):
         return source_admin.dispatch(self, self.source_manager, request, local=False)
 
+    # ---- the VLC on another computer, as a screen here (computers.py) ----
+    def computer_offers(self, device, name):
+        """The app on it lets its VLC be used. -> its answer (HTTP thread)."""
+        def join():
+            refused = computers.refusal(device)
+            if refused:
+                return {"ok": False, "reason": "whose", "error": refused}
+            self._screens_were(computers.add(device, name))
+            return {"ok": True, "screen": device["id"]}
+        return self.call(join)
+
+    def computer_withdraws(self, device):
+        """It doesn't anymore."""
+        self.call(lambda: self._screens_were(computers.remove(device["id"])))
+
+    def _screens_were(self, before):
+        if before is not None:
+            self.targets_updated(before)
+
+    def _forget_computers(self):
+        try:
+            self._screens_were(computers.forget_removed())
+        except (OSError, ValueError, TypeError) as exc:
+            log.warning("couldn't take a removed computer's VLC off the list: %s", exc)
+
     # Interface consumed by the existing HTTP handler.
     def web_status(self, who=history.FIRST):
         return self.call(lambda: self.screens.of(who).web_status(who))
@@ -317,6 +342,7 @@ class HeadlessController:
                     self.screens.tick()
                     next_tick = now + 1
                 if now >= next_cast:
+                    self._forget_computers()
                     self.screens.poll()
                     next_cast = now + 3
                 if now >= next_tv:
@@ -333,6 +359,7 @@ class HeadlessController:
                 self._process(fn, args, response)
         finally:
             self.stop_event.set()
+            computers.LINKS.close()
             if self.source_admin is not None:
                 try:
                     source_admin.close(self.source_admin)

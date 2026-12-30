@@ -12,7 +12,7 @@ With one person there's nothing to keep apart, and all of this is off.
 """
 import copy
 
-from . import config, devices, profiles
+from . import computers, config, devices, profiles
 from .chromecast import one_tv, other_ways, same_tv
 from .history import FIRST
 
@@ -48,6 +48,9 @@ def set_owner(device_id, who):
     """``who``: "" for anyone. -> whether there's such a device."""
     if who and not (isinstance(who, str) and profiles.known(who)):
         raise ValueError("That person isn't here anymore")
+    before = next((d for d in devices.listing() if d["id"] == device_id), None)
+    if before is not None and before["who"] != (who or ""):
+        computers.for_its_owner(device_id)   # (before that: nobody it was for keeps it meanwhile)
     return devices.set_owner(device_id, who)
 
 
@@ -55,7 +58,8 @@ def set_owner(device_id, who):
 
 def people(target, everybody=None, targets=None):
     """The ids of whom this target is for, or None: everyone. VLC on this
-    computer is the first person's until it's said otherwise. A TV that's in
+    computer is the first person's until it's said otherwise; the VLC on another
+    one is its owner's, who always gets to it. A TV that's in
     the list as Cast and as AirPlay is for those who get to both. ``everybody``,
     ``targets``: the ids and screens there are (another server's, for its
     settings)."""
@@ -72,10 +76,11 @@ def people(target, everybody=None, targets=None):
 
 
 def _said(target, everybody):
-    said = target.get("people")
-    if said == EVERYONE or said is None and target.get("type") != "vlc":
+    said, pc = target.get("people"), computers.is_pc(target)
+    if said == EVERYONE or said is None and target.get("type") != "vlc" and not pc:
         return None
-    return [who for who in str(said or "").split() if who in everybody] or [FIRST]
+    own = [computers.owner(target)] if pc else []
+    return [who for who in dict.fromkeys(own + str(said or "").split()) if who in everybody] or [FIRST]
 
 
 def among(allowed, who, sure=True):

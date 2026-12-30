@@ -111,7 +111,8 @@ can change with what testers find. The phases further down keep the detail.
   someone sitting at the server's computer, or listening in on the Wi-Fi: the
   phone page is plain HTTP.
   Next, after 0.11.1: playing on another computer's VLC, picked by its name,
-  and only by people who are allowed to use it (rules in BACKLOG.md).
+  and only by people who are allowed to use it. Built 2026-12-30, to be tried
+  on real computers.
   Added 2026-12-28 at the user's request: keys for playback and the window,
   with a list (?) and a place to change them (`qmlbridge/keybinds.py`).
 - **0.11.1, fixes.** Released 2026-12-30: rows and pages that didn't fit the

@@ -66,6 +66,7 @@ class ServerClient:
         self.session_id = session_id
         # Who's watching on this computer (profiles.py): sent with every request.
         self.profile = config.CFG.get("profile") if self.local else None
+        self.shares_vlc = False          # this computer's VLC is a screen of that server (computers.py)
         self.owned = False               # ``profile`` is whose this computer is, not a choice here
 
     def _request(self, path, payload=None, expected_server=None, timeout=None):
@@ -146,6 +147,11 @@ class ServerClient:
             f"/api/sessions/{self.session_id}/cmd",
             {**payload, "kind": kind},
         )
+
+    def computer(self, action, session, timeout, **what):
+        """This computer's VLC as a screen of the server: see computer_link.py."""
+        return self._request("/api/computer", {"action": action, "session": session, **what},
+                             timeout=timeout)
 
     TAKE_S = 15
 
@@ -385,6 +391,7 @@ def saved_remote(timeout=1.5):
     except (TypeError, ValueError):
         return None
     client.profile, client.owned = entry.get("profile"), entry.get("owned") is True
+    client.shares_vlc = entry.get("shares_vlc") is True
     return client
 
 
@@ -398,6 +405,8 @@ def remember_remote(client):
         entry["profile"] = client.profile
     if client.owned:
         entry["owned"] = True
+    if client.shares_vlc:
+        entry["shares_vlc"] = True
     config.CFG["remote_server"] = entry
     config.save_config(config.CFG)
 
@@ -414,6 +423,23 @@ def pick_profile(client, who, owned=False):
     else:
         return
     config.save_config(config.CFG)
+
+
+def share_vlc(client, on):
+    """Whether this computer's VLC is a screen of that server from now on."""
+    entry = config.CFG.get("remote_server")
+    if client.local or not isinstance(entry, dict) or entry.get("host") != client.host:
+        raise ValueError("Connect to a server on another computer first")
+    before = dict(entry)
+    entry.pop("shares_vlc", None)
+    if on:
+        entry["shares_vlc"] = True
+    try:
+        config.save_config(config.CFG)
+    except Exception:
+        config.CFG["remote_server"] = before
+        raise
+    client.shares_vlc = bool(on)
 
 
 def forget_remote():

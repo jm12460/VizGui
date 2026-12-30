@@ -106,7 +106,7 @@ def describe(status, me=FIRST):
         "tvsAt": status.get("tvs_at") or "",
         "targets": [{"name": t.get("name", "?"), "selectable": bool(t.get("selectable", True)),
                      "note": t.get("note") or "", "hidden": t.get("hidden") is True,
-                     "here": t.get("type") == "local_vlc",       # this computer's own, beside a server
+                     "here": t.get("type") == "local_vlc" or t.get("own") is True,       # this computer's own, beside a server
                      "watching": watching.line(status, there, me) if there else ""}
                     for i, t in enumerate(targets) for there in [watching.on(status, i)]],
         # What other people watch on other screens.

@@ -6,6 +6,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Play on another computer's VLC.** With VizGui as a server, turn on "Use this
+  PC's VLC from your other devices" in Settings on a computer that's connected to
+  it. It's then in the list of screens as "VLC on" and its name, for phones and
+  other computers, while VizGui is open there. It works like any other screen:
+  the next episode, subtitles, "Continue here", and asking before someone is
+  taken over.
+  Only that computer's owner can use it, until others are added under "Who can
+  use it"; the server checks that for everything that's asked of it. With several
+  people, it has to be said first whose computer it is. A video that someone
+  opened in VLC there by hand is never shown to others or replaced while it plays.
+  Needs this version on the server and on that computer.
+
 ## [0.11.1] - 2026-12-30
 
 Fixes only: rows and pages that didn't fit the window, a TV that counted as two

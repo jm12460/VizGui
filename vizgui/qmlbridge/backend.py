@@ -80,11 +80,18 @@ class RemoteBackend(Backend):
     added to its targets: picked, it plays here, and this backend answers
     the playback commands itself and shows that VLC in the status, so the
     pages don't know the difference. The server's own VLC is named after
-    its computer ("VLC on CachyOS"), since "this PC" would mean the wrong one."""
+    its computer ("VLC on CachyOS"), since "this PC" would mean the wrong one.
+
+    When this computer's VLC is offered to the server as a screen (share), it's
+    one of the server's targets instead, and played on through the server from
+    here too: only one of them may tell that VLC what to do."""
     mode = "connected"
 
     LOCAL_CAPS = {"pause": True, "seek": True, "stop": True, "audio_selection": True,
                   "subtitle_selection": True, "chapters": False}
+
+    _link_told = Signal(object, str, str)        # from the link's own thread: see _linked
+    sharingChanged = Signal()
 
     SWITCH_S = 10             # how long to wait for the server to be on the target picked
 
@@ -98,13 +105,20 @@ class RemoteBackend(Backend):
         self._clock = clock
         self.local = local
         client = getattr(controller, "client", None)
-        if self.local is None:
-            from . import localplay
-            if localplay.offered(client):
-                self.local = localplay.LocalPlayer(client, self)
+        self.link = None                 # computer_link.Link, while this VLC is offered
+        self.link_state, self.link_error = "off", ""     # "off", "joining", "on", "lost"
+        self._own_screen = ""            # which of the server's screens this VLC is
+        self._go_to_own = False          # it was picked before it was the server's
+        self._link_told.connect(self._linked)
+        from . import localplay
+        self._new_link, self._new_local = self._make_link, lambda: localplay.LocalPlayer(client, self)
+        self.can_share = localplay.offered(client)
         if self.local is not None:
-            self.local.changed.connect(self._remix)
-            self.local.message.connect(self.message)
+            self._use_local(self.local)
+        elif self.can_share and getattr(client, "shares_vlc", False) is True:
+            self._offer()
+        elif self.can_share:
+            self._use_local(self._new_local())
         self._remote = client is not None and not getattr(client, "local", True)
         controller.status_changed.connect(self._from_server)
         controller.connection_changed.connect(self._connection)
@@ -112,6 +126,79 @@ class RemoteBackend(Backend):
         controller.refused.connect(self.refused)
         controller.server_restarted.connect(
             lambda: self.message.emit("info", "Server restarted, playback state refreshed"))
+
+    # ── this computer's VLC, as a screen of the server ─────────────────────
+
+    def _use_local(self, local):
+        self.local = local
+        local.changed.connect(self._remix)
+        local.message.connect(self.message)
+
+    def _make_link(self, told):
+        from ..computer_link import Link
+        return Link(self.controller.client, told)
+
+    def _offer(self):
+        self.link_state, self.link_error = "joining", ""
+        # (which link says it: one that was ended may still have something to say)
+        self.link = self._new_link(lambda state, text: self._link_told.emit(made, state, text))
+        made = self.link
+        made.start()
+
+    @property
+    def sharing(self):
+        return self.link is not None
+
+    def share(self, on):
+        """Turn it on or off, and remember it for this server."""
+        if not self.can_share or bool(on) == self.sharing:
+            return
+        from ..server_client import share_vlc
+        try:
+            share_vlc(self.controller.client, bool(on))
+        except (OSError, ValueError, TypeError) as exc:
+            self.message.emit("error", f"Couldn't save this: {exc}")
+            return self.sharingChanged.emit()
+        if on:
+            self._go_to_own = self._local_on
+            if self._local_on:
+                self._local_on = False
+            self.local.close()           # (paused, with its place saved)
+            self.local.deleteLater()
+            self.local = None
+            self._offer()
+        else:
+            self._own_vlc_again(withdraw=True)
+        self._remix()
+        self.sharingChanged.emit()
+
+    def _own_vlc_again(self, withdraw=False):
+        link, self.link = self.link, None
+        self.link_state, self._own_screen, self._go_to_own = "off", "", False
+        run_async(lambda: link.stop(withdraw), lambda _: None)
+        self._use_local(self._new_local())
+
+    def _linked(self, link, state, text):
+        if link is not self.link:
+            return
+        if state == "on":
+            self.link_state, self.link_error, self._own_screen = "on", "", text
+            if not self._go_to_own:
+                self.refresh()
+        elif state == "lost":
+            self.link_state = "lost"
+        else:                            # not this time: it's this app's own again
+            self._own_vlc_again()
+            self.link_error = text
+            self.message.emit("warn", f"This PC's VLC can't be used from other devices: {text}")
+        self._remix()
+        self.sharingChanged.emit()
+        if state == "on" and self._go_to_own:
+            self.controller.refresh()    # (picked once it's in the list: see _from_server)
+
+    def _own_index(self, targets):
+        return next((i for i, t in enumerate(targets) if self._own_screen and t.get("type") == "pc"
+                     and t.get("addr") == self._own_screen), None)
 
     def _error(self, text):
         self._switching = None           # the pick may not have arrived: show what is
@@ -139,6 +226,10 @@ class RemoteBackend(Backend):
                 self.pick(owner, owned=True)         # this computer is theirs
             elif not owner and owned:
                 self.pick(None)                      # for anyone again: it asks who's there
+        own = self._own_index(self._server_status.get("targets") or []) if self._go_to_own else None
+        if own is not None:
+            self._go_to_own = False
+            self.controller.command("target", index=own)
         self._remix()
 
     def _local_index(self):
@@ -152,10 +243,12 @@ class RemoteBackend(Backend):
         if not self._remote:
             return out
         host = str((out.get("server") or {}).get("name") or "the server")
-        targets = []
-        for t in out.get("targets") or []:
+        targets, own = [], self._own_index(out.get("targets") or [])
+        for i, t in enumerate(out.get("targets") or []):
             t = dict(t)
-            if t.get("type") == "vlc" or str(t.get("name", "")).startswith("VLC (this PC)"):
+            if i == own:
+                t.update(name="VLC on this PC", own=True)
+            elif t.get("type") == "vlc" or str(t.get("name", "")).startswith("VLC (this PC)"):
                 t["name"] = f"VLC on {host}"
             targets.append(t)
         out["targets"] = targets
@@ -317,6 +410,8 @@ class RemoteBackend(Backend):
     def close(self):
         if self.local is not None:
             self.local.close()
+        if self.link is not None:
+            self.link.stop()
         self.controller.close()
 
 

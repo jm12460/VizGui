@@ -18,7 +18,7 @@ from .server_identity import server_info, sessions_info
 from .paths import VIDEO_GLOBS
 from .sources import source_path
 from .chromecast import discover as discover_cast_devices
-from . import access, artwork, devices, history, profiles, securelink
+from . import access, artwork, computers, devices, history, profiles, securelink
 from .playback import media
 from .library import LIBRARY
 
@@ -280,6 +280,8 @@ class _WebHandler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "url": "/media/" + ticket, **place})
             except (ValueError, OSError, TypeError):
                 return self._json({"ok": False, "error": "Could not open file"}, 400)
+        if u.path == "/api/computer":
+            return self._computer()
         if u.path not in ("/api/cmd", "/api/sessions/default/cmd"):
             return self._send(404, "not found", "text/plain")
         if not self._authed():
@@ -417,6 +419,42 @@ class _WebHandler(BaseHTTPRequestHandler):
         if not controller.admin_authed(self.headers.get("X-Viz-Admin", "")):
             return self._json({"ok": False, "error": "unauthorized"}, 401)
         return self._json(controller.admin_request(body))
+
+    def _computer(self):
+        """The app on another computer offers its VLC as a screen, and asks
+        what to do with it (computers.py): the headless server's encrypted port
+        only, with the token of that one device."""
+        offers = getattr(self.win, "computer_offers", None)
+        if not callable(offers):
+            return self._send(404, "not found", "text/plain")
+        if not getattr(self.server, "secure", False):
+            return self._json({"ok": False, "error": "Use the encrypted connection"}, 403)
+        token, body = self.headers.get("X-Viz-Token", ""), self._json_body()
+        if not self._authed():
+            return self._unauthorized()
+        device = devices.find(token)             # (the shared token is no device's)
+        if device is None:
+            return self._json({"ok": False, "error": "Pair this computer again"}, 401)
+        session = body.get("session") if body else None
+        if not isinstance(session, str) or not 8 <= len(session) <= 64:
+            return self._json({"ok": False, "error": "bad body"}, 400)
+        action, links = body.get("action"), computers.LINKS
+        if action == "offer":
+            answer = offers(device, str(body.get("name") or ""))
+            if answer.get("ok"):
+                links.join(device["id"], session)
+            return self._json(answer)
+        if action in ("leave", "withdraw"):
+            links.leave(device["id"], session)
+            if action == "withdraw":
+                self.win.computer_withdraws(device)
+            return self._json({"ok": True})
+        if action != "next":
+            return self._json({"ok": False, "error": "bad body"}, 400)
+        command = links.exchange(device["id"], session, body.get("answer"), still=self._authed)
+        if command is None:
+            return self._json({"ok": False, "reason": "join"})
+        return self._json({"ok": True, "command": command})
 
     def _art(self, key):
         """Poster image for a library item (fetched by the page with its token

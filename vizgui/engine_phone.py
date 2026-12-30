@@ -365,7 +365,8 @@ class PhoneCommands:
         return refused or (problem and {"ok": False, "error": problem}) or None
 
     def _not_ready(self, kind):
-        ok, why = self.targets[kind].available() if kind in self.targets else (False, "")
+        player = self.active if kind == self.target else self.targets.get(kind)
+        ok, why = player.available() if player is not None else (False, "")
         if ok and not self._server_has(kind):
             return None
         return {"ok": False, "error": why or "This screen can't be used right now"}
@@ -434,7 +435,7 @@ class PhoneCommands:
         def tname(t):
             kind = t.get("type", "?")
             base = t.get("name") or kind
-            label = {"cast": "Cast", "vlc": "VLC", "dlna": "DLNA/UPnP"}.get(
+            label = {"cast": "Cast", "vlc": "VLC", "pc": "VLC", "dlna": "DLNA/UPnP"}.get(
                 kind, kind.upper() if kind != "?" else "Unknown")
             if label.lower() not in base.lower():
                 base += f" ({label})"

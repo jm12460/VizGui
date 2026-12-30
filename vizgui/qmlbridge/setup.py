@@ -25,7 +25,7 @@ from .people import rows as people_rows
 
 log = logging.getLogger(__name__)
 
-KIND_LABELS = {"cast": "Cast", "vlc": "VLC", "dlna": "DLNA/UPnP", "airplay": "AirPlay"}
+KIND_LABELS = {"cast": "Cast", "vlc": "VLC", "pc": "VLC on another computer", "dlna": "DLNA/UPnP", "airplay": "AirPlay"}
 
 
 def target_row(target, everybody=(), targets=()):
@@ -34,7 +34,7 @@ def target_row(target, everybody=(), targets=()):
     kind = target.get("type", "?")
     remote = tvremote.paired_label(target)
     parts = [KIND_LABELS.get(kind, kind.upper())]
-    if target.get("addr"):
+    if target.get("addr") and kind != "pc":      # (that's only its number here)
         parts.append(str(target["addr"]))
     parts.append(f"remote keys: {remote}" if remote else
                  "remote keys not paired" if kind == "cast" and not target.get("only_listed") else "")

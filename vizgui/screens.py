@@ -287,8 +287,8 @@ class ScreenEngine(Engine):
             self._run(stop or (lambda: None), lambda _: given(at, ""))
         self.poll_cast()
 
-    def _vlc_left(self):
-        vlc = self.screens.vlc
+    def _vlc_left(self, index):
+        vlc = self.screens.on(index)
         if vlc is None or vlc is self or vlc._parked is not None or not vlc._now_path:
             return vlc and vlc._parked
         return vlc._ended_at(vlc.playback_position())        # played on there by hand
@@ -343,7 +343,7 @@ class Screens:
     @property
     def vlc(self):
         """The engine of the VLC on this computer, if it has been used."""
-        return next((e for e in self.engines if e.target == "vlc"), None)
+        return next((e for e in self.engines if e.target == "vlc" and e.active is e.targets.get("vlc")), None)
 
     def on(self, i):
         """The engine of target ``i``, or None when it hasn't got one."""
